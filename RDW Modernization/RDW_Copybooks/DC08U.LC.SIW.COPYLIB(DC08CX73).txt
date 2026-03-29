@@ -1,0 +1,198 @@
+      **************  START OF COPYBOOK  DC08CX73  ********************         
+      *****************************************************************         
+      *  DC08CX73  USED TO READ SAANACCT FILE.                        *         
+      *                               UPDATED 12/14/98       PZKQRCQ  *         
+      *                                                               *         
+      *    USED IN PROGRAMS:                                          *         
+      *         DC08C151, 161, 181, 191, 251, 261, 281, 291,          *         
+      *              351, 361, 381, 391, 451, 461, 481, 491,          *         
+      *              551, 561, 581, 591, 651, 661, 681, 691,          *         
+      *         DC98CA91,                                             *         
+      *         DC08CU51, U61, U81, U91,                              *         
+      *         DC08C781,                                             *         
+      *         DC08C881, 891                                         *         
+      *         DC08CM51 (CADM)                                       *         
+      *                                                               *         
+      *  CHANGES:                                                     *         
+      *  12-14-98  CORRECT EOF CONDITION ON 6200-SL-LOOKUP-OTHER.     *         
+      *  8/8/00 CDS: ADDED CADM PGM TO COMMENTS ABOVE                 *         
+      *****************************************************************         
+      *                                                               *         
+      *                     6100-SL-SAAN-LOOKUP.                      *         
+      *                                                               *         
+      * PURPOSE:   OBTAIN THE SYSTEM-ASSIGNED-NUMBER FOR              *         
+      *            PROCESSING.                                        *         
+      *                                                               *         
+      * LOGIC:     READ THE SAAN-ACCT VSAM DATABASE, USING THE        *         
+      *            CUSTOMER ACCOUNT NUMBER (TELEPHONE NUMBER &        *         
+      *            CUSTOMER CODE), AS THE KEY.                        *         
+      *                                                               *         
+      * CALLS:     9999-ABORT                                         *         
+      *                                                               *         
+      * CALLED BY: 1200-XXXX-PROCESS-RECORD.                          *         
+      *                                                               *         
+      *****************************************************************         
+       6100-SL-SAAN-LOOKUP.                                                     
+                                                                                
+           IF WS-SL-IND-CHECK-OTH-SAAN-YES                                      
+                                                                                
+              PERFORM 6200-SL-LOOKUP-OTHER                                      
+                 THRU 6200-SL-LOOKUP-OTHER-EXIT                                 
+                                                                                
+           ELSE                                                                 
+                                                                                
+              MOVE  WS-SL-ACCTNO                TO SAANACCT-ACCTNO              
+              MOVE  WS-SL-CONNECT-DATE          TO SAANACCT-CONNECT-DATE        
+                                                                                
+              START I-SAANACCT                                                  
+                    KEY IS EQUAL TO SAANACCT-KEY                                
+                                                                                
+              IF WS-SL-IND-VSAM-REC-NOT-FOUND                                   
+                 MOVE WS-SL-ACCTNO              TO WS-SL-ERR-SAAN-ACCTNO        
+                 MOVE WS-SL-CONNECT-DATE                                        
+                   TO WS-SL-ERR-SAAN-CONNECT-DATE                               
+                 MOVE WS-SL-ERR-READ-SAANACCT-NF                                
+                                                TO WS-ERR-MESSAGE4              
+                 MOVE WS-SL-ERR-SAAN-ACCT       TO WS-ERR-MESSAGE5              
+                 MOVE WS-SL-ERR-SAAN-CONNECT    TO WS-ERR-MESSAGE6              
+                 MOVE WS-SL-IND-VSAM-STATUS     TO WS-ERR-FILE-STATUS           
+                 PERFORM 9999-ABORT                                             
+                                                                                
+              ELSE                                                              
+                                                                                
+                 READ I-SAANACCT NEXT RECORD                                    
+                                                                                
+                 IF WS-SL-IND-VSAM-REC-FOUND                                    
+                                                                                
+                    ADD   1   TO  WS-SL-CTR-READ-SAANACCT-ACCT                  
+                    MOVE  SAANACCT-SAAN          TO  WS-SL-SAAN-NBR             
+                    MOVE  SAANACCT-ACCT-SEQ      TO  WS-SL-ACCT-SEQ             
+                                                                                
+                 ELSE                                                           
+                                                                                
+                    MOVE WS-SL-ERR-READ-SAANACCT TO  WS-ERR-MESSAGE4            
+                    MOVE WS-SL-ACCTNO                                           
+                      TO  WS-SL-ERR-SAAN-ACCTNO                                 
+                    MOVE WS-SL-CONNECT-DATE                                     
+                      TO WS-SL-ERR-SAAN-CONNECT-DATE                            
+                    MOVE WS-SL-ERR-SAAN-ACCT     TO  WS-ERR-MESSAGE5            
+                    MOVE WS-SL-ERR-SAAN-CONNECT  TO  WS-ERR-MESSAGE6            
+                    MOVE WS-SL-IND-VSAM-STATUS   TO  WS-ERR-FILE-STATUS         
+                    PERFORM 9999-ABORT                                          
+                                                                                
+                 END-IF                                                         
+                                                                                
+              END-IF                                                            
+                                                                                
+           END-IF.                                                              
+                                                                                
+       6100-SL-SAAN-LOOKUP-EXIT.       EXIT.                                    
+       EJECT                                                                    
+      ************************************************************              
+      *                                                          *              
+      *                     6200-SL-LOOKUP-OTHER                 *              
+      *                                                          *              
+      * PURPOSE:   READ THE NEXT RECORD FROM THE VSAM FILE.      *              
+      *                                                          *              
+      * LOGIC:     READ THE NEXT RECORD UNTIL THE ACCOUNT NUMBER *              
+      *            CHANGES, THEN FLAG THE CHANGE.  RECORD THE    *              
+      *            SAAN NUMBER AND THE ACCOUNT SEQUENCE NUMBER.  *              
+      *            THIS IS THE METHOD OF FINDING THE SAAN NUMBER *              
+      *            WITHOUT KNOWING THE CONNECT DATE.             *              
+      *                                                          *              
+      *            USED BY PROGRAMS DC08CA91 (TIE-CLAC)          *              
+      *                             DC08CU51-U91 (BILLING USAGE) *              
+      *                             DC08C181-191 (ACCT INSERT)   *              
+      *                                                          *              
+      * CALLS:     9999-ABORT                                    *              
+      *                                                          *              
+      ************************************************************              
+                                                                                
+       6200-SL-LOOKUP-OTHER.                                                    
+                                                                                
+           MOVE  WS-SL-ACCTNO       TO  SAANACCT-ACCTNO.                        
+           MOVE  ZEROS              TO  SAANACCT-CONNECT-DATE.                  
+                                                                                
+           MOVE  ZEROS              TO  WS-SL-SAAN-NBR.                         
+           MOVE  ZEROS              TO  WS-SL-ACCT-SEQ.                         
+           MOVE  ZEROS              TO  WS-SL-CONNECT-DATE.                     
+           MOVE  ZEROS              TO  WS-SL-HI-START-DATE.                    
+           MOVE  WS-CON-NO          TO  WS-SL-IND-EOF-SAANACCT.                 
+                                                                                
+           START I-SAANACCT                                                     
+                 KEY IS NOT LESS THAN SAANACCT-KEY.                             
+                                                                                
+           IF WS-SL-IND-VSAM-REC-FOUND                                          
+             PERFORM  6210-SL-SAAN-READ-SEQ                                     
+              THRU  6210-SL-SAAN-READ-SEQ-EXIT                                  
+              UNTIL WS-SL-IND-EOF-SAANACCT-REACHED                              
+              OR    SAANACCT-ACCTNO  >  WS-SL-ACCTNO                            
+           END-IF.                                                              
+                                                                                
+           IF WS-SL-SAAN-NBR-NOT-FOUND                                          
+              ADD 1               TO  WS-SL-CTR-READ-SAANACCT-OTH-NF            
+                                                                                
+           ELSE                                                                 
+              ADD 1               TO  WS-SL-CTR-READ-SAANACCT-OTH-F             
+                                                                                
+           END-IF.                                                              
+                                                                                
+           MOVE  '99999999'         TO  WS-SL-MAX-DATE.                         
+           MOVE  WS-CON-NO          TO  WS-SL-IND-CHECK-OTH-SAAN.               
+                                                                                
+       6200-SL-LOOKUP-OTHER-EXIT.      EXIT.                                    
+       EJECT                                                                    
+      ************************************************************              
+      *                                                          *              
+      *                     6210-SAAN-READ-SEQ                   *              
+      *                                                          *              
+      * PURPOSE:   READ THE NEXT RECORD FROM THE VSAM FILE.      *              
+      *                                                          *              
+      * LOGIC:     READ THE NEXT RECORD UNTIL THE ACCOUNT NUMBER *              
+      *            CHANGES, THEN FLAG THE CHANGE.  RECORD THE    *              
+      *            SAAN NUMBER AND THE ACCOUNT SEQUENCE NUMBER.  *              
+      *            THIS IS THE METHOD OF FINDING THE SAAN NUMBER *              
+      *            WITHOUT KNOWING THE CONNECT DATE. THIS IS FOR *              
+      *            FINDING THE SAAN FOR THE OTH FIELD.           *              
+      *                                                          *              
+      * CALLS:     9999-ABORT                                    *              
+      *                                                          *              
+      * CALLED BY: PROGRAM    SUBROUTINE                         *              
+      *            --------   ------------------------------     *              
+      *            DC08C21?                                      *              
+      *                                                          *              
+      ************************************************************              
+                                                                                
+       6210-SL-SAAN-READ-SEQ.                                                   
+                                                                                
+           READ I-SAANACCT NEXT RECORD.                                         
+                                                                                
+           IF WS-SL-IND-VSAM-NO-NEXT-REC                                        
+              MOVE WS-CON-YES TO WS-SL-IND-EOF-SAANACCT                         
+           END-IF.                                                              
+                                                                                
+           IF WS-SL-IND-VSAM-BAD-STATUS                                         
+                                                                                
+              MOVE  WS-SL-ERR-READNEXT-SAANACCT  TO  WS-ERR-MESSAGE4            
+              MOVE  WS-SL-ACCTNO             TO  WS-SL-ERR-SAAN-ACCTNO          
+              MOVE  WS-SL-CONNECT-DATE                                          
+                TO  WS-SL-ERR-SAAN-CONNECT-DATE                                 
+              MOVE  WS-SL-ERR-SAAN-ACCT       TO  WS-ERR-MESSAGE5               
+              MOVE  WS-SL-ERR-SAAN-CONNECT    TO  WS-ERR-MESSAGE6               
+              MOVE  WS-SL-IND-VSAM-STATUS     TO  WS-ERR-FILE-STATUS            
+              PERFORM 9999-ABORT                                                
+                                                                                
+           END-IF.                                                              
+                                                                                
+           IF WS-SL-ACCTNO        =   SAANACCT-ACCTNO         AND ,             
+              WS-SL-MAX-DATE      >=  SAANACCT-START-DATE     AND ,             
+              WS-SL-HI-START-DATE <=  SAANACCT-START-DATE                       
+                                                                                
+              MOVE  SAANACCT-SAAN        TO  WS-SL-SAAN-NBR                     
+              MOVE  SAANACCT-ACCT-SEQ    TO  WS-SL-ACCT-SEQ                     
+              MOVE  SAANACCT-START-DATE  TO  WS-SL-HI-START-DATE                
+                                                                                
+           END-IF.                                                              
+                                                                                
+       6210-SL-SAAN-READ-SEQ-EXIT.     EXIT.                                    
+      **************  END   OF COPYBOOK  DC08CX73  ********************         

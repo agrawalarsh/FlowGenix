@@ -1,0 +1,1904 @@
+                                                                        08/26/09
+                                                                        DC08R201
+                                                                           LV036
+00001 ******************************************************************08/26/09
+00002  ID DIVISION.                                                     DC08R201
+00003  PROGRAM-ID.    DC08R201.                                            LV036
+00004  AUTHOR.        KEVIN GREIF.                                      DC08R201
+00005  DATE-WRITTEN.  MARCH 2009.                                       DC08R201
+00006  DATE-COMPILED.                                                   DC08R201
+00007 *   REMARKS.                                                      DC08R201
+00008 ******************************************************************DC08R201
+00009 *    OBJECTIVES- CREATE CRIS POSTED ORDER EXTRACT FOR ECDW        DC08R201
+00010 *                                                                 DC08R201
+00011 ***************************************************************** DC08R201
+00012 * ----------  ------------   REVISIONS   ---------------- -BY-    DC08R201
+00013 * 03/05/2009  INITIAL ISSUE                               KG4655  DC08R201
+00014 * 07/21/2009  REMOVE LOGIC FOR SETTING CUSTOMER TYPE      KG4655  DC08R201
+00015 *             BASED ON 1ST CHAR OF ROUTING CODE AND USE           DC08R201
+00016 *             BUS UNIT CODE TO SET CUSTOMER TYPE TO '1'           DC08R201
+00017 *             FOR CONSUMER AND '2' FOR BUSINESS                   DC08R201
+00018 * 08/05/2009  UPDATE TO PULL TAR CODES FROM THE           KG4655  DC08R201
+00019 *             SERVICE ORDER TAR CODE FIELDS IF THE                DC08R201
+00020 *             ACCOUNT TAR CODE FIELDS ARE BLANK.                  DC08R201
+00021 * 08/26/2009  STOP PASSING FID DATA FOR ZCCP              KG4655  DC08R201
+00022 ***************************************************************** DC08R201
+00023                                                                   DC08R201
+00024  ENVIRONMENT DIVISION.                                            DC08R201
+00025   CONFIGURATION SECTION.                                          DC08R201
+00026     SOURCE-COMPUTER. IBM-370.                                     DC08R201
+00027     OBJECT-COMPUTER. IBM-370.                                     DC08R201
+00028                                                                   DC08R201
+00029   INPUT-OUTPUT SECTION.                                           DC08R201
+00030     FILE-CONTROL.                                                 DC08R201
+00031                                                                   DC08R201
+00032 **** INPUT FILES ****                                             DC08R201
+00033      SELECT IN-SO-FILE              ASSIGN TO INSOFILE.           DC08R201
+00034      SELECT NPA-STATE-FILE          ASSIGN TO NPAFILE.            DC08R201
+00035      SELECT I-CYCLE-MASTER          ASSIGN TO CYCMAST.            DC08R201
+00036      SELECT I-CRIS-CYCLE-FILE       ASSIGN TO INCRIS.             DC08R201
+00037      SELECT I-FID-SOURCE-FILE       ASSIGN TO FIDSRCE.            DC08R201
+00038                                                                   DC08R201
+00039 **** OUTPUT FILES ****                                            DC08R201
+00040      SELECT O-SO-FILE               ASSIGN TO SVCORD.             DC08R201
+00041      SELECT O-ASSOC-SO-FILE         ASSIGN TO ASSOCORD.           DC08R201
+00042      SELECT O-SO-ADDR-FILE          ASSIGN TO SOADDR.             DC08R201
+00043      SELECT O-SO-USOC-FILE          ASSIGN TO SOUSOC.             DC08R201
+00044      SELECT O-SO-FID-FILE           ASSIGN TO SOFID.              DC08R201
+00045      SELECT O-SO-OCC-FILE           ASSIGN TO SOOCC.              DC08R201
+00046      SELECT O-SO-INBILL-FILE        ASSIGN TO SOINBILL.           DC08R201
+00047      SELECT O-SO-AUDIT-FILE         ASSIGN TO SOAUDIT.            DC08R201
+00048      SELECT O-ASSOC-SO-AUDIT-FILE   ASSIGN TO AOAUDIT.            DC08R201
+00049      SELECT O-SO-ADDR-AUDIT-FILE    ASSIGN TO ADDAUDIT.           DC08R201
+00050      SELECT O-SO-USOC-AUDIT-FILE    ASSIGN TO USAUDIT.            DC08R201
+00051      SELECT O-SO-FID-AUDIT-FILE     ASSIGN TO FIDAUDIT.           DC08R201
+00052      SELECT O-SO-OCC-AUDIT-FILE     ASSIGN TO OCCAUDIT.           DC08R201
+00053      SELECT O-SO-INBILL-AUDIT-FILE  ASSIGN TO IBAUDIT.            DC08R201
+00054      SELECT O-CDPARM-FILE           ASSIGN TO CDPARM.             DC08R201
+00055      SELECT O-CRIS-CYCLE-FILE       ASSIGN TO OUTCRIS.            DC08R201
+00056                                                                   DC08R201
+00057      EJECT                                                        DC08R201
+00058  DATA DIVISION.                                                   DC08R201
+00059                                                                   DC08R201
+00060  FILE SECTION.                                                    DC08R201
+00061                                                                   DC08R201
+00062 **************************************                            DC08R201
+00063 *   I N P U T      F I L E S         *                            DC08R201
+00064 **************************************                            DC08R201
+00065                                                                   DC08R201
+00066  FD  IN-SO-FILE                                                   DC08R201
+00067      LABEL RECORDS ARE STANDARD                                   DC08R201
+00068      RECORDING V                                                  DC08R201
+00069      BLOCK CONTAINS 0 RECORDS                                     DC08R201
+00070      RECORD IS VARYING IN SIZE                                    DC08R201
+00071             FROM 50 TO 6225 CHARACTERS                            DC08R201
+00072             DEPENDING ON REC-LENGTH                               DC08R201
+00073      DATA RECORD IS IN-SO-REC.                                    DC08R201
+00074                                                                   DC08R201
+00075  01  IN-SO-REC.                                                   DC08R201
+00076      05  FILLER                    PIC X(01)                      DC08R201
+00077                                    OCCURS 50 TO 6225 TIMES        DC08R201
+00078                                    DEPENDING ON REC-LENGTH.       DC08R201
+00079                                                                   DC08R201
+00080  FD  NPA-STATE-FILE                                               DC08R201
+00081      LABEL RECORDS ARE STANDARD                                   DC08R201
+00082      RECORDING F                                                  DC08R201
+00083      BLOCK CONTAINS 0 RECORDS.                                    DC08R201
+00084                                                                   DC08R201
+00085  01  NPA-STATE-REC.                                               DC08R201
+00086      05  NPA-STATE-NPA        PIC X(3).                           DC08R201
+00087      05  NPA-STATE-STATE      PIC X(2).                           DC08R201
+00088                                                                   DC08R201
+00089  FD  I-CYCLE-MASTER                                               DC08R201
+00090      LABEL RECORDS ARE STANDARD                                   DC08R201
+00091      RECORDING F                                                  DC08R201
+00092      BLOCK CONTAINS 0 CHARACTERS.                                 DC08R201
+00093                                                                   DC08R201
+00094  01  IN-CYCLE-MASTER.                                             DC08R201
+00095      05  FILLER             PIC X(2).                             DC08R201
+00096      05  CYCLE-MASTER-CYCLE PIC X(4).                             DC08R201
+00097      05  FILLER             PIC X(65).                            DC08R201
+00098      05  CYCLE-MASTER-MM    PIC X(2).                             DC08R201
+00099      05  FILLER             PIC X(1).                             DC08R201
+00100      05  CYCLE-MASTER-DD    PIC X(2).                             DC08R201
+00101      05  FILLER             PIC X(1).                             DC08R201
+00102      05  CYCLE-MASTER-YY    PIC X(2).                             DC08R201
+00103      05  FILLER             PIC X(1).                             DC08R201
+00104                                                                   DC08R201
+00105  FD  I-CRIS-CYCLE-FILE                                            DC08R201
+00106      LABEL RECORDS ARE STANDARD                                   DC08R201
+00107      RECORDING F                                                  DC08R201
+00108      BLOCK CONTAINS 0 CHARACTERS.                                 DC08R201
+00109                                                                   DC08R201
+00110  01  I-CRIS-CYCLE-REC.                                            DC08R201
+00111      05  IN-CRIS-CYCLE      PIC X(4).                             DC08R201
+00112      05  FILLER             PIC X(76).                            DC08R201
+00113  FD  I-FID-SOURCE-FILE                                            DC08R201
+00114      LABEL RECORDS ARE STANDARD                                   DC08R201
+00115      BLOCK CONTAINS 0 RECORDS                                     DC08R201
+00116      RECORDING MODE IS F                                          DC08R201
+00117      DATA RECORD IS I-FID-SOURCE-RECORD.                          DC08R201
+00118                                                                   DC08R201
+00119  01  I-FID-SOURCE-RECORD.                                         DC08R201
+00120      COPY DC08R30F.                                               DC08R201
+00121 **************************************                            DC08R201
+00122 *   O U T P U T    F I L E S         *                            DC08R201
+00123 **************************************                            DC08R201
+00124      EJECT                                                        DC08R201
+00125  FD  O-SO-FILE                                                    DC08R201
+00126      RECORDING MODE IS F                                          DC08R201
+00127      LABEL RECORDS ARE STANDARD.                                  DC08R201
+00128                                                                   DC08R201
+00129  01  O-SO-REC.                                                    DC08R201
+00130      COPY DC08R201 REPLACING 'ZZZZZ' BY SO.                       DC08R201
+00131                                                                   DC08R201
+00132  FD  O-ASSOC-SO-FILE                                              DC08R201
+00133      RECORDING MODE IS F                                          DC08R201
+00134      LABEL RECORDS ARE STANDARD.                                  DC08R201
+00135                                                                   DC08R201
+00136  01  O-ASSOC-SO-REC.                                              DC08R201
+00137      COPY DC08R202 REPLACING 'ZZZZZ' BY ASSOC.                    DC08R201
+00138                                                                   DC08R201
+00139  FD  O-SO-ADDR-FILE                                               DC08R201
+00140      RECORDING MODE IS F                                          DC08R201
+00141      LABEL RECORDS ARE STANDARD.                                  DC08R201
+00142                                                                   DC08R201
+00143  01  O-SO-ADDR-REC.                                               DC08R201
+00144      COPY DC08R203 REPLACING 'ZZZZZ' BY ADDR.                     DC08R201
+00145                                                                   DC08R201
+00146  FD  O-SO-USOC-FILE                                               DC08R201
+00147      RECORDING MODE IS F                                          DC08R201
+00148      LABEL RECORDS ARE STANDARD.                                  DC08R201
+00149                                                                   DC08R201
+00150  01  O-SO-USOC-REC.                                               DC08R201
+00151      COPY DC08R205 REPLACING 'ZZZZZ' BY USOC.                     DC08R201
+00152                                                                   DC08R201
+00153  FD  O-SO-FID-FILE                                                DC08R201
+00154      RECORDING MODE IS F                                          DC08R201
+00155      LABEL RECORDS ARE STANDARD.                                  DC08R201
+00156                                                                   DC08R201
+00157  01  O-SO-FID-REC.                                                DC08R201
+00158      COPY DC08R204 REPLACING 'ZZZZZ' BY FID.                      DC08R201
+00159                                                                   DC08R201
+00160  FD  O-SO-OCC-FILE                                                DC08R201
+00161      RECORDING MODE IS F                                          DC08R201
+00162      LABEL RECORDS ARE STANDARD.                                  DC08R201
+00163                                                                   DC08R201
+00164  01  O-SO-OCC-REC.                                                DC08R201
+00165      COPY DC08R206 REPLACING 'ZZZZZ' BY OCC.                      DC08R201
+00166                                                                   DC08R201
+00167  FD  O-SO-INBILL-FILE                                             DC08R201
+00168      RECORDING MODE IS F                                          DC08R201
+00169      LABEL RECORDS ARE STANDARD.                                  DC08R201
+00170                                                                   DC08R201
+00171  01  O-SO-INBILL-REC.                                             DC08R201
+00172      COPY DC08R207 REPLACING 'ZZZZZ' BY IB.                       DC08R201
+00173                                                                   DC08R201
+00174  FD  O-SO-AUDIT-FILE                                              DC08R201
+00175      RECORDING MODE IS F                                          DC08R201
+00176      LABEL RECORDS ARE STANDARD.                                  DC08R201
+00177                                                                   DC08R201
+00178  01  O-SO-AUDIT-REC.                                              DC08R201
+00179      COPY DC08R01B REPLACING 'ZZZZZ' BY SOAUD.                    DC08R201
+00180                                                                   DC08R201
+00181  FD  O-ASSOC-SO-AUDIT-FILE                                        DC08R201
+00182      RECORDING MODE IS F                                          DC08R201
+00183      LABEL RECORDS ARE STANDARD.                                  DC08R201
+00184                                                                   DC08R201
+00185  01  O-ASSOC-SO-AUDIT-REC.                                        DC08R201
+00186      COPY DC08R01B REPLACING 'ZZZZZ' BY AOAUD.                    DC08R201
+00187                                                                   DC08R201
+00188  FD  O-SO-ADDR-AUDIT-FILE                                         DC08R201
+00189      RECORDING MODE IS F                                          DC08R201
+00190      LABEL RECORDS ARE STANDARD.                                  DC08R201
+00191                                                                   DC08R201
+00192  01  O-SO-ADDR-AUDIT-REC.                                         DC08R201
+00193      COPY DC08R01B REPLACING 'ZZZZZ' BY ADAUD.                    DC08R201
+00194                                                                   DC08R201
+00195  FD  O-SO-USOC-AUDIT-FILE                                         DC08R201
+00196      RECORDING MODE IS F                                          DC08R201
+00197      LABEL RECORDS ARE STANDARD.                                  DC08R201
+00198                                                                   DC08R201
+00199  01  O-SO-USOC-AUDIT-REC.                                         DC08R201
+00200      COPY DC08R01B REPLACING 'ZZZZZ' BY USAUD.                    DC08R201
+00201                                                                   DC08R201
+00202  FD  O-SO-FID-AUDIT-FILE                                          DC08R201
+00203      RECORDING MODE IS F                                          DC08R201
+00204      LABEL RECORDS ARE STANDARD.                                  DC08R201
+00205                                                                   DC08R201
+00206  01  O-SO-FID-AUDIT-REC.                                          DC08R201
+00207      COPY DC08R01B REPLACING 'ZZZZZ' BY FDAUD.                    DC08R201
+00208                                                                   DC08R201
+00209  FD  O-SO-OCC-AUDIT-FILE                                          DC08R201
+00210      RECORDING MODE IS F                                          DC08R201
+00211      LABEL RECORDS ARE STANDARD.                                  DC08R201
+00212                                                                   DC08R201
+00213  01  O-SO-OCC-AUDIT-REC.                                          DC08R201
+00214      COPY DC08R01B REPLACING 'ZZZZZ' BY OCAUD.                    DC08R201
+00215                                                                   DC08R201
+00216  FD  O-SO-INBILL-AUDIT-FILE                                       DC08R201
+00217      RECORDING MODE IS F                                          DC08R201
+00218      LABEL RECORDS ARE STANDARD.                                  DC08R201
+00219                                                                   DC08R201
+00220  01  O-SO-INBILL-AUDIT-REC.                                       DC08R201
+00221      COPY DC08R01B REPLACING 'ZZZZZ' BY IBAUD.                    DC08R201
+00222                                                                   DC08R201
+00223  FD  O-CDPARM-FILE                                                DC08R201
+00224      RECORDING MODE IS F                                          DC08R201
+00225      LABEL RECORDS ARE STANDARD.                                  DC08R201
+00226                                                                   DC08R201
+00227  01  O-CDPARM-REC       PIC X(80).                                DC08R201
+00228                                                                   DC08R201
+00229  FD  O-CRIS-CYCLE-FILE                                            DC08R201
+00230      LABEL RECORDS ARE STANDARD                                   DC08R201
+00231      RECORDING F                                                  DC08R201
+00232      BLOCK CONTAINS 0 CHARACTERS.                                 DC08R201
+00233                                                                   DC08R201
+00234  01  O-CRIS-CYCLE-REC.                                            DC08R201
+00235      05  OUT-CRIS-CYCLE     PIC X(4).                             DC08R201
+00236      05  FILLER             PIC X(76).                            DC08R201
+00237      EJECT                                                        DC08R201
+00238  WORKING-STORAGE SECTION.                                         DC08R201
+00239                                                                   DC08R201
+00240  01  FILLER                        PIC X(30)                      DC08R201
+00241      VALUE '*** WORKING-STORAGE BEGINS >>>'.                      DC08R201
+00242                                                                   DC08R201
+00243 ******************************************************************DC08R201
+00244 *            ABEND CODES                                          DC08R201
+00245 ******************************************************************DC08R201
+00246                                                                   DC08R201
+00247 *****    EOF ON FIRST READ OF SO FILE                             DC08R201
+00248  01  ABEND-CODE-901           PIC S9(9) COMP SYNC VALUE +901.     DC08R201
+00249                                                                   DC08R201
+00250 ******   NO HEADER ON SO FILE                                     DC08R201
+00251  01  ABEND-CODE-902           PIC S9(9) COMP SYNC VALUE +902.     DC08R201
+00252                                                                   DC08R201
+00253 ******   NO RECORD ON CYCLE CONTROL FILE                          DC08R201
+00254  01  ABEND-CODE-903           PIC S9(9) COMP SYNC VALUE +903.     DC08R201
+00255                                                                   DC08R201
+00256 ******   CYCLE CONTROL MISMATCH                                   DC08R201
+00257  01  ABEND-CODE-904           PIC S9(9) COMP SYNC VALUE +904.     DC08R201
+00258                                                                   DC08R201
+00259 ******   INVALID SITE CODE IN HEADER                              DC08R201
+00260  01  ABEND-CODE-905           PIC S9(9) COMP SYNC VALUE +905.     DC08R201
+00261                                                                   DC08R201
+00262 ******   NO RECORDS ON CYCLE MASTER FILE                          DC08R201
+00263  01  ABEND-CODE-906           PIC S9(9) COMP SYNC VALUE +906.     DC08R201
+00264                                                                   DC08R201
+00265 ******   CYCLE NOT FOUND ON CYCLE MASTER FILE                     DC08R201
+00266  01  ABEND-CODE-907           PIC S9(9) COMP SYNC VALUE +907.     DC08R201
+00267                                                                   DC08R201
+00268 ******   NO RECORDS ON NPA STATE FILE                             DC08R201
+00269  01  ABEND-CODE-908           PIC S9(9) COMP SYNC VALUE +908.     DC08R201
+00270                                                                   DC08R201
+00271 ******   TOO MANY RECORDS FOR NPA STATE FILE                      DC08R201
+00272  01  ABEND-CODE-909           PIC S9(9) COMP SYNC VALUE +909.     DC08R201
+00273                                                                   DC08R201
+00274 ******   NPA NOT FOUND ON NPA STATE TABLE                         DC08R201
+00275  01  ABEND-CODE-910           PIC S9(9) COMP SYNC VALUE +910.     DC08R201
+00276                                                                   DC08R201
+00277 ******   NO FID SOURCE RECORDS                                    DC08R201
+00278  01  ABEND-CODE-911           PIC S9(9) COMP SYNC VALUE +911.     DC08R201
+00279                                                                   DC08R201
+00280 ******   TOO MANY FID SOURCE RECORDS                              DC08R201
+00281  01  ABEND-CODE-912           PIC S9(9) COMP SYNC VALUE +912.     DC08R201
+00282                                                                   DC08R201
+00283 ******   TOO MANY LEFT HANDED FIDS                                DC08R201
+00284  01  ABEND-CODE-913           PIC S9(9) COMP SYNC VALUE +913.     DC08R201
+00285                                                                   DC08R201
+00286      EJECT                                                        DC08R201
+00287 ******************************************************************DC08R201
+00288 *    OTHER WORKING STORAGE                                        DC08R201
+00289 ******************************************************************DC08R201
+00290                                                                   DC08R201
+00291  01  REC-LENGTH               PIC 9(4) COMP.                      DC08R201
+00292                                                                   DC08R201
+00293  01  SOFID-RECS-READ          PIC 9(9) VALUE ZERO.                DC08R201
+00294                                                                   DC08R201
+00295  01  TRACE-ON-IND             PIC X VALUE 'N'.                    DC08R201
+00296      88  TRACE-ON                   VALUE 'Y'.                    DC08R201
+00297                                                                   DC08R201
+00298  01  MAX-FID-TABLE            PIC 9(4) VALUE 1000.                DC08R201
+00299                                                                   DC08R201
+00300  01  SO-EOF-IND               PIC X VALUE 'N'.                    DC08R201
+00301      88  EOF-SO                     VALUE 'Y'.                    DC08R201
+00302      88  NOT-EOF-SO                 VALUE 'N'.                    DC08R201
+00303  01  SOFID-FILE-EOF-IND       PIC X VALUE 'N'.                    DC08R201
+00304      88  SOFID-EOF                  VALUE 'Y'.                    DC08R201
+00305                                                                   DC08R201
+00306  01  WRITE-PREV-RECS-IND      PIC X VALUE 'N'.                    DC08R201
+00307      88  WRITE-PREV-RECS            VALUE 'Y'.                    DC08R201
+00308                                                                   DC08R201
+00309  01  DC08R201-COMPILED        PIC X(21)        VALUE SPACES.      DC08R201
+00310                                                                   DC08R201
+00311  01  SN01AAB                  PIC X(8)         VALUE 'SN01AAB'.   DC08R201
+00312  01  SN01ADT                  PIC X(8)         VALUE 'SN01ADT '.  DC08R201
+00313  01  SN01ADT-AREA.                                                DC08R201
+00314      COPY SN01ADT.                                                DC08R201
+00315  01  WS-CYCLE-WORK            PIC 9(4).                           DC08R201
+00316  01  WS-SITE                  PIC X(01).                          DC08R201
+00317  01  WS-RAO                   PIC X(3).                           DC08R201
+00318  01  HOLD-RTE-WORK.                                               DC08R201
+00319      05  HOLD-RTE-NUM         PIC 9(7)V99.                        DC08R201
+00320      05  HOLD-RTE-DISP REDEFINES HOLD-RTE-NUM PIC 9(9).           DC08R201
+00321  01  WS-HOLD-FID-DATE-AREA.                                       DC08R201
+00322      05  WS-HOLD-FID-DATE-TXT PIC X(5).                           DC08R201
+00323      05  WS-HOLD-FID-DATE REDEFINES                               DC08R201
+00324          WS-HOLD-FID-DATE-TXT PIC S9(8) COMP-3.                   DC08R201
+00325  01  WS-HOLD-DATE             PIC 9(8).                           DC08R201
+00326  01  WS-HOLD-POST-DATE        PIC X(8).                           DC08R201
+00327  01  WS-HOLD-RATE-GRP         PIC 9(3).                           DC08R201
+00328                                                                   DC08R201
+00329  01  END-OF-NPA-STATE-FILE-IND    PIC X(1)       VALUE 'N'.       DC08R201
+00330      88  END-OF-NPA-STATE-FILE                   VALUE 'Y'.       DC08R201
+00331  01  NPA-STATE-FOUND-IND          PIC X(1)       VALUE 'N'.       DC08R201
+00332      88  NPA-STATE-FOUND                         VALUE 'Y'.       DC08R201
+00333  01  CYCLE-MASTER-EOF-IND         PIC X(1) VALUE 'N'.             DC08R201
+00334      88  CYCLE-MASTER-EOF                  VALUE 'Y'.             DC08R201
+00335  01  WS-CYCLE-MASTER-DATE.                                        DC08R201
+00336      05  WS-CYCLE-MASTER-CC     PIC X(2) VALUE '20'.              DC08R201
+00337      05  WS-CYCLE-MASTER-YYMMDD.                                  DC08R201
+00338          10  WS-CYCLE-MASTER-YY PIC X(2) VALUE SPACES.            DC08R201
+00339          10  WS-CYCLE-MASTER-MM PIC X(2) VALUE SPACES.            DC08R201
+00340          10  WS-CYCLE-MASTER-DD PIC X(2) VALUE SPACES.            DC08R201
+00341                                                                   DC08R201
+00342  01  FILLER                            PIC X(50) VALUE            DC08R201
+00343                                       'NPA STATE TABLE BEGINS'.   DC08R201
+00344  01  NPA-STATE-TABLE.                                             DC08R201
+00345      05  NPA-STATE-ENTRY OCCURS 75 TIMES                          DC08R201
+00346                          ASCENDING KEY IS TBL-NPA                 DC08R201
+00347                          INDEXED BY NPA-STATE-INDEX.              DC08R201
+00348          10  TBL-NPA                   PIC X(3).                  DC08R201
+00349          10  TBL-STATE                 PIC X(2).                  DC08R201
+00350  01  FILLER                            PIC X(50) VALUE            DC08R201
+00351                                       'NPA STATE TABLE ENDS'.     DC08R201
+00352                                                                   DC08R201
+00353  01  SO-FILE-NAME.                                                DC08R201
+00354      05  SO-FILE-NAME-1ST       PIC X(15)                         DC08R201
+00355                                 VALUE 'SO_CRIS_SVCORD_'.          DC08R201
+00356      05  SO-FILE-NAME-DIV       PIC X(1) VALUE SPACES.            DC08R201
+00357      05  SO-FILE-NAME-2ND       PIC X(1) VALUE '_'.               DC08R201
+00358      05  SO-FILE-NAME-DT        PIC X(8) VALUE SPACES.            DC08R201
+00359      05  SO-FILE-NAME-EXT       PIC X(10) VALUE SPACES.           DC08R201
+00360  01  ASSOC-SO-FILE-NAME.                                          DC08R201
+00361      05  ASSOC-SO-FILE-NAME-1ST PIC X(17)                         DC08R201
+00362                                 VALUE 'SO_CRIS_ASSOCORD_'.        DC08R201
+00363      05  ASSOC-SO-FILE-NAME-DIV PIC X(1) VALUE SPACES.            DC08R201
+00364      05  ASSOC-SO-FILE-NAME-2ND PIC X(1) VALUE '_'.               DC08R201
+00365      05  ASSOC-SO-FILE-NAME-DT  PIC X(8) VALUE SPACES.            DC08R201
+00366      05  ASSOC-SO-FILE-NAME-EXT PIC X(10) VALUE SPACES.           DC08R201
+00367  01  SO-ADDR-FILE-NAME.                                           DC08R201
+00368      05  SO-ADDR-FILE-NAME-1ST PIC X(15)                          DC08R201
+00369                                 VALUE 'SO_CRIS_NMADDR_'.          DC08R201
+00370      05  SO-ADDR-FILE-NAME-DIV PIC X(1) VALUE SPACES.             DC08R201
+00371      05  SO-ADDR-FILE-NAME-2ND PIC X(1) VALUE '_'.                DC08R201
+00372      05  SO-ADDR-FILE-NAME-DT   PIC X(8) VALUE SPACES.            DC08R201
+00373      05  SO-ADDR-FILE-NAME-EXT PIC X(10) VALUE SPACES.            DC08R201
+00374  01  SO-FID-FILE-NAME.                                            DC08R201
+00375      05  SO-FID-FILE-NAME-1ST PIC X(12)                           DC08R201
+00376                                 VALUE 'SO_CRIS_FID_'.             DC08R201
+00377      05  SO-FID-FILE-NAME-DIV PIC X(1) VALUE SPACES.              DC08R201
+00378      05  SO-FID-FILE-NAME-2ND PIC X(1) VALUE '_'.                 DC08R201
+00379      05  SO-FID-FILE-NAME-DT    PIC X(8) VALUE SPACES.            DC08R201
+00380      05  SO-FID-FILE-NAME-EXT PIC X(10) VALUE SPACES.             DC08R201
+00381  01  SO-USOC-FILE-NAME.                                           DC08R201
+00382      05  SO-USOC-FILE-NAME-1ST PIC X(13)                          DC08R201
+00383                                 VALUE 'SO_CRIS_USOC_'.            DC08R201
+00384      05  SO-USOC-FILE-NAME-DIV PIC X(1) VALUE SPACES.             DC08R201
+00385      05  SO-USOC-FILE-NAME-2ND PIC X(1) VALUE '_'.                DC08R201
+00386      05  SO-USOC-FILE-NAME-DT   PIC X(8) VALUE SPACES.            DC08R201
+00387      05  SO-USOC-FILE-NAME-EXT PIC X(10) VALUE SPACES.            DC08R201
+00388  01  SO-OCC-FILE-NAME.                                            DC08R201
+00389      05  SO-OCC-FILE-NAME-1ST PIC X(16)                           DC08R201
+00390                                 VALUE 'SO_CRIS_OCCCHRG_'.         DC08R201
+00391      05  SO-OCC-FILE-NAME-DIV PIC X(1) VALUE SPACES.              DC08R201
+00392      05  SO-OCC-FILE-NAME-2ND PIC X(1) VALUE '_'.                 DC08R201
+00393      05  SO-OCC-FILE-NAME-DT    PIC X(8) VALUE SPACES.            DC08R201
+00394      05  SO-OCC-FILE-NAME-EXT PIC X(10) VALUE SPACES.             DC08R201
+00395  01  SO-IB-FILE-NAME.                                             DC08R201
+00396      05  SO-IB-FILE-NAME-1ST PIC X(16)                            DC08R201
+00397                                 VALUE 'SO_CRIS_INSBILL_'.         DC08R201
+00398      05  SO-IB-FILE-NAME-DIV PIC X(1) VALUE SPACES.               DC08R201
+00399      05  SO-IB-FILE-NAME-2ND PIC X(1) VALUE '_'.                  DC08R201
+00400      05  SO-IB-FILE-NAME-DT     PIC X(8) VALUE SPACES.            DC08R201
+00401      05  SO-IB-FILE-NAME-EXT PIC X(10) VALUE SPACES.              DC08R201
+00402  01  CD-PARM-SIGNON             PIC X(80) VALUE ' SIGNON'.        DC08R201
+00403  01  CD-PARM-SUBMIT             PIC X(80)                         DC08R201
+00404                                 VALUE ' SUBMIT PROC=DC08R20B -'.  DC08R201
+00405  01  CD-PARM-HOLD               PIC X(80)                         DC08R201
+00406                                 VALUE '        HOLD=NO -'.        DC08R201
+00407  01  CD-PARM-CASE               PIC X(80)                         DC08R201
+00408                                 VALUE '        CASE=YES -'.       DC08R201
+00409  01  CD-PARM-FROM-DSN.                                            DC08R201
+00410      05  CD-PARM-FROM-DSN1      PIC X(20)                         DC08R201
+00411                                 VALUE '        &FRMDSN=DC08'.     DC08R201
+00412      05  CD-PARM-FROM-DSN-SITE  PIC X(1) VALUE SPACES.            DC08R201
+00413      05  CD-PARM-FROM-DSN-REST  PIC X(59)                         DC08R201
+00414                                 VALUE '.PFR20.SVCORD(0) -'.       DC08R201
+00415  01  CD-PARM-TO-DSN.                                              DC08R201
+00416      05  CD-PARM-TO-DSN1        PIC X(15)                         DC08R201
+00417                                 VALUE '        &TODSN='.          DC08R201
+00418      05  CD-PARM-TO-DSN-REST    PIC X(65) VALUE SPACES.           DC08R201
+00419  01  CD-PARM-FROM-AUDIT-DSN.                                      DC08R201
+00420      05  CD-PARM-FROM-AUDIT1    PIC X(20)                         DC08R201
+00421                                 VALUE '        &FRMAUD=DC08'.     DC08R201
+00422      05  CD-PARM-FROM-AUDIT-SITE PIC X(1) VALUE SPACES.           DC08R201
+00423      05  CD-PARM-FROM-AUDIT-REST  PIC X(59)                       DC08R201
+00424                                 VALUE '.PFR20.SVCORD.AUDIT(0) -'. DC08R201
+00425  01  CD-PARM-TO-AUDIT-DSN.                                        DC08R201
+00426      05  CD-PARM-TO-AUDIT1      PIC X(15)                         DC08R201
+00427                                 VALUE '        &TOAUD='.          DC08R201
+00428      05  CD-PARM-TO-AUDIT-REST  PIC X(65) VALUE SPACES.           DC08R201
+00429  01  WS-SOP-PREFIX-SHAK       PIC X(06).                          DC08R201
+00430  01  WS-SOP-CD-ORD-NUM        PIC X(12).                          DC08R201
+00431  01  SOFID-TABLE.                                                 DC08R201
+00432      05  SOFID-TABLE-ENTRY        PIC X(5)                        DC08R201
+00433          OCCURS 0 TO 1000 TIMES                                   DC08R201
+00434          DEPENDING ON SOFID-RECS-READ                             DC08R201
+00435          ASCENDING KEY IS SOFID-TABLE-ENTRY                       DC08R201
+00436          INDEXED BY SOFID-INDX.                                   DC08R201
+00437                                                                   DC08R201
+00438  01  LEFT-FID-TABLE.                                              DC08R201
+00439      05  LEFT-FID-ENTRY                                           DC08R201
+00440              OCCURS 20 TIMES                                      DC08R201
+00441              INDEXED BY LEFT-INDX.                                DC08R201
+00442          10  LEFT-FID-ACTION         PIC X(1).                    DC08R201
+00443          10  LEFT-FID-FID            PIC X(4).                    DC08R201
+00444          10  LEFT-FID-DATA           PIC X(100).                  DC08R201
+00445                                                                   DC08R201
+00446  01  RX                             PIC 9(4) VALUE ZERO.          DC08R201
+00447  01  SOFID-IND                      PIC X(1) VALUE 'N'.           DC08R201
+00448      88  SOFID-FOUND                         VALUE 'Y'.           DC08R201
+00449  01  WS-SO-RECS-WRITTEN             PIC 9(9) VALUE ZERO.          DC08R201
+00450  01  WS-ADDR-RECS-WRITTEN           PIC 9(9) VALUE ZERO.          DC08R201
+00451  01  WS-FID-RECS-WRITTEN            PIC 9(9) VALUE ZERO.          DC08R201
+00452  01  WS-IB-RECS-WRITTEN             PIC 9(9) VALUE ZERO.          DC08R201
+00453  01  WS-ASSOC-RECS-WRITTEN          PIC 9(9) VALUE ZERO.          DC08R201
+00454  01  WS-USOC-RECS-WRITTEN           PIC 9(9) VALUE ZERO.          DC08R201
+00455  01  WS-OCC-RECS-WRITTEN            PIC 9(9) VALUE ZERO.          DC08R201
+00456  01  WS-TOT-OCC-NONRECUR            PIC S9(12)V99 COMP-3 VALUE    DC08R201
+00457                                                          ZERO.    DC08R201
+00458  01  WS-FID-SEQ-NBR                 PIC S9(7) COMP-3 VALUE ZERO.  DC08R201
+00459  01  WS-USOC-SEQ-NBR                PIC S9(7) COMP-3 VALUE ZERO.  DC08R201
+00460  01  WS-OCC-SEQ-NBR                 PIC S9(7) COMP-3 VALUE ZERO.  DC08R201
+00461  01  WS-CRIS-CYCLE                  PIC 9(4) VALUE ZERO.          DC08R201
+00462  01  HOLD-FID-KEY.                                                DC08R201
+00463      05  HOLD-FID                        PIC X(4).                DC08R201
+00464      05  HOLD-SERVICE-ORDER-SECTION      PIC X(1).                DC08R201
+00465  01  LEFT-FID-FOUND-IND                  PIC X(1) VALUE 'N'.      DC08R201
+00466      88  LEFT-FID-FOUND                           VALUE 'Y'.      DC08R201
+00467  01  PROCESS-PREV-USOC-IND               PIC X(1) VALUE 'N'.      DC08R201
+00468      88  PROCESS-PREV-USOC                        VALUE 'Y'.      DC08R201
+00469  01  HOLD-TN.                                                     DC08R201
+00470      05  HOLD-TN-NPA                     PIC X(3) VALUE SPACES.   DC08R201
+00471      05  HOLD-TN-NXX                     PIC X(3) VALUE SPACES.   DC08R201
+00472      05  HOLD-TN-LINE                    PIC X(4) VALUE SPACES.   DC08R201
+00473  01  HOLD-PN.                                                     DC08R201
+00474      05  HOLD-PN-NPA                     PIC X(3) VALUE SPACES.   DC08R201
+00475      05  HOLD-PN-NXX                     PIC X(3) VALUE SPACES.   DC08R201
+00476      05  HOLD-PN-LINE                    PIC X(4) VALUE SPACES.   DC08R201
+00477  01  HOLD-TTMB.                                                   DC08R201
+00478      05  HOLD-TTMB-NPA                   PIC X(3) VALUE SPACES.   DC08R201
+00479      05  HOLD-TTMB-NXX                   PIC X(3) VALUE SPACES.   DC08R201
+00480      05  HOLD-TTMB-LINE                  PIC X(4) VALUE SPACES.   DC08R201
+00481  01  HOLD-USOC                           PIC X(5) VALUE SPACES.   DC08R201
+00482      88  RINGMASTER-USOC                          VALUE 'DRS  '   DC08R201
+00483                                                         'DRS1X'   DC08R201
+00484                                                         'DRS2X'.  DC08R201
+00485      88  MAILBOX-TRANSFER-USOC                    VALUE 'BVMTR'   DC08R201
+00486                                                         'VMSAX'   DC08R201
+00487                                                         'EMSRT'   DC08R201
+00488                                                         'TRMBX'   DC08R201
+00489                                                         'EMSTM'   DC08R201
+00490                                                         'EMSBT'.  DC08R201
+00491      EJECT                                                        DC08R201
+00492 ***  DISTRIBUTE FILE INPUT RECORD LAYOUTS.                        DC08R201
+00493  01  WS-IN-SO-REC                  PIC X(6299).                   DC08R201
+00494  01  IN-SO-HDR-RCD      REDEFINES WS-IN-SO-REC.                   DC08R201
+00495      COPY RC90A100      REPLACING 'R08.02' BY ====.               DC08R201
+00496      EJECT                                                        DC08R201
+00497  01  DATA-RCD           REDEFINES WS-IN-SO-REC.                   DC08R201
+00498    02  PREFIX-RCD.                                                DC08R201
+00499      COPY RC90A102      REPLACING 'R08.02' BY ====.               DC08R201
+00500      EJECT                                                        DC08R201
+00501    02  SEGMENT-RCD            PIC X(2350).                        DC08R201
+00502    02  COMMON-DATA-RCD    REDEFINES SEGMENT-RCD.                  DC08R201
+00503      COPY RC90A104      REPLACING 'R08.02' BY ====.               DC08R201
+00504      EJECT                                                        DC08R201
+00505    02  EQUIPMENT-RCD      REDEFINES SEGMENT-RCD.                  DC08R201
+00506      COPY RC90A106      REPLACING 'R08.02' BY ====.               DC08R201
+00507      EJECT                                                        DC08R201
+00508    02  FID-RCD            REDEFINES SEGMENT-RCD.                  DC08R201
+00509      COPY RC90A108      REPLACING 'R08.02' BY ====.               DC08R201
+00510      EJECT                                                        DC08R201
+00511    02  OCC-RCD             REDEFINES SEGMENT-RCD.                 DC08R201
+00512        COPY RC90A146       REPLACING 'R08.02' BY ====.            DC08R201
+00513      EJECT                                                        DC08R201
+00514    02  IB-RCD              REDEFINES SEGMENT-RCD.                 DC08R201
+00515        COPY RC90A126       REPLACING 'R08.02' BY ====.            DC08R201
+00516    02  RTE-RCD             REDEFINES SEGMENT-RCD.                 DC08R201
+00517        05  RTE-RCD-SORT-FIELD       PIC X(4).                     DC08R201
+00518        05  RTE-RCD-FID              PIC X(5).                     DC08R201
+00519        05  RTE-RCD-ACTION           PIC X(1).                     DC08R201
+00520        05  RTE-RCD-TEXT-LENGTH      PIC 9(4) COMP.                DC08R201
+00521        05  RTE-REC-RTE              PIC S9(7)V99 COMP-3.          DC08R201
+00522      EJECT                                                        DC08R201
+00523  01  FILLER                        PIC X(30)                      DC08R201
+00524      VALUE '<<< WORKING-STORAGE ENDS ***'.                        DC08R201
+00525      EJECT                                                        DC08R201
+00526  PROCEDURE DIVISION.                                              DC08R201
+00527                                                                   DC08R201
+00528  0000-MAINLINE-PARAGRAPH.                                         DC08R201
+00529      PERFORM 1000-HOUSEKEEPING-ROUTINE.                           DC08R201
+00530      PERFORM 2000-HEADER-ROUTINE.                                 DC08R201
+00531      PERFORM 4100-READ-SO-FILE.                                   DC08R201
+00532      PERFORM 4000-PROCESS-SO-FILE                                 DC08R201
+00533                   UNTIL EOF-SO.                                   DC08R201
+00534      IF WRITE-PREV-RECS                                           DC08R201
+00535          PERFORM 5000-WRITE-PREV-RECS                             DC08R201
+00536      END-IF                                                       DC08R201
+00537      PERFORM 8000-WRITE-AUDIT-RECS.                               DC08R201
+00538      PERFORM 8100-WRITE-CDPARM-RECS.                              DC08R201
+00539      CLOSE  IN-SO-FILE                                            DC08R201
+00540             NPA-STATE-FILE                                        DC08R201
+00541             I-CYCLE-MASTER                                        DC08R201
+00542             I-CRIS-CYCLE-FILE                                     DC08R201
+00543             I-FID-SOURCE-FILE                                     DC08R201
+00544             O-SO-FILE                                             DC08R201
+00545             O-ASSOC-SO-FILE                                       DC08R201
+00546             O-SO-ADDR-FILE                                        DC08R201
+00547             O-SO-USOC-FILE                                        DC08R201
+00548             O-SO-FID-FILE                                         DC08R201
+00549             O-SO-OCC-FILE                                         DC08R201
+00550             O-SO-INBILL-FILE                                      DC08R201
+00551             O-SO-AUDIT-FILE                                       DC08R201
+00552             O-ASSOC-SO-AUDIT-FILE                                 DC08R201
+00553             O-SO-ADDR-AUDIT-FILE                                  DC08R201
+00554             O-SO-USOC-AUDIT-FILE                                  DC08R201
+00555             O-SO-FID-AUDIT-FILE                                   DC08R201
+00556             O-SO-OCC-AUDIT-FILE                                   DC08R201
+00557             O-SO-INBILL-AUDIT-FILE                                DC08R201
+00558             O-CDPARM-FILE                                         DC08R201
+00559             O-CRIS-CYCLE-FILE.                                    DC08R201
+00560      MOVE ZERO TO RETURN-CODE.                                    DC08R201
+00561      GOBACK.                                                      DC08R201
+00562      EJECT                                                        DC08R201
+00563  1000-HOUSEKEEPING-ROUTINE.                                       DC08R201
+00564      MOVE WHEN-COMPILED TO DC08R201-COMPILED.                     DC08R201
+00565      DISPLAY '*** BEGIN DC08R201 COMPILED ' DC08R201-COMPILED.    DC08R201
+00566      MOVE SPACES TO SN01ADT-AREA.                                 DC08R201
+00567      MOVE 640 TO DT-AREA-LENGTH.                                  DC08R201
+00568      MOVE 5 TO DT-FUNCTION.                                       DC08R201
+00569      MOVE 'Y' TO DT-YEAR-FIRST.                                   DC08R201
+00570      OPEN INPUT                                                   DC08R201
+00571             IN-SO-FILE                                            DC08R201
+00572             NPA-STATE-FILE                                        DC08R201
+00573             I-CYCLE-MASTER                                        DC08R201
+00574             I-CRIS-CYCLE-FILE                                     DC08R201
+00575             I-FID-SOURCE-FILE                                     DC08R201
+00576      OUTPUT O-SO-FILE                                             DC08R201
+00577             O-ASSOC-SO-FILE                                       DC08R201
+00578             O-SO-ADDR-FILE                                        DC08R201
+00579             O-SO-USOC-FILE                                        DC08R201
+00580             O-SO-FID-FILE                                         DC08R201
+00581             O-SO-OCC-FILE                                         DC08R201
+00582             O-SO-INBILL-FILE                                      DC08R201
+00583             O-SO-AUDIT-FILE                                       DC08R201
+00584             O-ASSOC-SO-AUDIT-FILE                                 DC08R201
+00585             O-SO-ADDR-AUDIT-FILE                                  DC08R201
+00586             O-SO-USOC-AUDIT-FILE                                  DC08R201
+00587             O-SO-FID-AUDIT-FILE                                   DC08R201
+00588             O-SO-OCC-AUDIT-FILE                                   DC08R201
+00589             O-SO-INBILL-AUDIT-FILE                                DC08R201
+00590             O-CDPARM-FILE                                         DC08R201
+00591             O-CRIS-CYCLE-FILE.                                    DC08R201
+00592      EJECT                                                        DC08R201
+00593  2000-HEADER-ROUTINE.                                             DC08R201
+00594      READ IN-SO-FILE INTO WS-IN-SO-REC                            DC08R201
+00595          AT  END                                                  DC08R201
+00596              DISPLAY '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'   DC08R201
+00597              DISPLAY '!EOF ON 1ST READ OF CRIS/SOP SOACT FILE!'   DC08R201
+00598              DISPLAY '!THIS MSG RESULTS IN USER ABEND 901    !'   DC08R201
+00599              DISPLAY '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'   DC08R201
+00600              CALL SN01AAB USING   ABEND-CODE-901.                 DC08R201
+00601      IF SOP-F-HDR-REC-TYPE  = ZEROS                               DC08R201
+00602         DISPLAY 'CRIS CYCLE '    SOP-F-HDR-CRIS-CYCLE             DC08R201
+00603         MOVE SOP-F-HDR-CRIS-CYCLE TO WS-CRIS-CYCLE                DC08R201
+00604         MOVE SOP-F-HDR-SITE-CODE  TO WS-SITE                      DC08R201
+00605         EVALUATE TRUE                                             DC08R201
+00606             WHEN WS-SITE = 'A'                                    DC08R201
+00607                 MOVE '054' TO WS-RAO                              DC08R201
+00608             WHEN WS-SITE = 'K'                                    DC08R201
+00609                 MOVE '048' TO WS-RAO                              DC08R201
+00610             WHEN WS-SITE = 'L'                                    DC08R201
+00611                 MOVE '046' TO WS-RAO                              DC08R201
+00612             WHEN WS-SITE = 'M'                                    DC08R201
+00613                 MOVE '059' TO WS-RAO                              DC08R201
+00614             WHEN WS-SITE = 'O'                                    DC08R201
+00615                 MOVE '035' TO WS-RAO                              DC08R201
+00616             WHEN WS-SITE = 'P'                                    DC08R201
+00617                 MOVE '063' TO WS-RAO                              DC08R201
+00618             WHEN WS-SITE = 'Q'                                    DC08R201
+00619                 MOVE '044' TO WS-RAO                              DC08R201
+00620             WHEN WS-SITE = 'R'                                    DC08R201
+00621                 MOVE '180' TO WS-RAO                              DC08R201
+00622             WHEN WS-SITE = 'T'                                    DC08R201
+00623                 MOVE '047' TO WS-RAO                              DC08R201
+00624             WHEN WS-SITE = 'W'                                    DC08R201
+00625                 MOVE '189' TO WS-RAO                              DC08R201
+00626             WHEN WS-SITE = 'X'                                    DC08R201
+00627                 MOVE '036' TO WS-RAO                              DC08R201
+00628             WHEN WS-SITE = 'Y'                                    DC08R201
+00629                 MOVE '056' TO WS-RAO                              DC08R201
+00630             WHEN OTHER                                            DC08R201
+00631                 DISPLAY '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'DC08R201
+00632                 DISPLAY '! INVALID HEADER SITE CODE.  THIS      !'DC08R201
+00633                 DISPLAY '! MESSAGE RESULTS IN USER ABEND 905    !'DC08R201
+00634                 DISPLAY '! SITE CODE FOLLOWS THIS MESSAGE       !'DC08R201
+00635                 DISPLAY '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'DC08R201
+00636                 DISPLAY '**   HEADER SITE CODE = '                DC08R201
+00637                    WS-SITE                                        DC08R201
+00638                 CALL SN01AAB USING ABEND-CODE-905                 DC08R201
+00639         END-EVALUATE                                              DC08R201
+00640      ELSE                                                         DC08R201
+00641         DISPLAY '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'             DC08R201
+00642         DISPLAY '! FIRST RECORD ON CRIS DISTRIBUTE !'             DC08R201
+00643         DISPLAY '! FILE IS NOT A HEADER RECORD.    !'             DC08R201
+00644         DISPLAY '! THIS MSG RESULTS IN USER ABEND  !'             DC08R201
+00645         DISPLAY '! 902.                            !'             DC08R201
+00646         DISPLAY '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'             DC08R201
+00647         CALL SN01AAB USING ABEND-CODE-902                         DC08R201
+00648      END-IF.                                                      DC08R201
+00649      READ I-CRIS-CYCLE-FILE                                       DC08R201
+00650         AT END                                                    DC08R201
+00651            DISPLAY '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'      DC08R201
+00652            DISPLAY '! EOF REACHED ON FIRST READ OF THE    !'      DC08R201
+00653            DISPLAY '! CYCLE CONTROL FILE.  THIS MSG       !'      DC08R201
+00654            DISPLAY '! RESULTS IN USER ABEND 903           !'      DC08R201
+00655            DISPLAY '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'      DC08R201
+00656            CALL SN01AAB USING ABEND-CODE-903.                     DC08R201
+00657      MOVE IN-CRIS-CYCLE TO WS-CYCLE-WORK.                         DC08R201
+00658      ADD 1 TO WS-CYCLE-WORK.                                      DC08R201
+00659      IF SOP-F-HDR-CRIS-CYCLE = WS-CYCLE-WORK                      DC08R201
+00660          DISPLAY '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'       DC08R201
+00661          DISPLAY '! CRIS CYCLE CONTROL LOGIC SUCCESSFUL  !'       DC08R201
+00662          DISPLAY '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'       DC08R201
+00663          DISPLAY 'CYCLE CONTROL CYCLE: ' IN-CRIS-CYCLE            DC08R201
+00664          DISPLAY 'INPUT CYCLE        : ' SOP-F-HDR-CRIS-CYCLE     DC08R201
+00665          MOVE SOP-F-HDR-CUR-DATE   TO WS-HOLD-DATE                DC08R201
+00666          MOVE WS-HOLD-DATE         TO DT-PRIMARY-DATE             DC08R201
+00667          PERFORM 2010-VALIDATE-DATE                               DC08R201
+00668          MOVE DT-OUTPUT-DATE       TO WS-HOLD-POST-DATE           DC08R201
+00669          MOVE SOP-F-HDR-CRIS-CYCLE TO OUT-CRIS-CYCLE              DC08R201
+00670          WRITE O-CRIS-CYCLE-REC                                   DC08R201
+00671      ELSE                                                         DC08R201
+00672          DISPLAY '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'      DC08R201
+00673          DISPLAY '! CRIS CYCLE CONTROL LOGIC UNSUCCESSFUL !'      DC08R201
+00674          DISPLAY '! THIS MSG RESULTS IN USER ABNED 904    !'      DC08R201
+00675          DISPLAY '! CYCLE INFO IS DISPLAYED BELOW THIS MSG!'      DC08R201
+00676          DISPLAY '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'      DC08R201
+00677          DISPLAY 'CYCLE CONTROL CYCLE: ' IN-CRIS-CYCLE            DC08R201
+00678          DISPLAY 'INPUT CYCLE        : ' SOP-F-HDR-CRIS-CYCLE     DC08R201
+00679          CALL SN01AAB USING ABEND-CODE-904                        DC08R201
+00680      END-IF.                                                      DC08R201
+00681      PERFORM 2020-READ-CYCLE-MASTER.                              DC08R201
+00682      IF CYCLE-MASTER-EOF                                          DC08R201
+00683          DISPLAY '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'               DC08R201
+00684          DISPLAY '! NO RECORDS ON CYCLE MASTER   !'               DC08R201
+00685          DISPLAY '! FILE.  THIS RESULTS IN USER  !'               DC08R201
+00686          DISPLAY '! ABEND 906.                   !'               DC08R201
+00687          DISPLAY '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'               DC08R201
+00688          CALL SN01AAB USING ABEND-CODE-906                        DC08R201
+00689      ELSE                                                         DC08R201
+00690          PERFORM UNTIL CYCLE-MASTER-EOF OR                        DC08R201
+00691                        CYCLE-MASTER-CYCLE = WS-CRIS-CYCLE         DC08R201
+00692              PERFORM 2020-READ-CYCLE-MASTER                       DC08R201
+00693          END-PERFORM                                              DC08R201
+00694          IF CYCLE-MASTER-EOF                                      DC08R201
+00695              DISPLAY '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'           DC08R201
+00696              DISPLAY '! CYCLE NOT FOUND ON CYCLE     !'           DC08R201
+00697              DISPLAY '! MASTER FILE.  THIS RESULTS IN!'           DC08R201
+00698              DISPLAY '! USER ABEND 907.              !'           DC08R201
+00699              DISPLAY '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'           DC08R201
+00700              CALL SN01AAB USING ABEND-CODE-907                    DC08R201
+00701          ELSE                                                     DC08R201
+00702              MOVE CYCLE-MASTER-YY TO WS-CYCLE-MASTER-YY           DC08R201
+00703              MOVE CYCLE-MASTER-MM TO WS-CYCLE-MASTER-MM           DC08R201
+00704              MOVE CYCLE-MASTER-DD TO WS-CYCLE-MASTER-DD           DC08R201
+00705              DISPLAY 'CYCLE MASTER DATE ' WS-CYCLE-MASTER-DATE    DC08R201
+00706              MOVE WS-CYCLE-MASTER-DATE TO SO-FILE-NAME-DT         DC08R201
+00707                                           ASSOC-SO-FILE-NAME-DT   DC08R201
+00708                                           SO-ADDR-FILE-NAME-DT    DC08R201
+00709                                           SO-FID-FILE-NAME-DT     DC08R201
+00710                                           SO-USOC-FILE-NAME-DT    DC08R201
+00711                                           SO-OCC-FILE-NAME-DT     DC08R201
+00712                                           SO-IB-FILE-NAME-DT      DC08R201
+00713          END-IF                                                   DC08R201
+00714      END-IF.                                                      DC08R201
+00715      PERFORM 2070-READ-FID-SOURCE-FILE.                           DC08R201
+00716      IF SOFID-EOF                                                 DC08R201
+00717          DISPLAY '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'       DC08R201
+00718          DISPLAY '! NO DATA ON FID CONTROL FILE.         !'       DC08R201
+00719          DISPLAY '! THIS MESSAGE RESULTS IN USER ABEND   !'       DC08R201
+00720          DISPLAY '! 911.                                 !'       DC08R201
+00721          DISPLAY '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'       DC08R201
+00722          CALL SN01AAB USING ABEND-CODE-911                        DC08R201
+00723      END-IF.                                                      DC08R201
+00724      SET SOFID-INDX     TO 1.                                     DC08R201
+00725      PERFORM 2080-LOAD-FID-RECORDS                                DC08R201
+00726          UNTIL SOFID-EOF.                                         DC08R201
+00727      PERFORM 2030-LOAD-NPA-STATE-TABLE.                           DC08R201
+00728      EJECT                                                        DC08R201
+00729  2010-VALIDATE-DATE.                                              DC08R201
+00730      CALL SN01ADT USING SN01ADT-AREA.                             DC08R201
+00731      IF RETURN-CODE = 0                                           DC08R201
+00732          CONTINUE                                                 DC08R201
+00733      ELSE                                                         DC08R201
+00734          MOVE SPACES TO DT-OUTPUT-DATE                            DC08R201
+00735      END-IF.                                                      DC08R201
+00736 ***************************************************************** DC08R201
+00737 ***                      2020-READ-CYCLE-MASTER               *** DC08R201
+00738 ***************************************************************** DC08R201
+00739  2020-READ-CYCLE-MASTER.                                          DC08R201
+00740      READ I-CYCLE-MASTER                                          DC08R201
+00741          AT END MOVE 'Y' TO CYCLE-MASTER-EOF-IND.                 DC08R201
+00742      EJECT                                                        DC08R201
+00743 ***************************************************************** DC08R201
+00744 ***                      2030-LOAD-NPA-STATE-TABLE            *** DC08R201
+00745 ***************************************************************** DC08R201
+00746  2030-LOAD-NPA-STATE-TABLE.                                       DC08R201
+00747      MOVE HIGH-VALUES TO NPA-STATE-TABLE.                         DC08R201
+00748      PERFORM 2040-READ-NPA-STATE-FILE.                            DC08R201
+00749      IF END-OF-NPA-STATE-FILE                                     DC08R201
+00750          DISPLAY '!---------------------------------------!'      DC08R201
+00751          DISPLAY '! NPA STATE FILE HAS NO RECORDS.        !'      DC08R201
+00752          DISPLAY '! THIS ERROR GENERATES USER ABEND 908   !'      DC08R201
+00753          DISPLAY '!---------------------------------------!'      DC08R201
+00754          CALL SN01AAB USING ABEND-CODE-908                        DC08R201
+00755      END-IF.                                                      DC08R201
+00756      PERFORM 2050-BUILD-NPA-STATE-TABLE                           DC08R201
+00757          VARYING NPA-STATE-INDEX FROM 1 BY 1                      DC08R201
+00758              UNTIL NPA-STATE-INDEX > 75                           DC08R201
+00759              OR END-OF-NPA-STATE-FILE.                            DC08R201
+00760      IF NPA-STATE-INDEX > 75                                      DC08R201
+00761          DISPLAY '!---------------------------------------!'      DC08R201
+00762          DISPLAY '! NPA STATE FILE HAS MORE THAN 75       !'      DC08R201
+00763          DISPLAY '! RECORDS.  TABLE SIZE IS MAX OF 75.    !'      DC08R201
+00764          DISPLAY '! THIS ERROR GENERATES USER ABEND 909   !'      DC08R201
+00765          DISPLAY '!---------------------------------------!'      DC08R201
+00766          CALL SN01AAB USING ABEND-CODE-909                        DC08R201
+00767      END-IF.                                                      DC08R201
+00768 ***************************************************************** DC08R201
+00769 ***                      2040-READ-NPA-STATE-FILE             *** DC08R201
+00770 ***************************************************************** DC08R201
+00771  2040-READ-NPA-STATE-FILE.                                        DC08R201
+00772      READ NPA-STATE-FILE                                          DC08R201
+00773          AT END MOVE 'Y' TO END-OF-NPA-STATE-FILE-IND.            DC08R201
+00774                                                                   DC08R201
+00775 ***************************************************************** DC08R201
+00776 ***                      2050-BUILD-NPA-STATE-TABLE           *** DC08R201
+00777 ***************************************************************** DC08R201
+00778  2050-BUILD-NPA-STATE-TABLE.                                      DC08R201
+00779      MOVE NPA-STATE-REC TO NPA-STATE-ENTRY(NPA-STATE-INDEX).      DC08R201
+00780      PERFORM 2040-READ-NPA-STATE-FILE.                            DC08R201
+00781 ***************************************************************** DC08R201
+00782 ***                      2060-LOOKUP-NPA-STATE                *** DC08R201
+00783 ***************************************************************** DC08R201
+00784  2060-LOOKUP-NPA-STATE.                                           DC08R201
+00785      SEARCH ALL NPA-STATE-ENTRY                                   DC08R201
+00786          AT END MOVE 'N' TO NPA-STATE-FOUND-IND                   DC08R201
+00787          WHEN TBL-NPA (NPA-STATE-INDEX) = SO-ATN-NPA-CD           DC08R201
+00788              MOVE 'Y' TO NPA-STATE-FOUND-IND                      DC08R201
+00789      END-SEARCH.                                                  DC08R201
+00790      IF NPA-STATE-FOUND                                           DC08R201
+00791          MOVE TBL-STATE (NPA-STATE-INDEX) TO SO-SVC-LOC-STATE-CD  DC08R201
+00792      ELSE                                                         DC08R201
+00793          DISPLAY '!---------------------------------------!'      DC08R201
+00794          DISPLAY '! A NPA WAS NOT FOUND ON THE NPA STATE  !'      DC08R201
+00795          DISPLAY '! TABLE.                                !'      DC08R201
+00796          DISPLAY '! THIS ERROR GENERATES USER ABEND 910   !'      DC08R201
+00797          DISPLAY '! NPA NOT FOUND IS: ' SO-ATN-NPA-CD             DC08R201
+00798          DISPLAY '!---------------------------------------!'      DC08R201
+00799          CALL SN01AAB USING ABEND-CODE-910                        DC08R201
+00800      END-IF.                                                      DC08R201
+00801 ***************************************************************** DC08R201
+00802 ***              2070-READ-FID-SOURCE-FILE                    *** DC08R201
+00803 ***              ************************                     *** DC08R201
+00804 ***************************************************************** DC08R201
+00805  2070-READ-FID-SOURCE-FILE.                                       DC08R201
+00806                                                                   DC08R201
+00807                                                                   DC08R201
+00808      READ I-FID-SOURCE-FILE                                       DC08R201
+00809              AT END                                               DC08R201
+00810                  MOVE 'Y'           TO SOFID-FILE-EOF-IND.        DC08R201
+00811      IF NOT SOFID-EOF                                             DC08R201
+00812          ADD 1        TO SOFID-RECS-READ                          DC08R201
+00813      END-IF.                                                      DC08R201
+00814 ***************************************************************** DC08R201
+00815 ***                 2080-LOAD-FID-RECORDS                     *** DC08R201
+00816 ***************************************************************** DC08R201
+00817  2080-LOAD-FID-RECORDS.                                           DC08R201
+00818      IF TRACE-ON                                                  DC08R201
+00819          DISPLAY '2080-LOAD-FID-RECORDS'                          DC08R201
+00820      END-IF.                                                      DC08R201
+00821      IF SOFID-RECS-READ GREATER MAX-FID-TABLE                     DC08R201
+00822          DISPLAY '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'   DC08R201
+00823          DISPLAY '! FID CONTROL FILE CONTAINS MORE THAN 1000 !'   DC08R201
+00824          DISPLAY '! ENTRIES.  THIS MESSAGE RESULTS IN USER   !'   DC08R201
+00825          DISPLAY '! ABEND 912.                               !'   DC08R201
+00826          DISPLAY '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'   DC08R201
+00827          CALL SN01AAB USING ABEND-CODE-912                        DC08R201
+00828      END-IF.                                                      DC08R201
+00829      MOVE FID-SOURCE-KEY TO SOFID-TABLE-ENTRY (SOFID-INDX).       DC08R201
+00830      SET SOFID-INDX          UP BY 1.                             DC08R201
+00831      PERFORM 2070-READ-FID-SOURCE-FILE.                           DC08R201
+00832                                                                   DC08R201
+00833 ******************************************************************DC08R201
+00834 *  THIS IS THE EXTRACT LOGIC.  RECORD TYPE 100 IS GENERAL INFO.   DC08R201
+00835 *  THE PREFIX SHAK IS CHECKED TO KEEP THE RECORD TYPES TOGETHER.  DC08R201
+00836 ******************************************************************DC08R201
+00837  4000-PROCESS-SO-FILE.                                            DC08R201
+00838      EVALUATE TRUE                                                DC08R201
+00839          WHEN SOP-PREFIX-S-O-TYPE = 'Z'                           DC08R201
+00840              CONTINUE                                             DC08R201
+00841          WHEN SOP-PREFIX-REC-TYPE-3-CHR = '100'                   DC08R201
+00842              IF WRITE-PREV-RECS                                   DC08R201
+00843                  PERFORM 5000-WRITE-PREV-RECS                     DC08R201
+00844              END-IF                                               DC08R201
+00845              MOVE 'Y' TO WRITE-PREV-RECS-IND                      DC08R201
+00846              MOVE 'N' TO PROCESS-PREV-USOC-IND                    DC08R201
+00847              INITIALIZE O-SO-REC                                  DC08R201
+00848              INITIALIZE O-SO-ADDR-REC                             DC08R201
+00849              MOVE ZERO TO WS-TOT-OCC-NONRECUR                     DC08R201
+00850              PERFORM 4200-PROCESS-COMMON                          DC08R201
+00851          WHEN SOP-PREFIX-REC-TYPE-1-CHR   = '3'                   DC08R201
+00852              PERFORM 4300-PROCESS-FIDS                            DC08R201
+00853          WHEN SOP-PREFIX-REC-TYPE-3-CHR   = '201'                 DC08R201
+00854              PERFORM 4400-PROCESS-USOC                            DC08R201
+00855          WHEN SOP-PREFIX-REC-TYPE-1-CHR   = '5'                   DC08R201
+00856              PERFORM 4500-PROCESS-OCC                             DC08R201
+00857      END-EVALUATE.                                                DC08R201
+00858      PERFORM 4100-READ-SO-FILE.                                   DC08R201
+00859      EJECT                                                        DC08R201
+00860  4100-READ-SO-FILE.                                               DC08R201
+00861      READ IN-SO-FILE INTO WS-IN-SO-REC                            DC08R201
+00862         AT END MOVE 'Y' TO SO-EOF-IND.                            DC08R201
+00863      EJECT                                                        DC08R201
+00864 ***************************************************************   DC08R201
+00865 *  SELECT VARIOUS FIELDS OFF THE COMMON DATA RECORD.              DC08R201
+00866 **********************************************************        DC08R201
+00867  4200-PROCESS-COMMON.                                             DC08R201
+00868      MOVE SOP-CD-ORD-NUM              TO SO-ORDER-NUMBER.         DC08R201
+00869      MOVE WS-HOLD-POST-DATE           TO SO-POSTED-DT.            DC08R201
+00870      MOVE SOP-CD-APPL-DATE            TO WS-HOLD-DATE.            DC08R201
+00871      MOVE WS-HOLD-DATE                TO DT-PRIMARY-DATE.         DC08R201
+00872      PERFORM 2010-VALIDATE-DATE.                                  DC08R201
+00873      MOVE DT-OUTPUT-DATE              TO SO-APPLICATION-DT.       DC08R201
+00874      MOVE SOP-CD-ISSUE-DATE           TO WS-HOLD-DATE.            DC08R201
+00875      MOVE WS-HOLD-DATE                TO DT-PRIMARY-DATE.         DC08R201
+00876      PERFORM 2010-VALIDATE-DATE.                                  DC08R201
+00877      MOVE DT-OUTPUT-DATE              TO SO-ISSUE-DT.             DC08R201
+00878      MOVE SOP-CD-DUE-DATE             TO WS-HOLD-DATE.            DC08R201
+00879      MOVE WS-HOLD-DATE                TO DT-PRIMARY-DATE.         DC08R201
+00880      PERFORM 2010-VALIDATE-DATE.                                  DC08R201
+00881      MOVE DT-OUTPUT-DATE              TO SO-DUE-DT.               DC08R201
+00882      MOVE SOP-CD-SUB-DUE-DATE         TO WS-HOLD-DATE.            DC08R201
+00883      MOVE WS-HOLD-DATE                TO DT-PRIMARY-DATE.         DC08R201
+00884      PERFORM 2010-VALIDATE-DATE.                                  DC08R201
+00885      MOVE DT-OUTPUT-DATE              TO SO-SUBSQNT-DUE-DT.       DC08R201
+00886      MOVE SOP-CD-COMP-DATE            TO WS-HOLD-DATE.            DC08R201
+00887      MOVE WS-HOLD-DATE                TO DT-PRIMARY-DATE.         DC08R201
+00888      PERFORM 2010-VALIDATE-DATE.                                  DC08R201
+00889      MOVE DT-OUTPUT-DATE              TO SO-COMPLETION-DT.        DC08R201
+00890      IF SO-COMPLETION-DT < '20090626'                             DC08R201
+00891          MOVE '20090626' TO SO-COMPLETION-DT                      DC08R201
+00892      END-IF.                                                      DC08R201
+00893      MOVE SOP-PREFIX-NPA              TO SO-ATN-NPA-CD            DC08R201
+00894                                          SO-BTN-NPA-CD.           DC08R201
+00895      MOVE SOP-PREFIX-CO               TO SO-ATN-NXX-CD            DC08R201
+00896                                          SO-BTN-NXX-CD.           DC08R201
+00897      MOVE SOP-PREFIX-LINE-NUM         TO SO-ATN-LINE-NBR          DC08R201
+00898                                          SO-BTN-LINE-NBR.         DC08R201
+00899      MOVE SOP-PREFIX-CUS-CODE         TO SO-ATN-CUST-CD           DC08R201
+00900                                          SO-BTN-CUST-CD.          DC08R201
+00901      IF SOP-CD-DB-BILL-TN NOT EQUAL SPACES                        DC08R201
+00902          MOVE SOP-CD-DB-BILL-NPA      TO SO-BTN-NPA-CD            DC08R201
+00903          MOVE SOP-CD-DB-BILL-CO       TO SO-BTN-NXX-CD            DC08R201
+00904          MOVE SOP-CD-DB-BILL-LINE     TO SO-BTN-LINE-NBR          DC08R201
+00905          MOVE SOP-CD-DB-BILL-CUS-CODE TO SO-BTN-CUST-CD           DC08R201
+00906      END-IF.                                                      DC08R201
+00907      EVALUATE TRUE                                                DC08R201
+00908          WHEN SOP-CD-BUS-UNIT-IND(1:1) = 'A' OR 'I'               DC08R201
+00909              MOVE 'W'         TO SO-WHOLESALE-RETAIL-CD           DC08R201
+00910          WHEN SOP-CD-BUS-UNIT-IND(1:2) = 'CK' OR 'CQ' OR 'CU' OR  DC08R201
+00911                                   'CX' OR 'CY' OR 'CZ'            DC08R201
+00912              MOVE 'W'         TO SO-WHOLESALE-RETAIL-CD           DC08R201
+00913          WHEN SOP-CD-BUS-UNIT-IND(3:1) = 'X' OR 'Y'               DC08R201
+00914              MOVE 'W'         TO SO-WHOLESALE-RETAIL-CD           DC08R201
+00915          WHEN OTHER                                               DC08R201
+00916              MOVE 'R'         TO SO-WHOLESALE-RETAIL-CD           DC08R201
+00917      END-EVALUATE.                                                DC08R201
+00918      MOVE SOP-CD-BUS-UNIT-IND         TO SO-BUS-UNIT-CD.          DC08R201
+00919      MOVE SOP-CD-SALES-CODE           TO SO-SALES-CD.             DC08R201
+00920      MOVE SPACES                      TO SO-SO-VERSION-ID.        DC08R201
+00921      MOVE WS-SITE                     TO SO-DIVISION-CD.          DC08R201
+00922      IF SO-ATN-NPA-CD = TBL-NPA (NPA-STATE-INDEX)                 DC08R201
+00923          MOVE TBL-STATE (NPA-STATE-INDEX) TO SO-SVC-LOC-STATE-CD  DC08R201
+00924      ELSE                                                         DC08R201
+00925          PERFORM 2060-LOOKUP-NPA-STATE                            DC08R201
+00926      END-IF.                                                      DC08R201
+00927      MOVE SOP-CD-HANG-UP-TIME         TO SO-SO-HANG-UP-TM.        DC08R201
+00928      MOVE SOP-CD-SPECIAL-ORD-IND      TO SO-SPECIAL-ORDER-CD.     DC08R201
+00929      IF   SOP-CD-CSN-SV-ORD (1:1) = SPACE                         DC08R201
+00930         MOVE SPACES                   TO SO-CONCESSION-CD         DC08R201
+00931      ELSE                                                         DC08R201
+00932         MOVE SOP-CD-CSN-SV-ORD        TO SO-CONCESSION-CD         DC08R201
+00933      END-IF.                                                      DC08R201
+00934      MOVE SOP-CD-ZAC-IND              TO SO-AUTO-COMP-IND.        DC08R201
+00935      MOVE SOP-CD-MISS-APPT-CODE       TO SO-MISSED-APPT-CD.       DC08R201
+00936      MOVE SOP-CD-APPMT-CODE           TO SO-APPT-CD.              DC08R201
+00937      MOVE SOP-CD-CREDIT-CLASS         TO SO-CREDIT-CLASS-CD.      DC08R201
+00938      IF SOP-CD-OTN-IND = '0'                                      DC08R201
+00939          CONTINUE                                                 DC08R201
+00940      ELSE                                                         DC08R201
+00941          MOVE SOP-CD-OTN-NPA          TO SO-OLD-ATN-NPA-CD        DC08R201
+00942          MOVE SOP-CD-OTN-CO           TO SO-OLD-ATN-NXX-CD        DC08R201
+00943          MOVE SOP-CD-OTN-LINE-NUM     TO SO-OLD-ATN-LINE-NBR      DC08R201
+00944          MOVE SOP-CD-OTN-CUS-CODE     TO SO-OLD-ATN-CUST-CD       DC08R201
+00945      END-IF.                                                      DC08R201
+00946      MOVE SOP-CD-BCS-USOC             TO SO-CLASS-OF-SERVICE.     DC08R201
+00947      MOVE SOP-CD-SOCS-ROUTE-CODE      TO SO-ROUTING-CD.           DC08R201
+00948      MOVE SOP-CD-SOCS-DIST-CODE       TO SO-SERVING-NPANXX-CD.    DC08R201
+00949      MOVE SOP-CD-SPEC-ACCESS-CD       TO SO-SPECIAL-ACCESS-CD.    DC08R201
+00950      MOVE SOP-CD-AECN                 TO SO-OCN.                  DC08R201
+00951      MOVE SOP-CD-SPCL-ACTION-IND      TO SO-SPECIAL-ACTION-CD.    DC08R201
+00952      MOVE SOP-CD-OLD-BCS-USOC         TO SO-OLD-CLASS-OF-SVC.     DC08R201
+00953      MOVE SOP-CD-CSN-CRIS             TO SO-OLD-CONCESSION-CD.    DC08R201
+00954      MOVE SOP-CD-SIC-CODE             TO SO-SIC-CD.               DC08R201
+00955      MOVE SOP-CD-AECN-CRIS            TO SO-OUTWARD-OCN.          DC08R201
+00956      MOVE SOP-CD-BILL-PERIOD          TO SO-BILL-PERIOD.          DC08R201
+00957      IF SOP-CD-ACCOUNT-TAR EQUAL SPACES                           DC08R201
+00958          MOVE SOP-CD-ORDER-CITY-TAR   TO SO-CITY-TAR              DC08R201
+00959          MOVE SOP-CD-ORDER-COUNTY-TAR TO SO-COUNTY-TAR            DC08R201
+00960      ELSE                                                         DC08R201
+00961          MOVE SOP-CD-ACCOUNT-CITY-TAR TO SO-CITY-TAR              DC08R201
+00962          MOVE SOP-CD-ACCOUNT-COUNTY-TAR TO SO-COUNTY-TAR          DC08R201
+00963      END-IF.                                                      DC08R201
+00964      MOVE SOP-CD-PORTING-IND          TO SO-ACCT-PORT-STATUS.     DC08R201
+00965      MOVE SOP-CD-RATE-GRP             TO WS-HOLD-RATE-GRP.        DC08R201
+00966      MOVE WS-HOLD-RATE-GRP            TO SO-RATE-GROUP.           DC08R201
+00967      IF SO-BUS-UNIT-CD(1:1) NOT EQUAL 'R' OR                      DC08R201
+00968         SO-BUS-UNIT-CD(3:1) EQUAL 'X' OR 'Y'                      DC08R201
+00969             MOVE 'B'          TO SO-ACCT-SEGMENT-CD               DC08R201
+00970             MOVE '2'          TO SO-CUST-TYPE-CD                  DC08R201
+00971      ELSE                                                         DC08R201
+00972             MOVE 'C'          TO SO-ACCT-SEGMENT-CD               DC08R201
+00973             MOVE '1'          TO SO-CUST-TYPE-CD                  DC08R201
+00974      END-IF.                                                      DC08R201
+00975      MOVE WS-RAO                 TO SO-RAO-CD.                    DC08R201
+00976      MOVE SOP-CD-LAST-OPERATOR   TO SO-LAST-SOCS-OPERATOR-ID.     DC08R201
+00977      MOVE SPACES                 TO LEFT-FID-TABLE.               DC08R201
+00978      MOVE ZERO                   TO WS-FID-SEQ-NBR                DC08R201
+00979                                     WS-USOC-SEQ-NBR.              DC08R201
+00980      EJECT                                                        DC08R201
+00981 ***********************************************************       DC08R201
+00982 *  SELECT VARIOUS FIELDS OFF THE RECORD 300.                      DC08R201
+00983 **********************************************************        DC08R201
+00984  4300-PROCESS-FIDS.                                               DC08R201
+00985      EVALUATE TRUE                                                DC08R201
+00986          WHEN SOP-GEN-FID-FID = 'FDD '                            DC08R201
+00987              MOVE SOP-GEN-FID-TEXT TO WS-HOLD-FID-DATE-TXT        DC08R201
+00988              MOVE WS-HOLD-FID-DATE TO DT-PRIMARY-DATE             DC08R201
+00989              PERFORM 2010-VALIDATE-DATE                           DC08R201
+00990              MOVE DT-OUTPUT-DATE TO SO-F-NUM-DUE-DT               DC08R201
+00991          WHEN SOP-GEN-FID-FID = 'TDD '                            DC08R201
+00992              MOVE SOP-GEN-FID-TEXT TO WS-HOLD-FID-DATE-TXT        DC08R201
+00993              MOVE WS-HOLD-FID-DATE TO DT-PRIMARY-DATE             DC08R201
+00994              PERFORM 2010-VALIDATE-DATE                           DC08R201
+00995              MOVE DT-OUTPUT-DATE TO SO-T-NUM-DUE-DT               DC08R201
+00996          WHEN SOP-GEN-FID-FID = 'ZDDD'                            DC08R201
+00997              IF SOP-GEN-FID-TEXT(3:1) = '-' AND                   DC08R201
+00998                 SOP-GEN-FID-TEXT(6:1) = '-'                       DC08R201
+00999                  MOVE '20'  TO SO-CUST-DESIRE-DUE-DT(1:2)         DC08R201
+01000                  MOVE SOP-GEN-FID-TEXT(7:2) TO                    DC08R201
+01001                       SO-CUST-DESIRE-DUE-DT(3:2)                  DC08R201
+01002                  MOVE SOP-GEN-FID-TEXT(1:2) TO                    DC08R201
+01003                       SO-CUST-DESIRE-DUE-DT(5:2)                  DC08R201
+01004                  MOVE SOP-GEN-FID-TEXT(4:2) TO                    DC08R201
+01005                       SO-CUST-DESIRE-DUE-DT(7:2)                  DC08R201
+01006                  MOVE SOP-GEN-FID-TEXT(4:2) TO                    DC08R201
+01007                       SO-CUST-DESIRE-DUE-DT(7:2)                  DC08R201
+01008              END-IF                                               DC08R201
+01009          WHEN SOP-GEN-FID-FID = 'EBD '                            DC08R201
+01010              MOVE SOP-GEN-FID-TEXT TO WS-HOLD-FID-DATE-TXT        DC08R201
+01011              MOVE WS-HOLD-FID-DATE TO DT-PRIMARY-DATE             DC08R201
+01012              PERFORM 2010-VALIDATE-DATE                           DC08R201
+01013              MOVE DT-OUTPUT-DATE TO SO-EFFECTIVE-BILL-DT          DC08R201
+01014          WHEN SOP-GEN-FID-FID = 'DCR '                            DC08R201
+01015              MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH) TO  DC08R201
+01016                   SO-DISC-REASON-CD                               DC08R201
+01017          WHEN SOP-GEN-FID-FID = 'NTN '                            DC08R201
+01018              MOVE SOP-GEN-FID-TEXT(1:3) TO                        DC08R201
+01019                   SO-NEW-ATN-NPA-CD                               DC08R201
+01020              MOVE SOP-GEN-FID-TEXT(5:3) TO                        DC08R201
+01021                   SO-NEW-ATN-NXX-CD                               DC08R201
+01022              MOVE SOP-GEN-FID-TEXT(9:4) TO                        DC08R201
+01023                   SO-NEW-ATN-LINE-NBR                             DC08R201
+01024          WHEN SOP-GEN-FID-FID = 'RESH'                            DC08R201
+01025              IF SOP-GEN-FID-ACTION-CODE = 'I' OR 'R' OR ' '       DC08R201
+01026                  MOVE SOP-GEN-FID-TEXT(2:4) TO                    DC08R201
+01027                       SO-RESH-CD                                  DC08R201
+01028              ELSE                                                 DC08R201
+01029              IF SO-ORDER-NUMBER(1:1) = 'D' OR 'F'                 DC08R201
+01030                  MOVE SOP-GEN-FID-TEXT(2:4) TO                    DC08R201
+01031                       SO-RESH-CD                                  DC08R201
+01032              END-IF                                               DC08R201
+01033              END-IF                                               DC08R201
+01034          WHEN SOP-GEN-FID-FID = 'ZWC '                            DC08R201
+01035              IF SOP-GEN-FID-ACTION-CODE = 'I' OR 'R' OR ' '       DC08R201
+01036                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01037                  TO SO-ZWC-CD                                     DC08R201
+01038              ELSE                                                 DC08R201
+01039              IF SO-ORDER-NUMBER(1:1) = 'D' OR 'F'                 DC08R201
+01040                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01041                  TO SO-ZWC-CD                                     DC08R201
+01042              END-IF                                               DC08R201
+01043              END-IF                                               DC08R201
+01044          WHEN SOP-GEN-FID-FID = 'TTRA'                            DC08R201
+01045              IF SOP-GEN-FID-ACTION-CODE = 'I' OR 'R' OR ' '       DC08R201
+01046                MOVE SOP-GEN-FID-TEXT(1:3)                         DC08R201
+01047                  TO SO-TTRA(1:3)                                  DC08R201
+01048                MOVE SOP-GEN-FID-TEXT(5:3)                         DC08R201
+01049                  TO SO-TTRA(4:3)                                  DC08R201
+01050              ELSE                                                 DC08R201
+01051              IF SO-ORDER-NUMBER(1:1) = 'D' OR 'F'                 DC08R201
+01052                MOVE SOP-GEN-FID-TEXT(1:3)                         DC08R201
+01053                  TO SO-TTRA(1:3)                                  DC08R201
+01054                MOVE SOP-GEN-FID-TEXT(5:3)                         DC08R201
+01055                  TO SO-TTRA(4:3)                                  DC08R201
+01056              END-IF                                               DC08R201
+01057              END-IF                                               DC08R201
+01058          WHEN SOP-GEN-FID-FID = 'CRO '                            DC08R201
+01059             PERFORM 4310-BUILD-ASSOC-REC                          DC08R201
+01060          WHEN SOP-GEN-FID-FID = 'RO  '                            DC08R201
+01061             PERFORM 4310-BUILD-ASSOC-REC                          DC08R201
+01062          WHEN SOP-GEN-FID-FID = 'RRSO'                            DC08R201
+01063             PERFORM 4310-BUILD-ASSOC-REC                          DC08R201
+01064          WHEN SOP-GEN-FID-FID = 'SEQ '                            DC08R201
+01065             PERFORM 4310-BUILD-ASSOC-REC                          DC08R201
+01066          WHEN SOP-GEN-FID-FID = 'LOC '                            DC08R201
+01067              IF SOP-GEN-FID-ACTION-CODE = 'I' OR 'R' OR ' '       DC08R201
+01068                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01069                  TO ADDR-SVC-LOC-DESC                             DC08R201
+01070              ELSE                                                 DC08R201
+01071              IF SO-ORDER-NUMBER(1:1) = 'D' OR 'F'                 DC08R201
+01072                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01073                  TO ADDR-SVC-LOC-DESC                             DC08R201
+01074              END-IF                                               DC08R201
+01075              END-IF                                               DC08R201
+01076          WHEN SOP-GEN-FID-FID = 'LN  '                            DC08R201
+01077              IF SOP-GEN-FID-ACTION-CODE = 'I' OR 'R' OR ' '       DC08R201
+01078                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01079                  TO ADDR-LISTED-NM                                DC08R201
+01080              ELSE                                                 DC08R201
+01081              IF SO-ORDER-NUMBER(1:1) = 'D' OR 'F'                 DC08R201
+01082                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01083                  TO ADDR-LISTED-NM                                DC08R201
+01084              END-IF                                               DC08R201
+01085              END-IF                                               DC08R201
+01086          WHEN SOP-GEN-FID-FID = 'LN  ' OR 'NLST' OR 'NP  '        DC08R201
+01087              IF SOP-GEN-FID-ACTION-CODE = 'I' OR 'R' OR ' '       DC08R201
+01088                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01089                  TO ADDR-LISTED-NM                                DC08R201
+01090              ELSE                                                 DC08R201
+01091              IF SO-ORDER-NUMBER(1:1) = 'D' OR 'F'                 DC08R201
+01092                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01093                  TO ADDR-LISTED-NM                                DC08R201
+01094              END-IF                                               DC08R201
+01095              END-IF                                               DC08R201
+01096          WHEN SOP-GEN-FID-FID = 'LA  '                            DC08R201
+01097              IF SOP-GEN-FID-ACTION-CODE = 'I' OR 'R' OR ' '       DC08R201
+01098                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01099                  TO ADDR-LISTED-ADDR                              DC08R201
+01100              ELSE                                                 DC08R201
+01101              IF SO-ORDER-NUMBER(1:1) = 'D' OR 'F'                 DC08R201
+01102                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01103                  TO ADDR-LISTED-ADDR                              DC08R201
+01104              END-IF                                               DC08R201
+01105              END-IF                                               DC08R201
+01106          WHEN SOP-GEN-FID-FID = 'SA  '                            DC08R201
+01107              IF SOP-GEN-FID-ACTION-CODE = 'I' OR 'R' OR ' '       DC08R201
+01108                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01109                  TO ADDR-SERVICE-ADDR                             DC08R201
+01110              ELSE                                                 DC08R201
+01111              IF SO-ORDER-NUMBER(1:1) = 'D' OR 'F'                 DC08R201
+01112                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01113                  TO ADDR-SERVICE-ADDR                             DC08R201
+01114              END-IF                                               DC08R201
+01115              END-IF                                               DC08R201
+01116          WHEN SOP-GEN-FID-FID = 'BN1 '                            DC08R201
+01117              IF SOP-GEN-FID-ACTION-CODE = 'I' OR 'R' OR ' '       DC08R201
+01118                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01119                  TO ADDR-BNA-LINE1                                DC08R201
+01120                MOVE SOP-GEN-FID-SORT-CRITERIA(4:1) TO             DC08R201
+01121                     ADDR-BNA1-IND                                 DC08R201
+01122              ELSE                                                 DC08R201
+01123              IF SO-ORDER-NUMBER(1:1) = 'D' OR 'F'                 DC08R201
+01124                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01125                  TO ADDR-BNA-LINE1                                DC08R201
+01126                MOVE SOP-GEN-FID-SORT-CRITERIA(4:1) TO             DC08R201
+01127                     ADDR-BNA1-IND                                 DC08R201
+01128              END-IF                                               DC08R201
+01129              END-IF                                               DC08R201
+01130          WHEN SOP-GEN-FID-FID = 'BN2 '                            DC08R201
+01131              IF SOP-GEN-FID-ACTION-CODE = 'I' OR 'R' OR ' '       DC08R201
+01132                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01133                  TO ADDR-BNA-LINE2                                DC08R201
+01134                MOVE SOP-GEN-FID-SORT-CRITERIA(4:1) TO             DC08R201
+01135                     ADDR-BNA2-IND                                 DC08R201
+01136              ELSE                                                 DC08R201
+01137              IF SO-ORDER-NUMBER(1:1) = 'D' OR 'F'                 DC08R201
+01138                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01139                  TO ADDR-BNA-LINE2                                DC08R201
+01140                MOVE SOP-GEN-FID-SORT-CRITERIA(4:1) TO             DC08R201
+01141                     ADDR-BNA2-IND                                 DC08R201
+01142              END-IF                                               DC08R201
+01143              END-IF                                               DC08R201
+01144          WHEN SOP-GEN-FID-FID = 'BA2 '                            DC08R201
+01145              IF SOP-GEN-FID-ACTION-CODE = 'I' OR 'R' OR ' '       DC08R201
+01146                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01147                  TO ADDR-BNA-LINE2                                DC08R201
+01148                MOVE SOP-GEN-FID-SORT-CRITERIA(4:1) TO             DC08R201
+01149                     ADDR-BNA2-IND                                 DC08R201
+01150              ELSE                                                 DC08R201
+01151              IF SO-ORDER-NUMBER(1:1) = 'D' OR 'F'                 DC08R201
+01152                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01153                  TO ADDR-BNA-LINE2                                DC08R201
+01154                MOVE SOP-GEN-FID-SORT-CRITERIA(4:1) TO             DC08R201
+01155                     ADDR-BNA2-IND                                 DC08R201
+01156              END-IF                                               DC08R201
+01157              END-IF                                               DC08R201
+01158          WHEN SOP-GEN-FID-FID = 'BN3 '                            DC08R201
+01159              IF SOP-GEN-FID-ACTION-CODE = 'I' OR 'R' OR ' '       DC08R201
+01160                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01161                  TO ADDR-BNA-LINE3                                DC08R201
+01162                MOVE SOP-GEN-FID-SORT-CRITERIA(4:1) TO             DC08R201
+01163                     ADDR-BNA3-IND                                 DC08R201
+01164              ELSE                                                 DC08R201
+01165              IF SO-ORDER-NUMBER(1:1) = 'D' OR 'F'                 DC08R201
+01166                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01167                  TO ADDR-BNA-LINE3                                DC08R201
+01168                MOVE SOP-GEN-FID-SORT-CRITERIA(4:1) TO             DC08R201
+01169                     ADDR-BNA3-IND                                 DC08R201
+01170              END-IF                                               DC08R201
+01171              END-IF                                               DC08R201
+01172          WHEN SOP-GEN-FID-FID = 'BA3 '                            DC08R201
+01173              IF SOP-GEN-FID-ACTION-CODE = 'I' OR 'R' OR ' '       DC08R201
+01174                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01175                  TO ADDR-BNA-LINE3                                DC08R201
+01176                MOVE SOP-GEN-FID-SORT-CRITERIA(4:1) TO             DC08R201
+01177                     ADDR-BNA3-IND                                 DC08R201
+01178              ELSE                                                 DC08R201
+01179              IF SO-ORDER-NUMBER(1:1) = 'D' OR 'F'                 DC08R201
+01180                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01181                  TO ADDR-BNA-LINE3                                DC08R201
+01182                MOVE SOP-GEN-FID-SORT-CRITERIA(4:1) TO             DC08R201
+01183                     ADDR-BNA3-IND                                 DC08R201
+01184              END-IF                                               DC08R201
+01185              END-IF                                               DC08R201
+01186          WHEN SOP-GEN-FID-FID = 'BA4 '                            DC08R201
+01187              IF SOP-GEN-FID-ACTION-CODE = 'I' OR 'R' OR ' '       DC08R201
+01188                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01189                  TO ADDR-BNA-LINE4                                DC08R201
+01190                MOVE SOP-GEN-FID-SORT-CRITERIA(4:1) TO             DC08R201
+01191                     ADDR-BNA4-IND                                 DC08R201
+01192              ELSE                                                 DC08R201
+01193              IF SO-ORDER-NUMBER(1:1) = 'D' OR 'F'                 DC08R201
+01194                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01195                  TO ADDR-BNA-LINE4                                DC08R201
+01196                MOVE SOP-GEN-FID-SORT-CRITERIA(4:1) TO             DC08R201
+01197                     ADDR-BNA4-IND                                 DC08R201
+01198              END-IF                                               DC08R201
+01199              END-IF                                               DC08R201
+01200          WHEN SOP-GEN-FID-FID = 'PO  '                            DC08R201
+01201              IF SOP-GEN-FID-ACTION-CODE = 'I' OR 'R' OR ' '       DC08R201
+01202                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01203                  TO ADDR-BNA-LINE5                                DC08R201
+01204                MOVE SOP-GEN-FID-SORT-CRITERIA(4:1) TO             DC08R201
+01205                     ADDR-BNA5-IND                                 DC08R201
+01206              ELSE                                                 DC08R201
+01207              IF SO-ORDER-NUMBER(1:1) = 'D' OR 'F'                 DC08R201
+01208                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01209                  TO ADDR-BNA-LINE5                                DC08R201
+01210                MOVE SOP-GEN-FID-SORT-CRITERIA(4:1) TO             DC08R201
+01211                     ADDR-BNA5-IND                                 DC08R201
+01212              END-IF                                               DC08R201
+01213              END-IF                                               DC08R201
+01214          WHEN SOP-GEN-FID-FID = 'DZIP'                            DC08R201
+01215              IF SOP-GEN-FID-ACTION-CODE = 'I' OR 'R' OR ' '       DC08R201
+01216                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01217                  TO ADDR-DIRECTORY-ZIP-CD                         DC08R201
+01218              ELSE                                                 DC08R201
+01219              IF SO-ORDER-NUMBER(1:1) = 'D' OR 'F'                 DC08R201
+01220                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01221                  TO ADDR-DIRECTORY-ZIP-CD                         DC08R201
+01222              END-IF                                               DC08R201
+01223              END-IF                                               DC08R201
+01224          WHEN SOP-GEN-FID-FID = 'SLS '                            DC08R201
+01225              IF SOP-GEN-FID-ACTION-CODE = 'I' OR 'R' OR ' '       DC08R201
+01226                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01227                  TO USOC-USOC-SALES-CD                            DC08R201
+01228              ELSE                                                 DC08R201
+01229              IF SO-ORDER-NUMBER(1:1) = 'D' OR 'F'                 DC08R201
+01230                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01231                  TO USOC-USOC-SALES-CD                            DC08R201
+01232              END-IF                                               DC08R201
+01233              END-IF                                               DC08R201
+01234          WHEN SOP-GEN-FID-FID = 'CLT '                            DC08R201
+01235              IF SOP-GEN-FID-ACTION-CODE = 'I' OR 'R' OR ' '       DC08R201
+01236                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01237                  TO USOC-CIRCUIT-NBR                              DC08R201
+01238                MOVE 'T' TO USOC-CIRCUIT-TYPE-CD                   DC08R201
+01239              ELSE                                                 DC08R201
+01240              IF SO-ORDER-NUMBER(1:1) = 'D' OR 'F'                 DC08R201
+01241                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01242                  TO USOC-CIRCUIT-NBR                              DC08R201
+01243                MOVE 'T' TO USOC-CIRCUIT-TYPE-CD                   DC08R201
+01244              END-IF                                               DC08R201
+01245              END-IF                                               DC08R201
+01246          WHEN SOP-GEN-FID-FID = 'EXK '                            DC08R201
+01247              IF SOP-GEN-FID-ACTION-CODE = 'I' OR 'R' OR ' '       DC08R201
+01248                MOVE SOP-GEN-FID-TEXT(1:3) TO                      DC08R201
+01249                     USOC-EXCHANGE-KEY(1:3)                        DC08R201
+01250                MOVE SOP-GEN-FID-TEXT(5:3) TO                      DC08R201
+01251                     USOC-EXCHANGE-KEY(4:3)                        DC08R201
+01252              ELSE                                                 DC08R201
+01253              IF SO-ORDER-NUMBER(1:1) = 'D' OR 'F'                 DC08R201
+01254                MOVE SOP-GEN-FID-TEXT(1:3) TO                      DC08R201
+01255                     USOC-EXCHANGE-KEY(1:3)                        DC08R201
+01256                MOVE SOP-GEN-FID-TEXT(5:3) TO                      DC08R201
+01257                     USOC-EXCHANGE-KEY(4:3)                        DC08R201
+01258              END-IF                                               DC08R201
+01259              END-IF                                               DC08R201
+01260          WHEN SOP-GEN-FID-FID = 'LRN '                            DC08R201
+01261              IF SOP-GEN-FID-ACTION-CODE = 'I' OR 'R' OR ' '       DC08R201
+01262                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01263                  TO USOC-LRN                                      DC08R201
+01264              ELSE                                                 DC08R201
+01265              IF SO-ORDER-NUMBER(1:1) = 'D' OR 'F'                 DC08R201
+01266                MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)   DC08R201
+01267                  TO USOC-LRN                                      DC08R201
+01268              END-IF                                               DC08R201
+01269              END-IF                                               DC08R201
+01270          WHEN SOP-GEN-FID-FID = 'TN  '                            DC08R201
+01271              IF SOP-GEN-FID-ACTION-CODE = 'I' OR 'R' OR ' '       DC08R201
+01272                MOVE SOP-GEN-FID-TEXT(1:10)                        DC08R201
+01273                  TO HOLD-TN                                       DC08R201
+01274              ELSE                                                 DC08R201
+01275              IF SO-ORDER-NUMBER(1:1) = 'D' OR 'F'                 DC08R201
+01276                MOVE SOP-GEN-FID-TEXT(1:10)                        DC08R201
+01277                  TO HOLD-TN                                       DC08R201
+01278              END-IF                                               DC08R201
+01279              END-IF                                               DC08R201
+01280          WHEN SOP-GEN-FID-FID = 'PN  '                            DC08R201
+01281              IF SOP-GEN-FID-ACTION-CODE = 'I' OR 'R' OR ' '       DC08R201
+01282                  IF SOP-GEN-FID-TEXT(4:1) = '-'                   DC08R201
+01283                      MOVE SO-ATN-NPA-CD TO HOLD-PN-NPA            DC08R201
+01284                      MOVE SOP-GEN-FID-TEXT(1:3) TO HOLD-PN-NXX    DC08R201
+01285                      MOVE SOP-GEN-FID-TEXT(5:4) TO HOLD-PN-LINE   DC08R201
+01286                  ELSE                                             DC08R201
+01287                  IF SOP-GEN-FID-TEXT(8:1) = '-'                   DC08R201
+01288                      MOVE SOP-GEN-FID-TEXT(1:3) TO HOLD-PN-NPA    DC08R201
+01289                      MOVE SOP-GEN-FID-TEXT(5:3) TO HOLD-PN-NXX    DC08R201
+01290                      MOVE SOP-GEN-FID-TEXT(9:4) TO HOLD-PN-LINE   DC08R201
+01291                  ELSE                                             DC08R201
+01292                      MOVE SPACES TO HOLD-PN                       DC08R201
+01293                  END-IF                                           DC08R201
+01294                  END-IF                                           DC08R201
+01295              ELSE                                                 DC08R201
+01296              IF SO-ORDER-NUMBER(1:1) = 'D' OR 'F'                 DC08R201
+01297                  IF SOP-GEN-FID-TEXT(4:1) = '-'                   DC08R201
+01298                      MOVE SO-ATN-NPA-CD TO HOLD-PN-NPA            DC08R201
+01299                      MOVE SOP-GEN-FID-TEXT(1:3) TO HOLD-PN-NXX    DC08R201
+01300                      MOVE SOP-GEN-FID-TEXT(5:4) TO HOLD-PN-LINE   DC08R201
+01301                  ELSE                                             DC08R201
+01302                  IF SOP-GEN-FID-TEXT(8:1) = '-'                   DC08R201
+01303                      MOVE SOP-GEN-FID-TEXT(1:3) TO HOLD-PN-NPA    DC08R201
+01304                      MOVE SOP-GEN-FID-TEXT(5:3) TO HOLD-PN-NXX    DC08R201
+01305                      MOVE SOP-GEN-FID-TEXT(9:4) TO HOLD-PN-LINE   DC08R201
+01306                  ELSE                                             DC08R201
+01307                      MOVE SPACES TO HOLD-PN                       DC08R201
+01308                  END-IF                                           DC08R201
+01309                  END-IF                                           DC08R201
+01310              END-IF                                               DC08R201
+01311              END-IF                                               DC08R201
+01312          WHEN SOP-GEN-FID-FID = 'TTMB'                            DC08R201
+01313              IF SOP-GEN-FID-ACTION-CODE = 'I' OR 'R' OR ' '       DC08R201
+01314                  IF SOP-GEN-FID-TEXT(4:1) = '-'                   DC08R201
+01315                      MOVE SO-ATN-NPA-CD TO HOLD-TTMB-NPA          DC08R201
+01316                      MOVE SOP-GEN-FID-TEXT(1:3) TO HOLD-TTMB-NXX  DC08R201
+01317                      MOVE SOP-GEN-FID-TEXT(5:4) TO HOLD-TTMB-LINE DC08R201
+01318                  ELSE                                             DC08R201
+01319                  IF SOP-GEN-FID-TEXT(8:1) = '-'                   DC08R201
+01320                      MOVE SOP-GEN-FID-TEXT(1:3) TO HOLD-TTMB-NPA  DC08R201
+01321                      MOVE SOP-GEN-FID-TEXT(5:3) TO HOLD-TTMB-NXX  DC08R201
+01322                      MOVE SOP-GEN-FID-TEXT(9:4) TO HOLD-TTMB-LINE DC08R201
+01323                  ELSE                                             DC08R201
+01324                      MOVE SPACES TO HOLD-TTMB                     DC08R201
+01325                  END-IF                                           DC08R201
+01326                  END-IF                                           DC08R201
+01327              ELSE                                                 DC08R201
+01328              IF SO-ORDER-NUMBER(1:1) = 'D' OR 'F'                 DC08R201
+01329                  IF SOP-GEN-FID-TEXT(4:1) = '-'                   DC08R201
+01330                      MOVE SO-ATN-NPA-CD TO HOLD-TTMB-NPA          DC08R201
+01331                      MOVE SOP-GEN-FID-TEXT(1:3) TO HOLD-TTMB-NXX  DC08R201
+01332                      MOVE SOP-GEN-FID-TEXT(5:4) TO HOLD-TTMB-LINE DC08R201
+01333                  ELSE                                             DC08R201
+01334                  IF SOP-GEN-FID-TEXT(8:1) = '-'                   DC08R201
+01335                      MOVE SOP-GEN-FID-TEXT(1:3) TO HOLD-TTMB-NPA  DC08R201
+01336                      MOVE SOP-GEN-FID-TEXT(5:3) TO HOLD-TTMB-NXX  DC08R201
+01337                      MOVE SOP-GEN-FID-TEXT(9:4) TO HOLD-TTMB-LINE DC08R201
+01338                  ELSE                                             DC08R201
+01339                      MOVE SPACES TO HOLD-TTMB                     DC08R201
+01340                  END-IF                                           DC08R201
+01341                  END-IF                                           DC08R201
+01342              END-IF                                               DC08R201
+01343              END-IF                                               DC08R201
+01344          WHEN SOP-GEN-FID-FID = 'IB  '                            DC08R201
+01345              MOVE SO-ORDER-NUMBER         TO IB-ORDER-NUMBER      DC08R201
+01346              MOVE SO-APPLICATION-DT       TO IB-APPLICATION-DT    DC08R201
+01347              MOVE SOP-S-FID-9-ALPHA-ID      TO IB-IB-PLAN-ID      DC08R201
+01348              MOVE SOP-S-FID-9-ACTION        TO IB-IB-ACTION-CD    DC08R201
+01349              MOVE SOP-S-FID-9-MIN-INSTALLMT TO                    DC08R201
+01350                   IB-MIN-INSTALL-AMT                              DC08R201
+01351              MOVE SOP-S-FID-9-SUBS-INSTALMT TO                    DC08R201
+01352                   IB-SUBSEQ-INSTALL-AMT                           DC08R201
+01353              MOVE SOP-S-FID-9-MONTHS        TO                    DC08R201
+01354                   IB-NBR-INSTALLMENTS                             DC08R201
+01355              MOVE SOP-S-FID-9-MONEY         TO                    DC08R201
+01356                   IB-TOT-IB-AMT                                   DC08R201
+01357              MOVE SOP-S-FID-9-MNTHLY-AMT    TO                    DC08R201
+01358                   IB-INSTALLMENT-AMT                              DC08R201
+01359              MOVE SOP-S-FID-9-ACCTING-CODE  TO                    DC08R201
+01360                   IB-REVENUE-ACCT-CD                              DC08R201
+01361              WRITE O-SO-INBILL-REC                                DC08R201
+01362              ADD 1 TO WS-IB-RECS-WRITTEN                          DC08R201
+01363      END-EVALUATE.                                                DC08R201
+01364      IF SOP-PREFIX-SV-ORD-SECTION = '6' AND                       DC08R201
+01365         SOP-PREFIX-SEQ-ELEMENT NOT EQUAL '00'                     DC08R201
+01366          PERFORM 4330-PROCESS-LEFT-FIDS                           DC08R201
+01367      END-IF.                                                      DC08R201
+01368      PERFORM 4340-PROCESS-TBL-FIDS.                               DC08R201
+01369  4310-BUILD-ASSOC-REC.                                            DC08R201
+01370      IF TRACE-ON                                                  DC08R201
+01371          DISPLAY '4310-BUILD-ASSOC-REC'                           DC08R201
+01372      END-IF.                                                      DC08R201
+01373                                                                   DC08R201
+01374      INITIALIZE O-ASSOC-SO-REC.                                   DC08R201
+01375                                                                   DC08R201
+01376      MOVE 1                    TO RX.                             DC08R201
+01377                                                                   DC08R201
+01378      MOVE SO-ORDER-NUMBER               TO ASSOC-ORDER-NUMBER.    DC08R201
+01379      MOVE SO-APPLICATION-DT             TO ASSOC-APPLICATION-DT.  DC08R201
+01380      MOVE SOP-GEN-FID-FID               TO ASSOC-ASSOC-ORD-TYPE.  DC08R201
+01381      MOVE SOP-GEN-FID-TEXT(RX:8)        TO ASSOC-ASSOC-ORD-NBR.   DC08R201
+01382      PERFORM 4320-WRITE-ASSOC-SO-REC.                             DC08R201
+01383      IF SOP-GEN-FID-TEXT(9:1) = ','                               DC08R201
+01384         ADD 10                    TO RX                           DC08R201
+01385         PERFORM UNTIL SOP-GEN-FID-TEXT(RX:1) = SPACE              DC08R201
+01386               OR RX GREATER 1000                                  DC08R201
+01387             MOVE SO-ORDER-NUMBER   TO ASSOC-ORDER-NUMBER          DC08R201
+01388             MOVE SO-APPLICATION-DT TO ASSOC-APPLICATION-DT        DC08R201
+01389             MOVE SOP-GEN-FID-FID   TO ASSOC-ASSOC-ORD-TYPE        DC08R201
+01390             MOVE SOP-GEN-FID-TEXT(RX:8) TO ASSOC-ASSOC-ORD-NBR    DC08R201
+01391             PERFORM 4320-WRITE-ASSOC-SO-REC                       DC08R201
+01392             ADD 10 TO RX                                          DC08R201
+01393         END-PERFORM                                               DC08R201
+01394      END-IF.                                                      DC08R201
+01395 ***************************************************************** DC08R201
+01396 ***                4320-WRITE-ASSOC-SO-REC                    *** DC08R201
+01397 ***                ***************************                *** DC08R201
+01398 ***************************************************************** DC08R201
+01399  4320-WRITE-ASSOC-SO-REC.                                         DC08R201
+01400                                                                   DC08R201
+01401      IF TRACE-ON                                                  DC08R201
+01402          DISPLAY '4320-WRITE-ASSOC-SO-REC'                        DC08R201
+01403      END-IF.                                                      DC08R201
+01404                                                                   DC08R201
+01405      WRITE O-ASSOC-SO-REC.                                        DC08R201
+01406                                                                   DC08R201
+01407      ADD 1                  TO WS-ASSOC-RECS-WRITTEN.             DC08R201
+01408                                                                   DC08R201
+01409 ***************************************************************** DC08R201
+01410 ***                4330-PROCESS-LEFT-FIDS                     *** DC08R201
+01411 ***                ***************************                *** DC08R201
+01412 ***************************************************************** DC08R201
+01413  4330-PROCESS-LEFT-FIDS.                                          DC08R201
+01414      PERFORM 4350-LOOKUP-FID.                                     DC08R201
+01415      IF SOFID-FOUND                                               DC08R201
+01416          MOVE 'N' TO LEFT-FID-FOUND-IND                           DC08R201
+01417          PERFORM VARYING LEFT-INDX FROM 1 BY 1                    DC08R201
+01418              UNTIL LEFT-FID-FID(LEFT-INDX) = SPACES               DC08R201
+01419              OR LEFT-INDX > 20                                    DC08R201
+01420              OR LEFT-FID-FOUND                                    DC08R201
+01421              IF LEFT-FID-FID(LEFT-INDX) = SOP-GEN-FID-FID         DC08R201
+01422                  MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH) DC08R201
+01423                    TO LEFT-FID-DATA(LEFT-INDX)                    DC08R201
+01424                  MOVE SOP-GEN-FID-ACTION-CODE TO                  DC08R201
+01425                       LEFT-FID-ACTION(LEFT-INDX)                  DC08R201
+01426                  MOVE 'Y' TO LEFT-FID-FOUND-IND                   DC08R201
+01427              END-IF                                               DC08R201
+01428          END-PERFORM                                              DC08R201
+01429          EVALUATE TRUE                                            DC08R201
+01430              WHEN LEFT-FID-FOUND                                  DC08R201
+01431                  MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH) DC08R201
+01432                    TO LEFT-FID-DATA(LEFT-INDX)                    DC08R201
+01433                  MOVE SOP-GEN-FID-ACTION-CODE TO                  DC08R201
+01434                       LEFT-FID-ACTION(LEFT-INDX)                  DC08R201
+01435              WHEN LEFT-FID-FID(LEFT-INDX) = SPACES                DC08R201
+01436                  MOVE SOP-GEN-FID-FID TO LEFT-FID-FID(LEFT-INDX)  DC08R201
+01437                  MOVE SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH) DC08R201
+01438                    TO LEFT-FID-DATA(LEFT-INDX)                    DC08R201
+01439                  MOVE SOP-GEN-FID-ACTION-CODE TO                  DC08R201
+01440                       LEFT-FID-ACTION(LEFT-INDX)                  DC08R201
+01441              WHEN OTHER                                           DC08R201
+01442                  DISPLAY '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'   DC08R201
+01443                  DISPLAY '! TOO MANY LEFT HANDED FIDS        !'   DC08R201
+01444                  DISPLAY '! THIS MESSAGE RESULTS IN USER     !'   DC08R201
+01445                  DISPLAY '! ABEND 913.  ORDER BEING PROCESSED!'   DC08R201
+01446                  DISPLAY '! APPEARS BELOW THIS MESSAGE.      !'   DC08R201
+01447                  DISPLAY '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'   DC08R201
+01448                  DISPLAY 'ORDER NUM: ' SO-ORDER-NUMBER            DC08R201
+01449          END-EVALUATE                                             DC08R201
+01450      END-IF.                                                      DC08R201
+01451      EJECT                                                        DC08R201
+01452 ***************************************************************** DC08R201
+01453 ***                4340-PROCESS-TBL-FIDS                      *** DC08R201
+01454 ***                ***************************                *** DC08R201
+01455 ***************************************************************** DC08R201
+01456  4340-PROCESS-TBL-FIDS.                                           DC08R201
+01457      IF SOP-PREFIX-SV-ORD-SECTION = '6' AND                       DC08R201
+01458         SOP-PREFIX-SEQ-ELEMENT NOT EQUAL '00'                     DC08R201
+01459          CONTINUE                                                 DC08R201
+01460      ELSE                                                         DC08R201
+01461          PERFORM 4350-LOOKUP-FID                                  DC08R201
+01462          IF SOFID-FOUND                                           DC08R201
+01463              INITIALIZE O-SO-FID-REC                              DC08R201
+01464              MOVE SO-ORDER-NUMBER         TO FID-ORDER-NUMBER     DC08R201
+01465              MOVE SO-APPLICATION-DT       TO FID-APPLICATION-DT   DC08R201
+01466              ADD 1                        TO WS-FID-SEQ-NBR       DC08R201
+01467              MOVE WS-FID-SEQ-NBR          TO FID-FID-SEQ-NBR      DC08R201
+01468              IF SOP-PREFIX-SV-ORD-SECTION = '6'                   DC08R201
+01469                  MOVE WS-USOC-SEQ-NBR     TO FID-USOC-SEQ-NBR     DC08R201
+01470                  MOVE USOC-USOC-ACTION-CD TO FID-FID-ACTION-CD    DC08R201
+01471              ELSE                                                 DC08R201
+01472                  MOVE ZERO                TO FID-USOC-SEQ-NBR     DC08R201
+01473                  MOVE SOP-GEN-FID-ACTION-CODE TO                  DC08R201
+01474                       FID-FID-ACTION-CD                           DC08R201
+01475              END-IF                                               DC08R201
+01476              MOVE SOP-GEN-FID-FID         TO FID-FID-CD           DC08R201
+01477              EVALUATE TRUE                                        DC08R201
+01478                  WHEN SOP-GEN-FID-FID = 'SD '                     DC08R201
+01479                      MOVE SOP-GEN-FID-TEXT TO WS-HOLD-FID-DATE-TXTDC08R201
+01480                      MOVE WS-HOLD-FID-DATE TO DT-PRIMARY-DATE     DC08R201
+01481                      PERFORM 2010-VALIDATE-DATE                   DC08R201
+01482                      MOVE DT-OUTPUT-DATE TO FID-FID-DATA          DC08R201
+01483                  WHEN SOP-GEN-FID-FID = 'NRPC'                    DC08R201
+01484                      MOVE SOP-GEN-FID-TEXT(1:18) TO FID-FID-DATA  DC08R201
+01485                  WHEN SOP-GEN-FID-FID = 'ZCCP'                    DC08R201
+01486                      MOVE SPACES                 TO FID-FID-DATA  DC08R201
+01487                  WHEN SOP-GEN-FID-FID = 'RTE'                     DC08R201
+01488                      MOVE RTE-REC-RTE TO HOLD-RTE-NUM             DC08R201
+01489                      MOVE HOLD-RTE-DISP(1:7) TO FID-FID-DATA(1:7) DC08R201
+01490                      MOVE HOLD-RTE-DISP(8:2) TO FID-FID-DATA(9:2) DC08R201
+01491                  WHEN OTHER                                       DC08R201
+01492                      MOVE                                         DC08R201
+01493                      SOP-GEN-FID-TEXT(1:SOP-GEN-FID-TEXT-LENGTH)  DC08R201
+01494                      TO FID-FID-DATA                              DC08R201
+01495              END-EVALUATE                                         DC08R201
+01496              MOVE SOP-PREFIX-SV-ORD-SECTION                  TO   DC08R201
+01497                   FID-SVC-ORD-SEC-CD                              DC08R201
+01498              WRITE O-SO-FID-REC                                   DC08R201
+01499              ADD 1 TO WS-FID-RECS-WRITTEN                         DC08R201
+01500          END-IF                                                   DC08R201
+01501      END-IF.                                                      DC08R201
+01502      EJECT                                                        DC08R201
+01503 ***************************************************************** DC08R201
+01504 ***                4350-LOOKUP-FID                            *** DC08R201
+01505 ***                ***************************                *** DC08R201
+01506 ***************************************************************** DC08R201
+01507  4350-LOOKUP-FID.                                                 DC08R201
+01508      MOVE SOP-GEN-FID-FID    TO HOLD-FID.                         DC08R201
+01509      MOVE SOP-PREFIX-SV-ORD-SECTION TO                            DC08R201
+01510           HOLD-SERVICE-ORDER-SECTION.                             DC08R201
+01511      SEARCH ALL SOFID-TABLE-ENTRY                                 DC08R201
+01512         AT END                                                    DC08R201
+01513            MOVE 'N'            TO SOFID-IND                       DC08R201
+01514                                                                   DC08R201
+01515         WHEN SOFID-TABLE-ENTRY (SOFID-INDX) = HOLD-FID-KEY        DC08R201
+01516            MOVE 'Y'            TO SOFID-IND                       DC08R201
+01517                                                                   DC08R201
+01518      END-SEARCH.                                                  DC08R201
+01519  4400-PROCESS-USOC.                                               DC08R201
+01520      IF PROCESS-PREV-USOC                                         DC08R201
+01521          PERFORM 4420-WRITE-USOC-REC                              DC08R201
+01522      END-IF.                                                      DC08R201
+01523      INITIALIZE O-SO-USOC-REC.                                    DC08R201
+01524      MOVE SPACES                  TO HOLD-TN                      DC08R201
+01525                                      HOLD-PN                      DC08R201
+01526                                      HOLD-TTMB.                   DC08R201
+01527      MOVE 'Y'                     TO PROCESS-PREV-USOC-IND.       DC08R201
+01528      MOVE SO-ORDER-NUMBER         TO USOC-ORDER-NUMBER.           DC08R201
+01529      MOVE SO-APPLICATION-DT       TO USOC-APPLICATION-DT.         DC08R201
+01530      ADD 1                        TO WS-USOC-SEQ-NBR.             DC08R201
+01531      MOVE WS-USOC-SEQ-NBR         TO USOC-USOC-SEQ-NBR.           DC08R201
+01532      MOVE SOP-EQ-ACTION-CODE      TO USOC-USOC-ACTION-CD.         DC08R201
+01533      MOVE SOP-EQ-QUANTITY         TO USOC-USOC-QTY.               DC08R201
+01534      MOVE SOP-EQ-USOC             TO USOC-USOC                    DC08R201
+01535                                      HOLD-USOC.                   DC08R201
+01536      EVALUATE TRUE                                                DC08R201
+01537          WHEN SOP-EQ-ID-NUM-TYPE = 'X' OR 'L'                     DC08R201
+01538              MOVE SOP-EQ-ID-NUM-NPA TO USOC-WTN-NPA-CD            DC08R201
+01539              MOVE SOP-EQ-ID-NUM-CO  TO USOC-WTN-NXX-CD            DC08R201
+01540              MOVE SOP-EQ-ID-NUM-LINE TO USOC-WTN-LINE-NBR         DC08R201
+01541          WHEN SOP-EQ-ID-NUM-TYPE = ('H' OR 'J') AND               DC08R201
+01542               SOP-EQ-TOLL-GUIDE-NUM-TYP = 'A'                     DC08R201
+01543              MOVE SOP-EQ-TOLL-GUIDE-NUM(1:3) TO USOC-WTN-NPA-CD   DC08R201
+01544              MOVE SOP-EQ-TOLL-GUIDE-NUM(4:3) TO USOC-WTN-NXX-CD   DC08R201
+01545              MOVE SOP-EQ-TOLL-GUIDE-NUM(7:4) TO USOC-WTN-LINE-NBR DC08R201
+01546          WHEN OTHER                                               DC08R201
+01547              MOVE SO-ATN-NPA-CD   TO USOC-WTN-NPA-CD              DC08R201
+01548              MOVE SO-ATN-NXX-CD   TO USOC-WTN-NXX-CD              DC08R201
+01549              MOVE SO-ATN-LINE-NBR TO USOC-WTN-LINE-NBR            DC08R201
+01550      END-EVALUATE.                                                DC08R201
+01551      MOVE SOP-EQ-ADD-LINE-IND    TO USOC-WTN-ADDL-LINE-IND.       DC08R201
+01552      MOVE SOP-EQ-PIC             TO USOC-WTN-PIC-CD.              DC08R201
+01553      MOVE SOP-EQ-LPIC            TO USOC-WTN-LPIC-CD.             DC08R201
+01554      EVALUATE TRUE                                                DC08R201
+01555          WHEN SOP-EQ-ID-NUM-TYPE = 'A'                            DC08R201
+01556              MOVE SOP-EQ-IDENT-NUMBER TO USOC-CIRCUIT-NBR         DC08R201
+01557              MOVE 'F'                 TO USOC-CIRCUIT-TYPE-CD     DC08R201
+01558          WHEN SOP-EQ-ID-NUM-TYPE = 'B'                            DC08R201
+01559              MOVE SOP-EQ-IDENT-NUMBER TO USOC-CIRCUIT-NBR         DC08R201
+01560              MOVE 'S'                 TO USOC-CIRCUIT-TYPE-CD     DC08R201
+01561          WHEN SOP-EQ-ID-NUM-TYPE = 'F'                            DC08R201
+01562              MOVE SOP-EQ-IDENT-NUMBER TO USOC-CIRCUIT-NBR         DC08R201
+01563              MOVE 'K'                 TO USOC-CIRCUIT-TYPE-CD     DC08R201
+01564          WHEN OTHER                                               DC08R201
+01565              MOVE SPACES              TO USOC-CIRCUIT-NBR         DC08R201
+01566                                          USOC-CIRCUIT-TYPE-CD     DC08R201
+01567      END-EVALUATE.                                                DC08R201
+01568      MOVE SOP-EQ-IDENT-NUMBER       TO USOC-ID-NUMBER.            DC08R201
+01569      MOVE SOP-EQ-USOC-CAT           TO USOC-USOC-CAT.             DC08R201
+01570      MOVE SOP-EQ-CURRENT-RATE       TO USOC-USOC-RATE.            DC08R201
+01571      MOVE SOP-EQ-LSO                TO USOC-LSO.                  DC08R201
+01572      MOVE SOP-EQ-ENTITY-CODE        TO USOC-ENTITY-CD.            DC08R201
+01573      MOVE SOP-EQ-SUB-ENTITY-CODE    TO USOC-SUB-ENTITY-CD.        DC08R201
+01574      MOVE SOP-EQ-ACCOUNTING-CODE    TO USOC-REVENUE-ACCT-CD.      DC08R201
+01575      MOVE SOP-EQ-PORTING-FID        TO USOC-PORTING-CD.           DC08R201
+01576      MOVE SOP-EQ-SPEC-RATE-IND      TO USOC-SPECIAL-RATE-CD.      DC08R201
+01577      MOVE SOP-EQ-CKL                TO USOC-CIRCUIT-LEG.          DC08R201
+01578      PERFORM 4410-WRITE-LEFT-FIDS.                                DC08R201
+01579      EJECT                                                        DC08R201
+01580 ***********************************************************       DC08R201
+01581 *  WRITE LEFT HANDED FIDS                                         DC08R201
+01582 **********************************************************        DC08R201
+01583  4410-WRITE-LEFT-FIDS.                                            DC08R201
+01584      PERFORM VARYING LEFT-INDX FROM 1 BY 1                        DC08R201
+01585          UNTIL LEFT-INDX > 20                                     DC08R201
+01586          OR LEFT-FID-FID(LEFT-INDX) EQUAL SPACES                  DC08R201
+01587          MOVE SO-ORDER-NUMBER             TO FID-ORDER-NUMBER     DC08R201
+01588          MOVE SO-APPLICATION-DT           TO FID-APPLICATION-DT   DC08R201
+01589          ADD 1                            TO WS-FID-SEQ-NBR       DC08R201
+01590          MOVE WS-FID-SEQ-NBR              TO FID-FID-SEQ-NBR      DC08R201
+01591          MOVE USOC-USOC-SEQ-NBR           TO FID-USOC-SEQ-NBR     DC08R201
+01592          MOVE LEFT-FID-ACTION(LEFT-INDX) TO                       DC08R201
+01593               FID-FID-ACTION-CD                                   DC08R201
+01594          MOVE LEFT-FID-FID(LEFT-INDX) TO FID-FID-CD               DC08R201
+01595          MOVE LEFT-FID-DATA(LEFT-INDX) TO FID-FID-DATA            DC08R201
+01596          MOVE '6'                         TO FID-SVC-ORD-SEC-CD   DC08R201
+01597          WRITE O-SO-FID-REC                                       DC08R201
+01598          ADD 1 TO WS-FID-RECS-WRITTEN                             DC08R201
+01599      END-PERFORM.                                                 DC08R201
+01600      EJECT                                                        DC08R201
+01601 ***********************************************************       DC08R201
+01602 *  WRITE USOC OUTPUT RECORD                                       DC08R201
+01603 **********************************************************        DC08R201
+01604  4420-WRITE-USOC-REC.                                             DC08R201
+01605      IF USOC-USOC-SALES-CD EQUAL SPACES                           DC08R201
+01606          MOVE SO-SALES-CD TO USOC-USOC-SALES-CD                   DC08R201
+01607      END-IF.                                                      DC08R201
+01608      IF HOLD-TN NUMERIC                                           DC08R201
+01609          MOVE HOLD-TN-NPA  TO USOC-WTN-NPA-CD                     DC08R201
+01610          MOVE HOLD-TN-NXX  TO USOC-WTN-NXX-CD                     DC08R201
+01611          MOVE HOLD-TN-LINE TO USOC-WTN-LINE-NBR                   DC08R201
+01612      END-IF.                                                      DC08R201
+01613      IF RINGMASTER-USOC AND HOLD-PN NUMERIC                       DC08R201
+01614          MOVE HOLD-PN-NPA  TO USOC-WTN-NPA-CD                     DC08R201
+01615          MOVE HOLD-PN-NXX  TO USOC-WTN-NXX-CD                     DC08R201
+01616          MOVE HOLD-PN-LINE TO USOC-WTN-LINE-NBR                   DC08R201
+01617      END-IF.                                                      DC08R201
+01618      IF MAILBOX-TRANSFER-USOC AND HOLD-TTMB NUMERIC               DC08R201
+01619          MOVE HOLD-TTMB-NPA  TO USOC-WTN-NPA-CD                   DC08R201
+01620          MOVE HOLD-TTMB-NXX  TO USOC-WTN-NXX-CD                   DC08R201
+01621          MOVE HOLD-TTMB-LINE TO USOC-WTN-LINE-NBR                 DC08R201
+01622      END-IF.                                                      DC08R201
+01623      WRITE O-SO-USOC-REC.                                         DC08R201
+01624      ADD 1 TO WS-USOC-RECS-WRITTEN.                               DC08R201
+01625 ***********************************************************       DC08R201
+01626 *  SELECT VARIOUS FIELDS OFF THE OC&C RECORD.                     DC08R201
+01627 **********************************************************        DC08R201
+01628  4500-PROCESS-OCC.                                                DC08R201
+01629      IF SOP-OCC-MONEY NOT EQUAL ZERO                              DC08R201
+01630          MOVE SO-ORDER-NUMBER            TO OCC-ORDER-NUMBER      DC08R201
+01631          MOVE SO-APPLICATION-DT          TO OCC-APPLICATION-DT    DC08R201
+01632          ADD 1                           TO WS-OCC-SEQ-NBR        DC08R201
+01633          MOVE WS-OCC-SEQ-NBR             TO OCC-OCC-SEQ-NBR       DC08R201
+01634          MOVE SOP-OCC-USOC               TO OCC-USOC              DC08R201
+01635          MOVE SOP-OCC-PHRASE-CODE        TO OCC-PHRASE-CD         DC08R201
+01636          MOVE SOP-OCC-USOC-OCC-ID        TO OCC-OCC-ID            DC08R201
+01637          MOVE SOP-OCC-CONCESSION         TO OCC-CONCESSION-CD     DC08R201
+01638          MOVE SOP-OCC-ACCOUNTING-CODE    TO OCC-REVENUE-ACCT-CD   DC08R201
+01639          MOVE SOP-OCC-TAR-CITY           TO OCC-CITY-TAR          DC08R201
+01640          MOVE SOP-OCC-TAR-COUNTY         TO OCC-COUNTY-TAR        DC08R201
+01641          MOVE SOP-OCC-SALES-TAX-IND      TO OCC-SALES-TAX-IND     DC08R201
+01642          MOVE SOP-OCC-QUANTITY           TO OCC-OCC-QTY           DC08R201
+01643          MOVE SOP-OCC-MONEY              TO OCC-OCC-AMT           DC08R201
+01644          MOVE SOP-OCC-DATE               TO WS-HOLD-DATE          DC08R201
+01645          MOVE WS-HOLD-DATE               TO DT-PRIMARY-DATE       DC08R201
+01646          PERFORM 2010-VALIDATE-DATE                               DC08R201
+01647          MOVE DT-OUTPUT-DATE             TO OCC-OCC-FROM-DT       DC08R201
+01648          MOVE SOP-OCC-THRU-DATE          TO WS-HOLD-DATE          DC08R201
+01649          MOVE WS-HOLD-DATE               TO DT-PRIMARY-DATE       DC08R201
+01650          PERFORM 2010-VALIDATE-DATE                               DC08R201
+01651          MOVE DT-OUTPUT-DATE             TO OCC-OCC-THRU-DT       DC08R201
+01652          MOVE SOP-OCC-IDENT-NUM          TO OCC-ID-NUMBER         DC08R201
+01653          MOVE SOP-OCC-ID-NUM-TYPE        TO OCC-ID-NUM-TYPE       DC08R201
+01654          MOVE SOP-OCC-SERVICE-CODE       TO OCC-SERVICE-CD        DC08R201
+01655          MOVE SOP-OCC-CHARGE-DESC        TO OCC-OCC-CHRG-DESC     DC08R201
+01656          MOVE SOP-OCC-CHG-CREDIT-IND     TO OCC-CHRG-CREDIT-CD    DC08R201
+01657          MOVE SOP-OCC-NAR-PHRASE-CODE    TO OCC-NAR-PHRASE-CD     DC08R201
+01658          MOVE SOP-OCC-PO-NUM             TO OCC-PO-NBR            DC08R201
+01659          MOVE SOP-OCC-ENTITY-CODE        TO OCC-ENTITY-CD         DC08R201
+01660          MOVE SOP-OCC-SUB-ENTITY-CODE    TO OCC-SUB-ENTITY-CD     DC08R201
+01661          WRITE O-SO-OCC-REC                                       DC08R201
+01662          ADD 1 TO WS-OCC-RECS-WRITTEN                             DC08R201
+01663          IF SOP-PREFIX-REC-TYPE-3-CHR = '510'                     DC08R201
+01664              ADD SOP-OCC-MONEY TO WS-TOT-OCC-NONRECUR             DC08R201
+01665          END-IF                                                   DC08R201
+01666      END-IF.                                                      DC08R201
+01667      EJECT                                                        DC08R201
+01668 ***********************************************************       DC08R201
+01669 *  WRITE THE SVCORD AND ADDRESS RECORDS                   *       DC08R201
+01670 **********************************************************        DC08R201
+01671  5000-WRITE-PREV-RECS.                                            DC08R201
+01672      IF PROCESS-PREV-USOC                                         DC08R201
+01673          PERFORM 4420-WRITE-USOC-REC                              DC08R201
+01674      END-IF                                                       DC08R201
+01675      MOVE SO-ORDER-NUMBER   TO ADDR-ORDER-NUMBER.                 DC08R201
+01676      MOVE SO-APPLICATION-DT TO ADDR-APPLICATION-DT.               DC08R201
+01677      MOVE WS-TOT-OCC-NONRECUR TO SO-TOT-NON-RECURRING.            DC08R201
+01678      WRITE O-SO-REC.                                              DC08R201
+01679      ADD 1 TO WS-SO-RECS-WRITTEN.                                 DC08R201
+01680      WRITE O-SO-ADDR-REC.                                         DC08R201
+01681      ADD 1 TO WS-ADDR-RECS-WRITTEN.                               DC08R201
+01682 **********************************************************        DC08R201
+01683 *  BUILD AND WRITE AUDIT FILES FOR ALL OUTPUT FILES      *        DC08R201
+01684 **********************************************************        DC08R201
+01685  8000-WRITE-AUDIT-RECS.                                           DC08R201
+01686      MOVE WS-SITE                  TO SO-FILE-NAME-DIV            DC08R201
+01687                                       ASSOC-SO-FILE-NAME-DIV      DC08R201
+01688                                       SO-ADDR-FILE-NAME-DIV       DC08R201
+01689                                       SO-FID-FILE-NAME-DIV        DC08R201
+01690                                       SO-USOC-FILE-NAME-DIV       DC08R201
+01691                                       SO-OCC-FILE-NAME-DIV        DC08R201
+01692                                       SO-IB-FILE-NAME-DIV         DC08R201
+01693                                       CD-PARM-FROM-DSN-SITE       DC08R201
+01694                                       CD-PARM-FROM-AUDIT-SITE.    DC08R201
+01695      MOVE WS-CYCLE-MASTER-DATE     TO SO-FILE-NAME-DT             DC08R201
+01696                                       ASSOC-SO-FILE-NAME-DT       DC08R201
+01697                                       SO-ADDR-FILE-NAME-DT        DC08R201
+01698                                       SO-FID-FILE-NAME-DT         DC08R201
+01699                                       SO-USOC-FILE-NAME-DT        DC08R201
+01700                                       SO-OCC-FILE-NAME-DT         DC08R201
+01701                                       SO-IB-FILE-NAME-DT.         DC08R201
+01702      MOVE '.DAT '                  TO SO-FILE-NAME-EXT            DC08R201
+01703                                       ASSOC-SO-FILE-NAME-EXT      DC08R201
+01704                                       SO-ADDR-FILE-NAME-EXT       DC08R201
+01705                                       SO-FID-FILE-NAME-EXT        DC08R201
+01706                                       SO-USOC-FILE-NAME-EXT       DC08R201
+01707                                       SO-OCC-FILE-NAME-EXT        DC08R201
+01708                                       SO-IB-FILE-NAME-EXT.        DC08R201
+01709      INITIALIZE O-SO-AUDIT-REC.                                   DC08R201
+01710      MOVE SO-FILE-NAME             TO SOAUD-FILE-NAME.            DC08R201
+01711      MOVE WS-SO-RECS-WRITTEN       TO SOAUD-RECORD-COUNT.         DC08R201
+01712      WRITE O-SO-AUDIT-REC.                                        DC08R201
+01713                                                                   DC08R201
+01714      INITIALIZE O-ASSOC-SO-AUDIT-REC.                             DC08R201
+01715      MOVE ASSOC-SO-FILE-NAME       TO AOAUD-FILE-NAME.            DC08R201
+01716      MOVE WS-ASSOC-RECS-WRITTEN    TO AOAUD-RECORD-COUNT.         DC08R201
+01717      WRITE O-ASSOC-SO-AUDIT-REC.                                  DC08R201
+01718                                                                   DC08R201
+01719      INITIALIZE O-SO-ADDR-AUDIT-REC.                              DC08R201
+01720      MOVE SO-ADDR-FILE-NAME        TO ADAUD-FILE-NAME.            DC08R201
+01721      MOVE WS-ADDR-RECS-WRITTEN     TO ADAUD-RECORD-COUNT.         DC08R201
+01722      WRITE O-SO-ADDR-AUDIT-REC.                                   DC08R201
+01723                                                                   DC08R201
+01724      INITIALIZE O-SO-USOC-AUDIT-REC.                              DC08R201
+01725      MOVE SO-USOC-FILE-NAME        TO USAUD-FILE-NAME.            DC08R201
+01726      MOVE WS-USOC-RECS-WRITTEN     TO USAUD-RECORD-COUNT.         DC08R201
+01727      WRITE O-SO-USOC-AUDIT-REC.                                   DC08R201
+01728                                                                   DC08R201
+01729      INITIALIZE O-SO-FID-AUDIT-REC.                               DC08R201
+01730      MOVE SO-FID-FILE-NAME         TO FDAUD-FILE-NAME.            DC08R201
+01731      MOVE WS-FID-RECS-WRITTEN      TO FDAUD-RECORD-COUNT.         DC08R201
+01732      WRITE O-SO-FID-AUDIT-REC.                                    DC08R201
+01733                                                                   DC08R201
+01734      INITIALIZE O-SO-OCC-AUDIT-REC.                               DC08R201
+01735      MOVE SO-OCC-FILE-NAME         TO OCAUD-FILE-NAME.            DC08R201
+01736      MOVE WS-OCC-RECS-WRITTEN      TO OCAUD-RECORD-COUNT.         DC08R201
+01737      WRITE O-SO-OCC-AUDIT-REC.                                    DC08R201
+01738                                                                   DC08R201
+01739      INITIALIZE O-SO-INBILL-AUDIT-REC.                            DC08R201
+01740      MOVE SO-IB-FILE-NAME          TO IBAUD-FILE-NAME.            DC08R201
+01741      MOVE WS-IB-RECS-WRITTEN       TO IBAUD-RECORD-COUNT.         DC08R201
+01742      WRITE O-SO-INBILL-AUDIT-REC.                                 DC08R201
+01743 **********************************************************        DC08R201
+01744 *  CREATE CONNECT DIRECT PARM FILE                       *        DC08R201
+01745 **********************************************************        DC08R201
+01746  8100-WRITE-CDPARM-RECS.                                          DC08R201
+01747                                                                   DC08R201
+01748      MOVE CD-PARM-SIGNON         TO O-CDPARM-REC.                 DC08R201
+01749      WRITE O-CDPARM-REC.                                          DC08R201
+01750      MOVE CD-PARM-SUBMIT         TO O-CDPARM-REC.                 DC08R201
+01751      WRITE O-CDPARM-REC.                                          DC08R201
+01752      MOVE CD-PARM-HOLD           TO O-CDPARM-REC.                 DC08R201
+01753      WRITE O-CDPARM-REC.                                          DC08R201
+01754      MOVE CD-PARM-CASE           TO O-CDPARM-REC.                 DC08R201
+01755      WRITE O-CDPARM-REC.                                          DC08R201
+01756      MOVE CD-PARM-FROM-DSN       TO O-CDPARM-REC.                 DC08R201
+01757      WRITE O-CDPARM-REC.                                          DC08R201
+01758      MOVE '.DAT -'               TO SO-FILE-NAME-EXT.             DC08R201
+01759      MOVE SO-FILE-NAME           TO CD-PARM-TO-DSN-REST.          DC08R201
+01760      MOVE CD-PARM-TO-DSN         TO O-CDPARM-REC.                 DC08R201
+01761      WRITE O-CDPARM-REC.                                          DC08R201
+01762      MOVE CD-PARM-FROM-AUDIT-DSN TO O-CDPARM-REC.                 DC08R201
+01763      WRITE O-CDPARM-REC.                                          DC08R201
+01764      MOVE '.DONE '               TO SO-FILE-NAME-EXT.             DC08R201
+01765      MOVE SO-FILE-NAME           TO CD-PARM-TO-AUDIT-REST.        DC08R201
+01766      MOVE CD-PARM-TO-AUDIT-DSN   TO O-CDPARM-REC.                 DC08R201
+01767      WRITE O-CDPARM-REC.                                          DC08R201
+01768                                                                   DC08R201
+01769      MOVE CD-PARM-SUBMIT         TO O-CDPARM-REC.                 DC08R201
+01770      WRITE O-CDPARM-REC.                                          DC08R201
+01771      MOVE CD-PARM-HOLD           TO O-CDPARM-REC.                 DC08R201
+01772      WRITE O-CDPARM-REC.                                          DC08R201
+01773      MOVE CD-PARM-CASE           TO O-CDPARM-REC.                 DC08R201
+01774      WRITE O-CDPARM-REC.                                          DC08R201
+01775      MOVE '.PFR20.ASSOCORD(0) -' TO CD-PARM-FROM-DSN-REST.        DC08R201
+01776      MOVE CD-PARM-FROM-DSN       TO O-CDPARM-REC.                 DC08R201
+01777      WRITE O-CDPARM-REC.                                          DC08R201
+01778      MOVE '.DAT -'               TO ASSOC-SO-FILE-NAME-EXT.       DC08R201
+01779      MOVE ASSOC-SO-FILE-NAME     TO CD-PARM-TO-DSN-REST.          DC08R201
+01780      MOVE CD-PARM-TO-DSN         TO O-CDPARM-REC.                 DC08R201
+01781      WRITE O-CDPARM-REC.                                          DC08R201
+01782      MOVE '.PFR20.ASSOCORD.AUDIT(0) - '                           DC08R201
+01783                                  TO CD-PARM-FROM-AUDIT-REST.      DC08R201
+01784      MOVE CD-PARM-FROM-AUDIT-DSN TO O-CDPARM-REC.                 DC08R201
+01785      WRITE O-CDPARM-REC.                                          DC08R201
+01786      MOVE '.DONE '               TO ASSOC-SO-FILE-NAME-EXT.       DC08R201
+01787      MOVE ASSOC-SO-FILE-NAME     TO CD-PARM-TO-AUDIT-REST.        DC08R201
+01788      MOVE CD-PARM-TO-AUDIT-DSN   TO O-CDPARM-REC.                 DC08R201
+01789      WRITE O-CDPARM-REC.                                          DC08R201
+01790                                                                   DC08R201
+01791      MOVE CD-PARM-SUBMIT         TO O-CDPARM-REC.                 DC08R201
+01792      WRITE O-CDPARM-REC.                                          DC08R201
+01793      MOVE CD-PARM-HOLD           TO O-CDPARM-REC.                 DC08R201
+01794      WRITE O-CDPARM-REC.                                          DC08R201
+01795      MOVE CD-PARM-CASE           TO O-CDPARM-REC.                 DC08R201
+01796      WRITE O-CDPARM-REC.                                          DC08R201
+01797      MOVE '.PFR20.SOADDR(0) - '  TO CD-PARM-FROM-DSN-REST.        DC08R201
+01798      MOVE CD-PARM-FROM-DSN       TO O-CDPARM-REC.                 DC08R201
+01799      WRITE O-CDPARM-REC.                                          DC08R201
+01800      MOVE '.DAT -'               TO SO-ADDR-FILE-NAME-EXT.        DC08R201
+01801      MOVE SO-ADDR-FILE-NAME      TO CD-PARM-TO-DSN-REST.          DC08R201
+01802      MOVE CD-PARM-TO-DSN         TO O-CDPARM-REC.                 DC08R201
+01803      WRITE O-CDPARM-REC.                                          DC08R201
+01804      MOVE '.PFR20.SOADDR.AUDIT(0) - '                             DC08R201
+01805                                  TO CD-PARM-FROM-AUDIT-REST.      DC08R201
+01806      MOVE CD-PARM-FROM-AUDIT-DSN TO O-CDPARM-REC.                 DC08R201
+01807      WRITE O-CDPARM-REC.                                          DC08R201
+01808      MOVE '.DONE '               TO SO-ADDR-FILE-NAME-EXT.        DC08R201
+01809      MOVE SO-ADDR-FILE-NAME      TO CD-PARM-TO-AUDIT-REST.        DC08R201
+01810      MOVE CD-PARM-TO-AUDIT-DSN   TO O-CDPARM-REC.                 DC08R201
+01811      WRITE O-CDPARM-REC.                                          DC08R201
+01812                                                                   DC08R201
+01813      MOVE CD-PARM-SUBMIT         TO O-CDPARM-REC.                 DC08R201
+01814      WRITE O-CDPARM-REC.                                          DC08R201
+01815      MOVE CD-PARM-HOLD           TO O-CDPARM-REC.                 DC08R201
+01816      WRITE O-CDPARM-REC.                                          DC08R201
+01817      MOVE CD-PARM-CASE           TO O-CDPARM-REC.                 DC08R201
+01818      WRITE O-CDPARM-REC.                                          DC08R201
+01819      MOVE '.PFR20.SOFID(0) -'    TO CD-PARM-FROM-DSN-REST.        DC08R201
+01820      MOVE CD-PARM-FROM-DSN       TO O-CDPARM-REC.                 DC08R201
+01821      WRITE O-CDPARM-REC.                                          DC08R201
+01822      MOVE '.DAT -'               TO SO-FID-FILE-NAME-EXT.         DC08R201
+01823      MOVE SO-FID-FILE-NAME       TO CD-PARM-TO-DSN-REST.          DC08R201
+01824      MOVE CD-PARM-TO-DSN         TO O-CDPARM-REC.                 DC08R201
+01825      WRITE O-CDPARM-REC.                                          DC08R201
+01826      MOVE '.PFR20.SOFID.AUDIT(0) - '                              DC08R201
+01827                                  TO CD-PARM-FROM-AUDIT-REST.      DC08R201
+01828      MOVE CD-PARM-FROM-AUDIT-DSN TO O-CDPARM-REC.                 DC08R201
+01829      WRITE O-CDPARM-REC.                                          DC08R201
+01830      MOVE '.DONE '               TO SO-FID-FILE-NAME-EXT.         DC08R201
+01831      MOVE SO-FID-FILE-NAME       TO CD-PARM-TO-AUDIT-REST.        DC08R201
+01832      MOVE CD-PARM-TO-AUDIT-DSN   TO O-CDPARM-REC.                 DC08R201
+01833      WRITE O-CDPARM-REC.                                          DC08R201
+01834                                                                   DC08R201
+01835      MOVE CD-PARM-SUBMIT         TO O-CDPARM-REC.                 DC08R201
+01836      WRITE O-CDPARM-REC.                                          DC08R201
+01837      MOVE CD-PARM-HOLD           TO O-CDPARM-REC.                 DC08R201
+01838      WRITE O-CDPARM-REC.                                          DC08R201
+01839      MOVE CD-PARM-CASE           TO O-CDPARM-REC.                 DC08R201
+01840      WRITE O-CDPARM-REC.                                          DC08R201
+01841      MOVE '.PFR20.SOUSOC(0) -'   TO CD-PARM-FROM-DSN-REST.        DC08R201
+01842      MOVE CD-PARM-FROM-DSN       TO O-CDPARM-REC.                 DC08R201
+01843      WRITE O-CDPARM-REC.                                          DC08R201
+01844      MOVE '.DAT -'               TO SO-USOC-FILE-NAME-EXT.        DC08R201
+01845      MOVE SO-USOC-FILE-NAME      TO CD-PARM-TO-DSN-REST.          DC08R201
+01846      MOVE CD-PARM-TO-DSN         TO O-CDPARM-REC.                 DC08R201
+01847      WRITE O-CDPARM-REC.                                          DC08R201
+01848      MOVE '.PFR20.SOUSOC.AUDIT(0) - '                             DC08R201
+01849                                  TO CD-PARM-FROM-AUDIT-REST.      DC08R201
+01850      MOVE CD-PARM-FROM-AUDIT-DSN TO O-CDPARM-REC.                 DC08R201
+01851      WRITE O-CDPARM-REC.                                          DC08R201
+01852      MOVE '.DONE '               TO SO-USOC-FILE-NAME-EXT.        DC08R201
+01853      MOVE SO-USOC-FILE-NAME      TO CD-PARM-TO-AUDIT-REST.        DC08R201
+01854      MOVE CD-PARM-TO-AUDIT-DSN   TO O-CDPARM-REC.                 DC08R201
+01855      WRITE O-CDPARM-REC.                                          DC08R201
+01856                                                                   DC08R201
+01857      MOVE CD-PARM-SUBMIT         TO O-CDPARM-REC.                 DC08R201
+01858      WRITE O-CDPARM-REC.                                          DC08R201
+01859      MOVE CD-PARM-HOLD           TO O-CDPARM-REC.                 DC08R201
+01860      WRITE O-CDPARM-REC.                                          DC08R201
+01861      MOVE CD-PARM-CASE           TO O-CDPARM-REC.                 DC08R201
+01862      WRITE O-CDPARM-REC.                                          DC08R201
+01863      MOVE '.PFR20.SOOCC(0) -'    TO CD-PARM-FROM-DSN-REST.        DC08R201
+01864      MOVE CD-PARM-FROM-DSN       TO O-CDPARM-REC.                 DC08R201
+01865      WRITE O-CDPARM-REC.                                          DC08R201
+01866      MOVE '.DAT -'               TO SO-OCC-FILE-NAME-EXT.         DC08R201
+01867      MOVE SO-OCC-FILE-NAME       TO CD-PARM-TO-DSN-REST.          DC08R201
+01868      MOVE CD-PARM-TO-DSN         TO O-CDPARM-REC.                 DC08R201
+01869      WRITE O-CDPARM-REC.                                          DC08R201
+01870      MOVE '.PFR20.SOOCC.AUDIT(0) - '                              DC08R201
+01871                                  TO CD-PARM-FROM-AUDIT-REST.      DC08R201
+01872      MOVE CD-PARM-FROM-AUDIT-DSN TO O-CDPARM-REC.                 DC08R201
+01873      WRITE O-CDPARM-REC.                                          DC08R201
+01874      MOVE '.DONE '               TO SO-OCC-FILE-NAME-EXT.         DC08R201
+01875      MOVE SO-OCC-FILE-NAME       TO CD-PARM-TO-AUDIT-REST.        DC08R201
+01876      MOVE CD-PARM-TO-AUDIT-DSN   TO O-CDPARM-REC.                 DC08R201
+01877      WRITE O-CDPARM-REC.                                          DC08R201
+01878                                                                   DC08R201
+01879      MOVE CD-PARM-SUBMIT         TO O-CDPARM-REC.                 DC08R201
+01880      WRITE O-CDPARM-REC.                                          DC08R201
+01881      MOVE CD-PARM-HOLD           TO O-CDPARM-REC.                 DC08R201
+01882      WRITE O-CDPARM-REC.                                          DC08R201
+01883      MOVE CD-PARM-CASE           TO O-CDPARM-REC.                 DC08R201
+01884      WRITE O-CDPARM-REC.                                          DC08R201
+01885      MOVE '.PFR20.SOINBILL(0) -' TO CD-PARM-FROM-DSN-REST.        DC08R201
+01886      MOVE CD-PARM-FROM-DSN       TO O-CDPARM-REC.                 DC08R201
+01887      WRITE O-CDPARM-REC.                                          DC08R201
+01888      MOVE '.DAT -'               TO SO-IB-FILE-NAME-EXT.          DC08R201
+01889      MOVE SO-IB-FILE-NAME        TO CD-PARM-TO-DSN-REST.          DC08R201
+01890      MOVE CD-PARM-TO-DSN         TO O-CDPARM-REC.                 DC08R201
+01891      WRITE O-CDPARM-REC.                                          DC08R201
+01892      MOVE '.PFR20.SOINBILL.AUDIT(0) - '                           DC08R201
+01893                                  TO CD-PARM-FROM-AUDIT-REST.      DC08R201
+01894      MOVE CD-PARM-FROM-AUDIT-DSN TO O-CDPARM-REC.                 DC08R201
+01895      WRITE O-CDPARM-REC.                                          DC08R201
+01896      MOVE '.DONE '               TO SO-IB-FILE-NAME-EXT.          DC08R201
+01897      MOVE SO-IB-FILE-NAME        TO CD-PARM-TO-AUDIT-REST.        DC08R201
+01898      MOVE CD-PARM-TO-AUDIT-DSN   TO O-CDPARM-REC.                 DC08R201
+01899      WRITE O-CDPARM-REC.                                          DC08R201
+01900                                                                   DC08R201
+

@@ -1,0 +1,866 @@
+                                                                        05/30/03
+                                                                        DC08L377
+                                                                           LV008
+00001  IDENTIFICATION DIVISION.                                         05/30/03
+00002  PROGRAM-ID.    DC08L377.                                         DC08L377
+00003  INSTALLATION.  BELLSOUTH TELE.                                      LV008
+00004  DATE-WRITTEN.  MAY 2003.                                         DC08L377
+00005  DATE-COMPILED.                                                   DC08L377
+00006                                                                   DC08L377
+00007 ********************* N O T I C E ****************************    DC08L377
+00008 **    NOT FOR DISCLOSURE OUTSIDE THE BELLSOUTH COMPANIES    **    DC08L377
+00009 **************************************************************    DC08L377
+00010 **************************************************************    DC08L377
+00011 * OBJECTIVES:  IFD TRANSFORMATIONS - DA PRORATE              *    DC08L377
+00012 **************************************************************    DC08L377
+00013 *------------------------------------------------------------*    DC08L377
+00014 * CHANGES:                                                   *    DC08L377
+00015 * 05/27/03 (MW)  CLONED FROM EXISTING F13 PROGRAM L372       *    DC08L377
+00016 **************************************************************    DC08L377
+00017  ENVIRONMENT DIVISION.                                            DC08L377
+00018  CONFIGURATION SECTION.                                           DC08L377
+00019  OBJECT-COMPUTER. IBM-370.                                        DC08L377
+00020  INPUT-OUTPUT SECTION.                                            DC08L377
+00021  FILE-CONTROL.                                                    DC08L377
+00022      SELECT I-CUST-FILE  ASSIGN TO  INFILE1.                      DC08L377
+00023      SELECT I-DA-FILE    ASSIGN TO  INFILE2.                      DC08L377
+00024      SELECT O-SPLIT-FILE ASSIGN TO  OUTFILE1.                     DC08L377
+00025                                                                   DC08L377
+00026  DATA DIVISION.                                                   DC08L377
+00027  FILE SECTION.                                                    DC08L377
+00028                                                                   DC08L377
+00029 ***************                                                   DC08L377
+00030 * INPUT FILES *                                                   DC08L377
+00031 ***************                                                   DC08L377
+00032                                                                   DC08L377
+00033  FD  I-CUST-FILE                                                  DC08L377
+00034      LABEL RECORDS ARE STANDARD                                   DC08L377
+00035      RECORDING MODE IS F                                          DC08L377
+00036      DATA RECORD IS IC-REC.                                       DC08L377
+00037                                                                   DC08L377
+00038  01  IC-REC.                                                      DC08L377
+00039      05  IC-CUST-ID              PIC X(5).                        DC08L377
+00040      05  IC-STATE                PIC X(2).                        DC08L377
+00041      05  IC-REVENUE              PIC S9(9)V99 COMP-3.             DC08L377
+00042      05  IC-PERCENT              PIC S9V9999  COMP-3.             DC08L377
+00043                                                                   DC08L377
+00044  FD  I-DA-FILE                                                    DC08L377
+00045      LABEL RECORDS ARE STANDARD                                   DC08L377
+00046      RECORDING MODE F                                             DC08L377
+00047      DATA RECORD IS I-DA-REC.                                     DC08L377
+00048                                                                   DC08L377
+00049  01  I-DA-REC.                                                    DC08L377
+00050      COPY DC08L37C REPLACING 'XXX' BY I-.                         DC08L377
+00051                                                                   DC08L377
+00052 ****************                                                  DC08L377
+00053 * OUTPUT FILES *                                                  DC08L377
+00054 ****************                                                  DC08L377
+00055                                                                   DC08L377
+00056  FD  O-SPLIT-FILE                                                 DC08L377
+00057      RECORDING MODE F                                             DC08L377
+00058      LABEL RECORDS ARE STANDARD                                   DC08L377
+00059      BLOCK CONTAINS 0 RECORDS                                     DC08L377
+00060      DATA RECORD IS O-OUT-REC.                                    DC08L377
+00061                                                                   DC08L377
+00062  01  O-SPLIT-REC              PIC X(208).                         DC08L377
+00063                                                                   DC08L377
+00064  WORKING-STORAGE SECTION.                                         DC08L377
+00065                                                                   DC08L377
+00066  01  FILLER                              PIC X(27) VALUE          DC08L377
+00067             'WORKING STORAGE STARTS HERE'.                        DC08L377
+00068                                                                   DC08L377
+00069 **************************************************************    DC08L377
+00070 ***                   INDICATORS                           ***    DC08L377
+00071 **************************************************************    DC08L377
+00072  01  WS010-CUST-EOF-IND                 PIC X(1)  VALUE 'N'.      DC08L377
+00073      88  WS010-CUST-EOF                           VALUE 'Y'.      DC08L377
+00074  01  WS010-DA-EOF-IND                   PIC X(1)  VALUE 'N'.      DC08L377
+00075      88  WS010-DA-EOF                             VALUE 'Y'.      DC08L377
+00076  01  WS010-MATCH-IND                    PIC X(1)  VALUE 'N'.      DC08L377
+00077      88  WS010-MATCH                              VALUE 'Y'.      DC08L377
+00078                                                                   DC08L377
+00079 **************************************************************    DC08L377
+00080 ***                      CONSTANTS                         ***    DC08L377
+00081 **************************************************************    DC08L377
+00082  01  WS015-ONE                    PIC 9(9)  VALUE 000000001.      DC08L377
+00083  01  WS015-YES                    PIC X(1)  VALUE 'Y'.            DC08L377
+00084  01  WS015-NO                     PIC X(1)  VALUE 'N'.            DC08L377
+00085                                                                   DC08L377
+00086 **************************************************************    DC08L377
+00087 ***                       COUNTERS                         ***    DC08L377
+00088 **************************************************************    DC08L377
+00089                                                                   DC08L377
+00090  01  WS020-GROUP-RECUR          PIC S9(13)V99 VALUE ZEROES.       DC08L377
+00091                                                                   DC08L377
+00092  01  WS020-TOTAL-REV            PIC S9(13)V99 VALUE ZEROES.       DC08L377
+00093  01  WS020-ACCUM-REV            PIC S9(13)V99 VALUE ZEROES.       DC08L377
+00094                                                                   DC08L377
+00095  01  WS020-RECUR-R              PIC S9(13)V99 VALUE ZEROES.       DC08L377
+00096  01  WS020-NONRECUR-R           PIC S9(13)V99 VALUE ZEROES.       DC08L377
+00097  01  WS020-USG-R                PIC S9(13)V99 VALUE ZEROES.       DC08L377
+00098  01  WS020-ADJMT-R              PIC S9(13)V99 VALUE ZEROES.       DC08L377
+00099  01  WS020-FRACL-R              PIC S9(13)V99 VALUE ZEROES.       DC08L377
+00100  01  WS020-SETTLE-R             PIC S9(13)V99 VALUE ZEROES.       DC08L377
+00101  01  WS020-DISCOUNT-R           PIC S9(13)V99 VALUE ZEROES.       DC08L377
+00102  01  WS020-CONTRA-R             PIC S9(13)V99 VALUE ZEROES.       DC08L377
+00103  01  WS020-RECUR-W              PIC S9(13)V99 VALUE ZEROES.       DC08L377
+00104  01  WS020-NONRECUR-W           PIC S9(13)V99 VALUE ZEROES.       DC08L377
+00105  01  WS020-USG-W                PIC S9(13)V99 VALUE ZEROES.       DC08L377
+00106  01  WS020-ADJMT-W              PIC S9(13)V99 VALUE ZEROES.       DC08L377
+00107  01  WS020-FRACL-W              PIC S9(13)V99 VALUE ZEROES.       DC08L377
+00108  01  WS020-SETTLE-W             PIC S9(13)V99 VALUE ZEROES.       DC08L377
+00109  01  WS020-DISCOUNT-W           PIC S9(13)V99 VALUE ZEROES.       DC08L377
+00110  01  WS020-CONTRA-W             PIC S9(13)V99 VALUE ZEROES.       DC08L377
+00111  01  WS020-GRAND-R              PIC S9(13)V99 VALUE ZEROES.       DC08L377
+00112  01  WS020-GRAND-W              PIC S9(13)V99 VALUE ZEROES.       DC08L377
+00113                                                                   DC08L377
+00114  01  WS020-IN-SVC-QTY-R              PIC S9(8)     COMP.          DC08L377
+00115  01  WS020-IN-MOVEMT-QTY-R           PIC S9(8)     COMP.          DC08L377
+00116  01  WS020-OUT-MOVEMT-QTY-R          PIC S9(8)     COMP.          DC08L377
+00117  01  WS020-TRANS-IN-QTY-R            PIC S9(8)     COMP.          DC08L377
+00118  01  WS020-TRANS-OUT-QTY-R           PIC S9(8)     COMP.          DC08L377
+00119  01  WS020-ADJMT-QTY-R               PIC S9(8)     COMP.          DC08L377
+00120  01  WS020-DSCNCTD-QTY-R             PIC S9(8)     COMP.          DC08L377
+00121  01  WS020-MOU-QTY-R                 PIC S9(15)    COMP.          DC08L377
+00122  01  WS020-NOM-QTY-R                 PIC S9(15)    COMP.          DC08L377
+00123  01  WS020-IN-SVC-QTY-W              PIC S9(8)     COMP.          DC08L377
+00124  01  WS020-IN-MOVEMT-QTY-W           PIC S9(8)     COMP.          DC08L377
+00125  01  WS020-OUT-MOVEMT-QTY-W          PIC S9(8)     COMP.          DC08L377
+00126  01  WS020-TRANS-IN-QTY-W            PIC S9(8)     COMP.          DC08L377
+00127  01  WS020-TRANS-OUT-QTY-W           PIC S9(8)     COMP.          DC08L377
+00128  01  WS020-ADJMT-QTY-W               PIC S9(8)     COMP.          DC08L377
+00129  01  WS020-DSCNCTD-QTY-W             PIC S9(8)     COMP.          DC08L377
+00130  01  WS020-MOU-QTY-W                 PIC S9(15)    COMP.          DC08L377
+00131  01  WS020-NOM-QTY-W                 PIC S9(15)    COMP.          DC08L377
+00132                                                                   DC08L377
+00133  01  WS020-CUST-IN              PIC 9(9)  VALUE 000000000.        DC08L377
+00134  01  WS020-DA-IN                PIC 9(9)  VALUE 000000000.        DC08L377
+00135  01  WS020-SPLIT-OUT            PIC 9(9)  VALUE 000000000.        DC08L377
+00136                                                                   DC08L377
+00137  01  WS020-NEW-REV              PIC S9(13)V99 VALUE ZEROES.       DC08L377
+00138                                                                   DC08L377
+00139  01  WS020-NEW-QTY              PIC S9(8)     VALUE ZEROES.       DC08L377
+00140                                                                   DC08L377
+00141  01  WS020-PERC                 PIC S9V9999   VALUE ZEROES.       DC08L377
+00142                                                                   DC08L377
+00143  01  WS020-REV-FIELDS.                                            DC08L377
+00144      05  WS020-RECUR-REV             PIC S9(13)V99.               DC08L377
+00145      05  WS020-NONRECUR-REV          PIC S9(13)V99.               DC08L377
+00146      05  WS020-USG-REV               PIC S9(13)V99.               DC08L377
+00147      05  WS020-ADJMT-REV             PIC S9(13)V99.               DC08L377
+00148      05  WS020-FRACL-CHRG-REV        PIC S9(13)V99.               DC08L377
+00149      05  WS020-SETTLEMENT-REV        PIC S9(13)V99.               DC08L377
+00150      05  WS020-DISCOUNT-REV          PIC S9(13)V99.               DC08L377
+00151      05  WS020-CONTRA-REV            PIC S9(13)V99.               DC08L377
+00152                                                                   DC08L377
+00153  01  WS020-ACCUM-FIELDS.                                          DC08L377
+00154      05  WS020-RECUR-ACCUM           PIC S9(13)V99 VALUE ZEROES.  DC08L377
+00155      05  WS020-NONRECUR-ACCUM        PIC S9(13)V99 VALUE ZEROES.  DC08L377
+00156      05  WS020-USG-ACCUM             PIC S9(13)V99 VALUE ZEROES.  DC08L377
+00157      05  WS020-ADJMT-ACCUM           PIC S9(13)V99 VALUE ZEROES.  DC08L377
+00158      05  WS020-FRACL-CHRG-ACCUM      PIC S9(13)V99 VALUE ZEROES.  DC08L377
+00159      05  WS020-SETTLEMENT-ACCUM      PIC S9(13)V99 VALUE ZEROES.  DC08L377
+00160      05  WS020-DISCOUNT-ACCUM        PIC S9(13)V99 VALUE ZEROES.  DC08L377
+00161      05  WS020-CONTRA-ACCUM          PIC S9(13)V99 VALUE ZEROES.  DC08L377
+00162                                                                   DC08L377
+00163  01  WS020-QTY-FIELDS.                                            DC08L377
+00164      05  WS020-IN-SVC-QTY            PIC S9(8)V9999 COMP.         DC08L377
+00165      05  WS020-IN-MOVEMT-QTY         PIC S9(8)V9999 COMP.         DC08L377
+00166      05  WS020-OUT-MOVEMT-QTY        PIC S9(8)V9999 COMP.         DC08L377
+00167      05  WS020-TRANS-IN-QTY          PIC S9(8)V9999 COMP.         DC08L377
+00168      05  WS020-TRANS-OUT-QTY         PIC S9(8)V9999 COMP.         DC08L377
+00169      05  WS020-ADJMT-QTY             PIC S9(8)V9999 COMP.         DC08L377
+00170      05  WS020-DSCNCTD-QTY           PIC S9(8)V9999 COMP.         DC08L377
+00171      05  WS020-MOU-QTY               PIC S9(15)     COMP-3.       DC08L377
+00172      05  WS020-NOM-QTY               PIC S9(15)     COMP-3.       DC08L377
+00173                                                                   DC08L377
+00174  01  WS020-QTY-ACCUM-FIELDS.                                      DC08L377
+00175      05  WS020-ISQ-ACCUM          PIC S9(8)V9999  VALUE ZEROES.   DC08L377
+00176      05  WS020-IMQ-ACCUM          PIC S9(8)V9999  VALUE ZEROES.   DC08L377
+00177      05  WS020-OMQ-ACCUM          PIC S9(8)V9999  VALUE ZEROES.   DC08L377
+00178      05  WS020-TIQ-ACCUM          PIC S9(8)V9999  VALUE ZEROES.   DC08L377
+00179      05  WS020-TOQ-ACCUM          PIC S9(8)V9999  VALUE ZEROES.   DC08L377
+00180      05  WS020-AQ-ACCUM           PIC S9(8)V9999  VALUE ZEROES.   DC08L377
+00181      05  WS020-DQ-ACCUM           PIC S9(8)V9999  VALUE ZEROES.   DC08L377
+00182      05  WS020-MQ-ACCUM           PIC S9(15)      VALUE ZEROES.   DC08L377
+00183      05  WS020-NQ-ACCUM           PIC S9(15)      VALUE ZEROES.   DC08L377
+00184                                                                   DC08L377
+00185  01  WS020-CALC-FIELDS.                                           DC08L377
+00186      05  WS020-IN-SVC-CALC           PIC S9(8)V9999 COMP.         DC08L377
+00187      05  WS020-IN-MOVEMT-CALC        PIC S9(8)V9999 COMP.         DC08L377
+00188      05  WS020-OUT-MOVEMT-CALC       PIC S9(8)V9999 COMP.         DC08L377
+00189      05  WS020-TRANS-IN-CALC         PIC S9(8)V9999 COMP.         DC08L377
+00190      05  WS020-TRANS-OUT-CALC        PIC S9(8)V9999 COMP.         DC08L377
+00191      05  WS020-ADJMT-CALC            PIC S9(8)V9999 COMP.         DC08L377
+00192      05  WS020-DSCNCTD-CALC          PIC S9(8)V9999 COMP.         DC08L377
+00193      05  WS020-MOU-CALC              PIC S9(15)     COMP-3.       DC08L377
+00194      05  WS020-NOM-CALC              PIC S9(15)     COMP-3.       DC08L377
+00195                                                                   DC08L377
+00196 **************************************************************    DC08L377
+00197 ***                    STORAGE AREAS                       ***    DC08L377
+00198 **************************************************************    DC08L377
+00199                                                                   DC08L377
+00200  01  WS030-RECUR-REV         PIC S9(15).                          DC08L377
+00201  01  WS030-NONRECUR-REV      PIC S9(15).                          DC08L377
+00202  01  WS030-USG-REV           PIC S9(15).                          DC08L377
+00203  01  WS030-ADJMT-REV         PIC S9(15).                          DC08L377
+00204  01  WS030-FRACL-CHRG-REV    PIC S9(15).                          DC08L377
+00205  01  WS030-SETTLEMENT-REV    PIC S9(15).                          DC08L377
+00206  01  WS030-DISCOUNT-REV      PIC S9(15).                          DC08L377
+00207  01  WS030-CONTRA-REV        PIC S9(15).                          DC08L377
+00208                                                                   DC08L377
+00209  01  WS030-NEG-KEY.                                               DC08L377
+00210      05  WS030-NEG-STATE    PIC X(2).                             DC08L377
+00211  01  WS030-NEG-PERC         PIC S9V9999.                          DC08L377
+00212                                                                   DC08L377
+00213  01  WS030-DA-KEY.                                                DC08L377
+00214      05  WS030-DA-STATE     PIC X(2).                             DC08L377
+00215                                                                   DC08L377
+00216 **************************************************************    DC08L377
+00217 ***                    RECORDS                             ***    DC08L377
+00218 **************************************************************    DC08L377
+00219  01  WS040-SPLIT-RECORD.                                          DC08L377
+00220      COPY DC08L37C REPLACING 'XXX' BY WS040-.                     DC08L377
+00221                                                                   DC08L377
+00222 **************************************************************    DC08L377
+00223 ***                  TABLES                                ***    DC08L377
+00224 **************************************************************    DC08L377
+00225  01  WS050-CUST-TABLE.                                            DC08L377
+00226      05  WS050-CUST-ENTRY      OCCURS 25000 TIMES                 DC08L377
+00227                                INDEXED BY CUST-NDX,               DC08L377
+00228                                           CUST-NDX2.              DC08L377
+00229          10  WS050-CUST-KEY.                                      DC08L377
+00230              15  WS050-CUST-STATE    PIC X(2).                    DC08L377
+00231          10  WS050-CUST-ID           PIC X(5).                    DC08L377
+00232          10  WS050-CUST-PERCENT      PIC S9V9999.                 DC08L377
+00233                                                                   DC08L377
+00234 **************************************************************    DC08L377
+00235 ***                  PROCESSING DATA                       ***    DC08L377
+00236 **************************************************************    DC08L377
+00237  01  SN01APD                    PIC X(8)  VALUE 'SN01APD '.       DC08L377
+00238  01  SN01APD-AREA.                                                DC08L377
+00239      COPY SN01APD.                                                DC08L377
+00240                                                                   DC08L377
+00241  01  SN01AAB                    PIC X(8)  VALUE 'SN01AAB ' .      DC08L377
+00242  01  ABEND-CODE                 PIC S9(9) COMP SYNC.              DC08L377
+00243                                                                   DC08L377
+00244  EJECT                                                            DC08L377
+00245                                                                   DC08L377
+00246  PROCEDURE DIVISION.                                              DC08L377
+00247                                                                   DC08L377
+00248 ******************************************************************DC08L377
+00249 ******************************************************************DC08L377
+00250 ***                0000-DA-TRANFORMATIONS                      ***DC08L377
+00251 ***                **********************                      ***DC08L377
+00252 ******************************************************************DC08L377
+00253 ******************************************************************DC08L377
+00254                                                                   DC08L377
+00255  0000-DA-TRANSFORMATIONS.                                         DC08L377
+00256                                                                   DC08L377
+00257      PERFORM 1000-OPEN-PROCESSING.                                DC08L377
+00258                                                                   DC08L377
+00259      PERFORM 2000-DA-TRANSFORM                                    DC08L377
+00260         UNTIL WS010-DA-EOF.                                       DC08L377
+00261                                                                   DC08L377
+00262      PERFORM 9000-CLOSE-PROCESSING.                               DC08L377
+00263                                                                   DC08L377
+00264      GOBACK.                                                      DC08L377
+00265                                                                   DC08L377
+00266  EJECT                                                            DC08L377
+00267                                                                   DC08L377
+00268 ******************************************************************DC08L377
+00269 ***                1000-OPEN-PROCESSING                        ***DC08L377
+00270 ***                ********************                        ***DC08L377
+00271 ******************************************************************DC08L377
+00272                                                                   DC08L377
+00273  1000-OPEN-PROCESSING.                                            DC08L377
+00274                                                                   DC08L377
+00275      OPEN INPUT  I-CUST-FILE                                      DC08L377
+00276                  I-DA-FILE                                        DC08L377
+00277           OUTPUT O-SPLIT-FILE.                                    DC08L377
+00278                                                                   DC08L377
+00279      MOVE ZEROES TO WS020-GROUP-RECUR.                            DC08L377
+00280                                                                   DC08L377
+00281      MOVE HIGH-VALUES TO WS050-CUST-TABLE.                        DC08L377
+00282                                                                   DC08L377
+00283      PERFORM 0110-GET-NEXT-CUST-REC.                              DC08L377
+00284                                                                   DC08L377
+00285      SET CUST-NDX2 TO 1.                                          DC08L377
+00286      PERFORM 1100-LOAD-TABLES                                     DC08L377
+00287         UNTIL WS010-CUST-EOF.                                     DC08L377
+00288      SET CUST-NDX2 DOWN BY 1.                                     DC08L377
+00289                                                                   DC08L377
+00290      SET CUST-NDX TO 1.                                           DC08L377
+00291      PERFORM 1200-CHECK-FOR-NEG-CUST                              DC08L377
+00292         UNTIL WS050-CUST-KEY (CUST-NDX) = HIGH-VALUES.            DC08L377
+00293                                                                   DC08L377
+00294      SET CUST-NDX TO 1.                                           DC08L377
+00295                                                                   DC08L377
+00296      PERFORM 0120-GET-NEXT-DA-REC.                                DC08L377
+00297                                                                   DC08L377
+00298  EJECT                                                            DC08L377
+00299                                                                   DC08L377
+00300 ******************************************************************DC08L377
+00301 ***                   0110-GET-NEXT-CUST-REC                   ***DC08L377
+00302 ***                   **********************                   ***DC08L377
+00303 ******************************************************************DC08L377
+00304                                                                   DC08L377
+00305  0110-GET-NEXT-CUST-REC.                                          DC08L377
+00306                                                                   DC08L377
+00307      READ I-CUST-FILE                                             DC08L377
+00308         AT END                                                    DC08L377
+00309            MOVE 'Y' TO WS010-CUST-EOF-IND.                        DC08L377
+00310                                                                   DC08L377
+00311      IF NOT WS010-CUST-EOF                                        DC08L377
+00312         ADD WS015-ONE TO WS020-CUST-IN                            DC08L377
+00313      END-IF.                                                      DC08L377
+00314                                                                   DC08L377
+00315  EJECT                                                            DC08L377
+00316                                                                   DC08L377
+00317 ******************************************************************DC08L377
+00318 ***                   0120-GET-NEXT-DA-REC                     ***DC08L377
+00319 ***                   ********************                     ***DC08L377
+00320 ******************************************************************DC08L377
+00321                                                                   DC08L377
+00322  0120-GET-NEXT-DA-REC.                                            DC08L377
+00323                                                                   DC08L377
+00324      READ I-DA-FILE                                               DC08L377
+00325         AT END                                                    DC08L377
+00326            MOVE 'Y' TO WS010-DA-EOF-IND.                          DC08L377
+00327                                                                   DC08L377
+00328      IF NOT WS010-DA-EOF                                          DC08L377
+00329         ADD WS015-ONE        TO WS020-DA-IN                       DC08L377
+00330         ADD I-RECUR-REV      TO WS020-RECUR-R                     DC08L377
+00331         ADD I-NONRECUR-REV   TO WS020-NONRECUR-R                  DC08L377
+00332         ADD I-USG-REV        TO WS020-USG-R                       DC08L377
+00333         ADD I-ADJMT-REV      TO WS020-ADJMT-R                     DC08L377
+00334         ADD I-FRACL-CHRG-REV TO WS020-FRACL-R                     DC08L377
+00335         ADD I-SETTLEMENT-REV TO WS020-SETTLE-R                    DC08L377
+00336         ADD I-DISCOUNT-REV   TO WS020-DISCOUNT-R                  DC08L377
+00337         ADD I-CONTRA-REV     TO WS020-CONTRA-R                    DC08L377
+00338         ADD I-IN-SVC-QTY     TO WS020-IN-SVC-QTY-R                DC08L377
+00339         ADD I-IN-MOVEMT-QTY  TO WS020-IN-MOVEMT-QTY-R             DC08L377
+00340         ADD I-OUT-MOVEMT-QTY TO WS020-OUT-MOVEMT-QTY-R            DC08L377
+00341         ADD I-TRANS-IN-QTY   TO WS020-TRANS-IN-QTY-R              DC08L377
+00342         ADD I-TRANS-OUT-QTY  TO WS020-TRANS-OUT-QTY-R             DC08L377
+00343         ADD I-ADJMT-QTY      TO WS020-ADJMT-QTY-R                 DC08L377
+00344         ADD I-DSCNCTD-QTY    TO WS020-DSCNCTD-QTY-R               DC08L377
+00345         ADD I-MOU-QTY        TO WS020-MOU-QTY-R                   DC08L377
+00346         ADD I-NOM-QTY        TO WS020-NOM-QTY-R                   DC08L377
+00347      END-IF.                                                      DC08L377
+00348                                                                   DC08L377
+00349  EJECT                                                            DC08L377
+00350                                                                   DC08L377
+00351 ******************************************************************DC08L377
+00352 ***                   1100-LOAD-TABLES                         ***DC08L377
+00353 ***                   ****************                         ***DC08L377
+00354 ******************************************************************DC08L377
+00355                                                                   DC08L377
+00356  1100-LOAD-TABLES.                                                DC08L377
+00357                                                                   DC08L377
+00358      IF WS020-CUST-IN < +25001                                    DC08L377
+00359         MOVE IC-STATE   TO WS050-CUST-STATE (CUST-NDX2)           DC08L377
+00360         MOVE IC-PERCENT TO WS050-CUST-PERCENT (CUST-NDX2)         DC08L377
+00361         MOVE IC-CUST-ID TO WS050-CUST-ID (CUST-NDX2)              DC08L377
+00362         SET CUST-NDX2   UP BY 1                                   DC08L377
+00363         PERFORM 0110-GET-NEXT-CUST-REC                            DC08L377
+00364      ELSE                                                         DC08L377
+00365          DISPLAY 'ABEND-MORE THAN 25000 SUM_CUSTREV_DA RECORDS'   DC08L377
+00366          MOVE '1020'  TO    ABEND-CODE                            DC08L377
+00367          CALL SN01AAB USING ABEND-CODE                            DC08L377
+00368      END-IF.                                                      DC08L377
+00369                                                                   DC08L377
+00370  EJECT                                                            DC08L377
+00371                                                                   DC08L377
+00372 ******************************************************************DC08L377
+00373 ***              1200-CHECK-FOR-NEG-CUST                       ***DC08L377
+00374 ***              ***********************                       ***DC08L377
+00375 ******************************************************************DC08L377
+00376                                                                   DC08L377
+00377  1200-CHECK-FOR-NEG-CUST.                                         DC08L377
+00378                                                                   DC08L377
+00379      IF (WS050-CUST-ID (CUST-NDX) = 'WOTH' AND                    DC08L377
+00380          WS050-CUST-PERCENT (CUST-NDX) < 0.0000)                  DC08L377
+00381                                                                   DC08L377
+00382         MOVE WS050-CUST-KEY (CUST-NDX)     TO WS030-NEG-KEY       DC08L377
+00383         MOVE WS050-CUST-PERCENT (CUST-NDX) TO WS030-NEG-PERC      DC08L377
+00384                                                                   DC08L377
+00385         MOVE ZEROES TO WS050-CUST-PERCENT (CUST-NDX)              DC08L377
+00386                                                                   DC08L377
+00387         ADD WS030-NEG-PERC TO WS050-CUST-PERCENT (CUST-NDX2)      DC08L377
+00388                                                                   DC08L377
+00389      ELSE                                                         DC08L377
+00390         SET CUST-NDX UP BY 1                                      DC08L377
+00391      END-IF.                                                      DC08L377
+00392                                                                   DC08L377
+00393  EJECT                                                            DC08L377
+00394                                                                   DC08L377
+00395 ******************************************************************DC08L377
+00396 ***                   2000-DA-TRANFORM                         ***DC08L377
+00397 ***                   ****************                         ***DC08L377
+00398 ******************************************************************DC08L377
+00399                                                                   DC08L377
+00400  2000-DA-TRANSFORM.                                               DC08L377
+00401                                                                   DC08L377
+00402      MOVE ZEROES TO WS020-GROUP-RECUR.                            DC08L377
+00403                                                                   DC08L377
+00404      INITIALIZE WS040-SPLIT-RECORD.                               DC08L377
+00405                                                                   DC08L377
+00406      PERFORM 2010-MOVE-REV-AND-QTY.                               DC08L377
+00407                                                                   DC08L377
+00408      MOVE I-STATE      TO WS030-DA-STATE.                         DC08L377
+00409                                                                   DC08L377
+00410      MOVE I-PERIOD     TO WS040-PERIOD.                           DC08L377
+00411      MOVE I-KEY-FIELDS TO WS040-KEY-FIELDS.                       DC08L377
+00412                                                                   DC08L377
+00413      MOVE ZEROES       TO WS040-REV-FIELDS                        DC08L377
+00414                           WS040-QTY-FIELDS                        DC08L377
+00415                           WS040-CONTRA-REV                        DC08L377
+00416                           WS020-ACCUM-FIELDS                      DC08L377
+00417                           WS020-QTY-ACCUM-FIELDS                  DC08L377
+00418                           WS020-PERC.                             DC08L377
+00419                                                                   DC08L377
+00420      MOVE SPACES       TO WS040-ACNA.                             DC08L377
+00421                                                                   DC08L377
+00422      MOVE WS015-NO     TO WS010-MATCH-IND.                        DC08L377
+00423                                                                   DC08L377
+00424      SET CUST-NDX      TO 1.                                      DC08L377
+00425                                                                   DC08L377
+00426      PERFORM 2300-HANDLE-CUST.                                    DC08L377
+00427                                                                   DC08L377
+00428      PERFORM 0120-GET-NEXT-DA-REC.                                DC08L377
+00429                                                                   DC08L377
+00430  EJECT                                                            DC08L377
+00431                                                                   DC08L377
+00432 ******************************************************************DC08L377
+00433 ***                   2010-MOVE-REV-AND-QTY                    ***DC08L377
+00434 ***                   *********************                    ***DC08L377
+00435 ******************************************************************DC08L377
+00436                                                                   DC08L377
+00437  2010-MOVE-REV-AND-QTY.                                           DC08L377
+00438                                                                   DC08L377
+00439      MOVE I-RECUR-REV      TO WS020-RECUR-REV.                    DC08L377
+00440      MOVE I-NONRECUR-REV   TO WS020-NONRECUR-REV.                 DC08L377
+00441      MOVE I-USG-REV        TO WS020-USG-REV.                      DC08L377
+00442      MOVE I-ADJMT-REV      TO WS020-ADJMT-REV.                    DC08L377
+00443      MOVE I-FRACL-CHRG-REV TO WS020-FRACL-CHRG-REV.               DC08L377
+00444      MOVE I-SETTLEMENT-REV TO WS020-SETTLEMENT-REV.               DC08L377
+00445      MOVE I-DISCOUNT-REV   TO WS020-DISCOUNT-REV.                 DC08L377
+00446      MOVE I-CONTRA-REV     TO WS020-CONTRA-REV.                   DC08L377
+00447                                                                   DC08L377
+00448      MOVE I-IN-SVC-QTY     TO WS020-IN-SVC-QTY.                   DC08L377
+00449      MOVE I-IN-MOVEMT-QTY  TO WS020-IN-MOVEMT-QTY.                DC08L377
+00450      MOVE I-OUT-MOVEMT-QTY TO WS020-OUT-MOVEMT-QTY.               DC08L377
+00451      MOVE I-TRANS-IN-QTY   TO WS020-TRANS-IN-QTY.                 DC08L377
+00452      MOVE I-TRANS-OUT-QTY  TO WS020-TRANS-OUT-QTY.                DC08L377
+00453      MOVE I-ADJMT-QTY      TO WS020-ADJMT-QTY.                    DC08L377
+00454      MOVE I-DSCNCTD-QTY    TO WS020-DSCNCTD-QTY.                  DC08L377
+00455      MOVE I-MOU-QTY        TO WS020-MOU-QTY.                      DC08L377
+00456      MOVE I-NOM-QTY        TO WS020-NOM-QTY.                      DC08L377
+00457                                                                   DC08L377
+00458  EJECT                                                            DC08L377
+00459                                                                   DC08L377
+00460 ******************************************************************DC08L377
+00461 ***                   2050-INIT-SPLIT                          ***DC08L377
+00462 ***                   ***************                          ***DC08L377
+00463 ******************************************************************DC08L377
+00464                                                                   DC08L377
+00465  2050-INIT-SPLIT.                                                 DC08L377
+00466                                                                   DC08L377
+00467      PERFORM 2010-MOVE-REV-AND-QTY.                               DC08L377
+00468                                                                   DC08L377
+00469      MOVE ZEROES TO WS040-REV-FIELDS                              DC08L377
+00470                     WS040-QTY-FIELDS                              DC08L377
+00471                     WS040-CONTRA-REV                              DC08L377
+00472                     WS020-PERC.                                   DC08L377
+00473                                                                   DC08L377
+00474      MOVE WS015-NO TO WS010-MATCH-IND.                            DC08L377
+00475                                                                   DC08L377
+00476  EJECT                                                            DC08L377
+00477                                                                   DC08L377
+00478 ******************************************************************DC08L377
+00479 ***                   2060-CALCULATE                           ***DC08L377
+00480 ***                   **************                           ***DC08L377
+00481 ******************************************************************DC08L377
+00482                                                                   DC08L377
+00483  2060-CALCULATE.                                                  DC08L377
+00484                                                                   DC08L377
+00485      COMPUTE WS040-RECUR-REV =                                    DC08L377
+00486              WS020-RECUR-REV * WS020-PERC.                        DC08L377
+00487                                                                   DC08L377
+00488      COMPUTE WS040-NONRECUR-REV =                                 DC08L377
+00489              WS020-NONRECUR-REV * WS020-PERC.                     DC08L377
+00490                                                                   DC08L377
+00491      COMPUTE WS040-USG-REV =                                      DC08L377
+00492              WS020-USG-REV * WS020-PERC.                          DC08L377
+00493                                                                   DC08L377
+00494      COMPUTE WS040-ADJMT-REV =                                    DC08L377
+00495              WS020-ADJMT-REV * WS020-PERC.                        DC08L377
+00496                                                                   DC08L377
+00497      COMPUTE WS040-FRACL-CHRG-REV =                               DC08L377
+00498              WS020-FRACL-CHRG-REV * WS020-PERC.                   DC08L377
+00499                                                                   DC08L377
+00500      COMPUTE WS040-SETTLEMENT-REV =                               DC08L377
+00501              WS020-SETTLEMENT-REV * WS020-PERC.                   DC08L377
+00502                                                                   DC08L377
+00503      COMPUTE WS040-DISCOUNT-REV =                                 DC08L377
+00504              WS020-DISCOUNT-REV * WS020-PERC.                     DC08L377
+00505                                                                   DC08L377
+00506      COMPUTE WS040-CONTRA-REV =                                   DC08L377
+00507              WS020-CONTRA-REV * WS020-PERC.                       DC08L377
+00508                                                                   DC08L377
+00509 **** ACCUM SPLIT REVENUE AMOUNTS SO THAT YOU CAN SUBTRACT FROM    DC08L377
+00510 **** ORIGINAL REVENUE AMOUNTS TO GET THE REVENUE FOR "OTHER".     DC08L377
+00511                                                                   DC08L377
+00512      ADD WS040-RECUR-REV      TO WS020-RECUR-ACCUM.               DC08L377
+00513      ADD WS040-NONRECUR-REV   TO WS020-NONRECUR-ACCUM.            DC08L377
+00514      ADD WS040-USG-REV        TO WS020-USG-ACCUM.                 DC08L377
+00515      ADD WS040-ADJMT-REV      TO WS020-ADJMT-ACCUM.               DC08L377
+00516      ADD WS040-FRACL-CHRG-REV TO WS020-FRACL-CHRG-ACCUM.          DC08L377
+00517      ADD WS040-SETTLEMENT-REV TO WS020-SETTLEMENT-ACCUM.          DC08L377
+00518      ADD WS040-DISCOUNT-REV   TO WS020-DISCOUNT-ACCUM.            DC08L377
+00519      ADD WS040-CONTRA-REV     TO WS020-CONTRA-ACCUM.              DC08L377
+00520                                                                   DC08L377
+00521 *---------------------------------------------------------------  DC08L377
+00522 *---------------------------------------------------------------  DC08L377
+00523      COMPUTE WS020-IN-SVC-CALC ROUNDED =                          DC08L377
+00524              WS020-IN-SVC-QTY * WS020-PERC.                       DC08L377
+00525      COMPUTE WS040-IN-SVC-QTY  ROUNDED =                          DC08L377
+00526              0 + WS020-IN-SVC-CALC.                               DC08L377
+00527                                                                   DC08L377
+00528      COMPUTE WS020-IN-MOVEMT-CALC ROUNDED =                       DC08L377
+00529              WS020-IN-MOVEMT-QTY * WS020-PERC.                    DC08L377
+00530      COMPUTE WS040-IN-MOVEMT-QTY  ROUNDED =                       DC08L377
+00531              0 + WS020-IN-MOVEMT-CALC.                            DC08L377
+00532                                                                   DC08L377
+00533      COMPUTE WS020-OUT-MOVEMT-CALC ROUNDED =                      DC08L377
+00534              WS020-OUT-MOVEMT-QTY * WS020-PERC.                   DC08L377
+00535      COMPUTE WS040-OUT-MOVEMT-QTY  ROUNDED =                      DC08L377
+00536              0 + WS020-OUT-MOVEMT-CALC.                           DC08L377
+00537                                                                   DC08L377
+00538      COMPUTE WS020-TRANS-IN-CALC ROUNDED =                        DC08L377
+00539              WS020-TRANS-IN-QTY * WS020-PERC.                     DC08L377
+00540      COMPUTE WS040-TRANS-IN-QTY  ROUNDED =                        DC08L377
+00541              0 + WS020-TRANS-IN-CALC.                             DC08L377
+00542                                                                   DC08L377
+00543      COMPUTE WS020-TRANS-OUT-CALC ROUNDED =                       DC08L377
+00544              WS020-TRANS-OUT-QTY * WS020-PERC.                    DC08L377
+00545      COMPUTE WS040-TRANS-OUT-QTY  ROUNDED =                       DC08L377
+00546              0 + WS020-TRANS-OUT-CALC.                            DC08L377
+00547                                                                   DC08L377
+00548      COMPUTE WS020-ADJMT-CALC ROUNDED =                           DC08L377
+00549              WS020-ADJMT-QTY * WS020-PERC.                        DC08L377
+00550      COMPUTE WS040-ADJMT-QTY  ROUNDED = 0 + WS020-ADJMT-CALC.     DC08L377
+00551                                                                   DC08L377
+00552                                                                   DC08L377
+00553      COMPUTE WS020-DSCNCTD-CALC ROUNDED =                         DC08L377
+00554              WS020-DSCNCTD-QTY * WS020-PERC.                      DC08L377
+00555      COMPUTE WS040-DSCNCTD-QTY  ROUNDED = 0 + WS020-DSCNCTD-CALC. DC08L377
+00556                                                                   DC08L377
+00557      COMPUTE WS020-MOU-CALC ROUNDED =                             DC08L377
+00558              WS020-MOU-QTY * WS020-PERC.                          DC08L377
+00559      COMPUTE WS040-MOU-QTY  ROUNDED = 0 + WS020-MOU-CALC.         DC08L377
+00560                                                                   DC08L377
+00561      COMPUTE WS020-NOM-CALC ROUNDED =                             DC08L377
+00562              WS020-NOM-QTY * WS020-PERC.                          DC08L377
+00563      COMPUTE WS040-NOM-QTY  ROUNDED = 0 + WS020-NOM-CALC.         DC08L377
+00564                                                                   DC08L377
+00565 **** ACCUM SPLIT QUANTITY AMOUNTS SO THAT YOU CAN SUBTRACT FROM   DC08L377
+00566 **** ORIGINAL QUANTITY AMOUNT TO GET THE QUANTITY FOR "OTHER".    DC08L377
+00567                                                                   DC08L377
+00568      ADD WS040-IN-SVC-QTY     TO WS020-ISQ-ACCUM.                 DC08L377
+00569      ADD WS040-IN-MOVEMT-QTY  TO WS020-IMQ-ACCUM.                 DC08L377
+00570      ADD WS040-OUT-MOVEMT-QTY TO WS020-OMQ-ACCUM.                 DC08L377
+00571      ADD WS040-TRANS-IN-QTY   TO WS020-TIQ-ACCUM.                 DC08L377
+00572      ADD WS040-TRANS-OUT-QTY  TO WS020-TOQ-ACCUM.                 DC08L377
+00573      ADD WS040-ADJMT-QTY      TO WS020-AQ-ACCUM.                  DC08L377
+00574      ADD WS040-DSCNCTD-QTY    TO WS020-DQ-ACCUM.                  DC08L377
+00575      ADD WS040-MOU-QTY        TO WS020-MQ-ACCUM.                  DC08L377
+00576      ADD WS040-NOM-QTY        TO WS020-NQ-ACCUM.                  DC08L377
+00577                                                                   DC08L377
+00578  EJECT                                                            DC08L377
+00579                                                                   DC08L377
+00580 ******************************************************************DC08L377
+00581 ***                   2300-HANDLE-CUST                         ***DC08L377
+00582 ***                   ****************                         ***DC08L377
+00583 ******************************************************************DC08L377
+00584                                                                   DC08L377
+00585  2300-HANDLE-CUST.                                                DC08L377
+00586                                                                   DC08L377
+00587      SEARCH WS050-CUST-ENTRY                                      DC08L377
+00588         WHEN WS050-CUST-KEY (CUST-NDX) = WS030-DA-KEY             DC08L377
+00589            MOVE WS015-YES TO WS010-MATCH-IND                      DC08L377
+00590      END-SEARCH.                                                  DC08L377
+00591                                                                   DC08L377
+00592      IF WS010-MATCH                                               DC08L377
+00593         PERFORM 2310-SPLIT-CUST-RECORDS                           DC08L377
+00594            UNTIL WS050-CUST-KEY (CUST-NDX) NOT = WS030-DA-KEY     DC08L377
+00595                                                                   DC08L377
+00596 *** IF THE ONLY ENTRY IN THE TABLE WAS WOTH WITH PERCENT          DC08L377
+00597 *** EQUAL TO 1.000, YOU DO NOT NEED TO CREATE AN ADDITIONAL       DC08L377
+00598 *** OTHER. MUST SET INDEX BACK ONE TO CHECK.                      DC08L377
+00599                                                                   DC08L377
+00600         SET CUST-NDX DOWN BY 1                                    DC08L377
+00601         IF ( WS050-CUST-ID (CUST-NDX) = 'WOTH' AND                DC08L377
+00602              WS050-CUST-PERCENT (CUST-NDX) = 1.0000 )             DC08L377
+00603            NEXT SENTENCE                                          DC08L377
+00604         ELSE                                                      DC08L377
+00605            PERFORM 2400-CREATE-OTHER                              DC08L377
+00606         END-IF                                                    DC08L377
+00607      ELSE                                                         DC08L377
+00608         PERFORM 2305-HANDLE-NO-MATCHES                            DC08L377
+00609      END-IF.                                                      DC08L377
+00610                                                                   DC08L377
+00611  EJECT                                                            DC08L377
+00612                                                                   DC08L377
+00613 ******************************************************************DC08L377
+00614 ***                 2305-HANDLE-NO-MATCHES                     ***DC08L377
+00615 ***                 **********************                     ***DC08L377
+00616 ******************************************************************DC08L377
+00617                                                                   DC08L377
+00618  2305-HANDLE-NO-MATCHES.                                          DC08L377
+00619                                                                   DC08L377
+00620      IF WS040-MARKET = 'W ' OR '  '                               DC08L377
+00621         MOVE 'WOTH' TO WS040-ACNA                                 DC08L377
+00622      ELSE                                                         DC08L377
+00623         IF WS040-MARKET = 'P'                                     DC08L377
+00624            MOVE 'VOTH' TO WS040-ACNA                              DC08L377
+00625         ELSE                                                      DC08L377
+00626            IF WS040-MARKET = 'IP'                                 DC08L377
+00627               MOVE 'IPOT' TO WS040-ACNA                           DC08L377
+00628            ELSE                                                   DC08L377
+00629               MOVE 'ROTH' TO WS040-ACNA                           DC08L377
+00630            END-IF                                                 DC08L377
+00631         END-IF                                                    DC08L377
+00632      END-IF.                                                      DC08L377
+00633                                                                   DC08L377
+00634      MOVE I-REV-FIELDS TO WS040-REV-FIELDS.                       DC08L377
+00635      MOVE I-QTY-FIELDS TO WS040-REV-FIELDS.                       DC08L377
+00636      MOVE I-CONTRA-REV TO WS040-CONTRA-REV.                       DC08L377
+00637                                                                   DC08L377
+00638      PERFORM 3000-WRITE-SPLIT-RECORD.                             DC08L377
+00639                                                                   DC08L377
+00640  EJECT                                                            DC08L377
+00641                                                                   DC08L377
+00642 ******************************************************************DC08L377
+00643 ***                 2310-SPLIT-CUST-RECORDS                    ***DC08L377
+00644 ***                 **********************                     ***DC08L377
+00645 ******************************************************************DC08L377
+00646                                                                   DC08L377
+00647  2310-SPLIT-CUST-RECORDS.                                         DC08L377
+00648                                                                   DC08L377
+00649      IF ( WS050-CUST-ID (CUST-NDX) = 'WOTH' AND                   DC08L377
+00650           WS050-CUST-PERCENT (CUST-NDX) NOT = 1.0000 )            DC08L377
+00651         NEXT SENTENCE                                             DC08L377
+00652      ELSE                                                         DC08L377
+00653         MOVE WS050-CUST-ID (CUST-NDX)      TO WS040-ACNA          DC08L377
+00654         MOVE WS050-CUST-PERCENT (CUST-NDX) TO WS020-PERC          DC08L377
+00655         PERFORM 2060-CALCULATE                                    DC08L377
+00656         PERFORM 3000-WRITE-SPLIT-RECORD                           DC08L377
+00657      END-IF.                                                      DC08L377
+00658                                                                   DC08L377
+00659      SET CUST-NDX UP BY 1.                                        DC08L377
+00660                                                                   DC08L377
+00661      PERFORM 2050-INIT-SPLIT.                                     DC08L377
+00662                                                                   DC08L377
+00663  EJECT                                                            DC08L377
+00664                                                                   DC08L377
+00665 ******************************************************************DC08L377
+00666 ***                 2400-CREATE-OTHER                          ***DC08L377
+00667 ***                 *****************                          ***DC08L377
+00668 ******************************************************************DC08L377
+00669                                                                   DC08L377
+00670  2400-CREATE-OTHER.                                               DC08L377
+00671                                                                   DC08L377
+00672      MOVE ZEROES TO WS040-REV-FIELDS                              DC08L377
+00673                     WS040-QTY-FIELDS                              DC08L377
+00674                     WS040-CONTRA-REV.                             DC08L377
+00675                                                                   DC08L377
+00676      IF WS040-MARKET = 'W ' OR '  '                               DC08L377
+00677         MOVE 'WOTH' TO WS040-ACNA                                 DC08L377
+00678      ELSE                                                         DC08L377
+00679         IF WS040-MARKET = 'P'                                     DC08L377
+00680            MOVE 'VOTH' TO WS040-ACNA                              DC08L377
+00681         ELSE                                                      DC08L377
+00682            IF WS040-MARKET = 'IP'                                 DC08L377
+00683               MOVE 'IPOT' TO WS040-ACNA                           DC08L377
+00684            ELSE                                                   DC08L377
+00685               MOVE 'ROTH' TO WS040-ACNA                           DC08L377
+00686            END-IF                                                 DC08L377
+00687         END-IF                                                    DC08L377
+00688      END-IF.                                                      DC08L377
+00689                                                                   DC08L377
+00690      COMPUTE WS040-RECUR-REV =                                    DC08L377
+00691              WS020-RECUR-REV - WS020-RECUR-ACCUM.                 DC08L377
+00692      COMPUTE WS040-NONRECUR-REV =                                 DC08L377
+00693              WS020-NONRECUR-REV - WS020-NONRECUR-ACCUM.           DC08L377
+00694      COMPUTE WS040-USG-REV =                                      DC08L377
+00695              WS020-USG-REV - WS020-USG-ACCUM.                     DC08L377
+00696      COMPUTE WS040-ADJMT-REV =                                    DC08L377
+00697              WS020-ADJMT-REV - WS020-ADJMT-ACCUM.                 DC08L377
+00698      COMPUTE WS040-FRACL-CHRG-REV =                               DC08L377
+00699              WS020-FRACL-CHRG-REV - WS020-FRACL-CHRG-ACCUM.       DC08L377
+00700      COMPUTE WS040-SETTLEMENT-REV =                               DC08L377
+00701              WS020-SETTLEMENT-REV - WS020-SETTLEMENT-ACCUM.       DC08L377
+00702      COMPUTE WS040-DISCOUNT-REV =                                 DC08L377
+00703              WS020-DISCOUNT-REV - WS020-DISCOUNT-ACCUM.           DC08L377
+00704      COMPUTE WS040-CONTRA-REV =                                   DC08L377
+00705              WS020-CONTRA-REV - WS020-CONTRA-ACCUM.               DC08L377
+00706                                                                   DC08L377
+00707 *---------------------------------------------------------------  DC08L377
+00708 *---------------------------------------------------------------  DC08L377
+00709                                                                   DC08L377
+00710      COMPUTE WS040-IN-SVC-QTY =                                   DC08L377
+00711              WS020-IN-SVC-QTY - WS020-ISQ-ACCUM.                  DC08L377
+00712      COMPUTE WS040-IN-MOVEMT-QTY =                                DC08L377
+00713              WS020-IN-MOVEMT-QTY - WS020-IMQ-ACCUM.               DC08L377
+00714      COMPUTE WS040-OUT-MOVEMT-QTY =                               DC08L377
+00715              WS020-OUT-MOVEMT-QTY - WS020-OMQ-ACCUM.              DC08L377
+00716      COMPUTE WS040-TRANS-IN-QTY =                                 DC08L377
+00717              WS020-TRANS-IN-QTY - WS020-TIQ-ACCUM.                DC08L377
+00718      COMPUTE WS040-TRANS-OUT-QTY =                                DC08L377
+00719              WS020-TRANS-OUT-QTY - WS020-TOQ-ACCUM.               DC08L377
+00720      COMPUTE WS040-ADJMT-QTY =                                    DC08L377
+00721              WS020-ADJMT-QTY - WS020-AQ-ACCUM.                    DC08L377
+00722      COMPUTE WS040-DSCNCTD-QTY =                                  DC08L377
+00723              WS020-DSCNCTD-QTY - WS020-DQ-ACCUM.                  DC08L377
+00724      COMPUTE WS040-MOU-QTY =                                      DC08L377
+00725              WS020-MOU-QTY - WS020-MQ-ACCUM.                      DC08L377
+00726      COMPUTE WS040-NOM-QTY =                                      DC08L377
+00727              WS020-NOM-QTY - WS020-NQ-ACCUM.                      DC08L377
+00728                                                                   DC08L377
+00729      PERFORM 3000-WRITE-SPLIT-RECORD.                             DC08L377
+00730                                                                   DC08L377
+00731      MOVE ZEROES TO WS020-ACCUM-FIELDS                            DC08L377
+00732                     WS020-QTY-ACCUM-FIELDS.                       DC08L377
+00733                                                                   DC08L377
+00734  EJECT                                                            DC08L377
+00735                                                                   DC08L377
+00736 ******************************************************************DC08L377
+00737 ***                   3000-WRITE-SPLIT-RECORD                  ***DC08L377
+00738 ***                   ***********************                  ***DC08L377
+00739 ******************************************************************DC08L377
+00740                                                                   DC08L377
+00741  3000-WRITE-SPLIT-RECORD.                                         DC08L377
+00742                                                                   DC08L377
+00743      PERFORM 3100-CHECK-BLANK-CUSTIDS-F14.                        DC08L377
+00744                                                                   DC08L377
+00745      WRITE O-SPLIT-REC FROM WS040-SPLIT-RECORD.                   DC08L377
+00746                                                                   DC08L377
+00747      ADD  WS015-ONE            TO WS020-SPLIT-OUT.                DC08L377
+00748      ADD  WS040-RECUR-REV      TO WS020-RECUR-W.                  DC08L377
+00749      ADD  WS040-NONRECUR-REV   TO WS020-NONRECUR-W.               DC08L377
+00750      ADD  WS040-USG-REV        TO WS020-USG-W.                    DC08L377
+00751      ADD  WS040-ADJMT-REV      TO WS020-ADJMT-W.                  DC08L377
+00752      ADD  WS040-FRACL-CHRG-REV TO WS020-FRACL-W.                  DC08L377
+00753      ADD  WS040-SETTLEMENT-REV TO WS020-SETTLE-W.                 DC08L377
+00754      ADD  WS040-DISCOUNT-REV   TO WS020-DISCOUNT-W.               DC08L377
+00755      ADD  WS040-CONTRA-REV     TO WS020-CONTRA-W.                 DC08L377
+00756      ADD  WS040-IN-SVC-QTY     TO WS020-IN-SVC-QTY-W.             DC08L377
+00757      ADD  WS040-IN-MOVEMT-QTY  TO WS020-IN-MOVEMT-QTY-W.          DC08L377
+00758      ADD  WS040-OUT-MOVEMT-QTY TO WS020-OUT-MOVEMT-QTY-W.         DC08L377
+00759      ADD  WS040-TRANS-IN-QTY   TO WS020-TRANS-IN-QTY-W.           DC08L377
+00760      ADD  WS040-TRANS-OUT-QTY  TO WS020-TRANS-OUT-QTY-W.          DC08L377
+00761      ADD  WS040-ADJMT-QTY      TO WS020-ADJMT-QTY-W.              DC08L377
+00762      ADD  WS040-DSCNCTD-QTY    TO WS020-DSCNCTD-QTY-W.            DC08L377
+00763      ADD  WS040-MOU-QTY        TO WS020-MOU-QTY-W.                DC08L377
+00764      ADD  WS040-NOM-QTY        TO WS020-NOM-QTY-W.                DC08L377
+00765                                                                   DC08L377
+00766  EJECT                                                            DC08L377
+00767                                                                   DC08L377
+00768 ******************************************************************DC08L377
+00769 ***               3100-CHECK-BLANK-CUSTIDS-F14                 ***DC08L377
+00770 ***               ****************************                 ***DC08L377
+00771 ******************************************************************DC08L377
+00772                                                                   DC08L377
+00773  3100-CHECK-BLANK-CUSTIDS-F14.                                    DC08L377
+00774                                                                   DC08L377
+00775      IF WS040-ACNA = SPACES                                       DC08L377
+00776                                                                   DC08L377
+00777         EVALUATE TRUE                                             DC08L377
+00778            WHEN WS040-MARKET = 'IX'                               DC08L377
+00779                 MOVE 'IXOT ' TO WS040-ACNA                        DC08L377
+00780            WHEN WS040-MARKET = 'O '                               DC08L377
+00781                 MOVE 'OOOT ' TO WS040-ACNA                        DC08L377
+00782            WHEN WS040-MARKET = '  '                               DC08L377
+00783                 MOVE 'OOOT ' TO WS040-ACNA                        DC08L377
+00784            WHEN WS040-MARKET = 'IC'                               DC08L377
+00785                 MOVE 'ICOO ' TO WS040-ACNA                        DC08L377
+00786            WHEN WS040-MARKET = 'IP'                               DC08L377
+00787                 MOVE 'IPOT ' TO WS040-ACNA                        DC08L377
+00788             END-EVALUATE                                          DC08L377
+00789      END-IF.                                                      DC08L377
+00790                                                                   DC08L377
+00791  EJECT                                                            DC08L377
+00792                                                                   DC08L377
+00793 ******************************************************************DC08L377
+00794 ***                   9000-CLOSE-PROCESSING                    ***DC08L377
+00795 ***                   *********************                    ***DC08L377
+00796 ******************************************************************DC08L377
+00797                                                                   DC08L377
+00798  9000-CLOSE-PROCESSING.                                           DC08L377
+00799                                                                   DC08L377
+00800      DISPLAY 'CUST IN   ' WS020-CUST-IN.                          DC08L377
+00801      DISPLAY 'DA IN     ' WS020-DA-IN.                            DC08L377
+00802      DISPLAY 'SPLIT OUT ' WS020-SPLIT-OUT.                        DC08L377
+00803                                                                   DC08L377
+00804      DISPLAY 'RECUR R    '  WS020-RECUR-R.                        DC08L377
+00805      DISPLAY 'RECUR W    '  WS020-RECUR-W.                        DC08L377
+00806      DISPLAY 'NONRECUR R '  WS020-NONRECUR-R.                     DC08L377
+00807      DISPLAY 'NONRECUR W '  WS020-NONRECUR-W.                     DC08L377
+00808      DISPLAY 'USG R      '  WS020-USG-R.                          DC08L377
+00809      DISPLAY 'USG W      '  WS020-USG-W.                          DC08L377
+00810      DISPLAY 'ADJMT R    '  WS020-ADJMT-R.                        DC08L377
+00811      DISPLAY 'ADJMT W    '  WS020-ADJMT-W.                        DC08L377
+00812      DISPLAY 'FRACL R    '  WS020-FRACL-R.                        DC08L377
+00813      DISPLAY 'FRACL W    '  WS020-FRACL-W.                        DC08L377
+00814      DISPLAY 'SETTLE R   '  WS020-SETTLE-R.                       DC08L377
+00815      DISPLAY 'SETTLE W   '  WS020-SETTLE-W.                       DC08L377
+00816      DISPLAY 'CONTRA R   '  WS020-CONTRA-R.                       DC08L377
+00817      DISPLAY 'CONTRA W   '  WS020-CONTRA-W.                       DC08L377
+00818                                                                   DC08L377
+00819      COMPUTE WS020-GRAND-R = WS020-RECUR-R +                      DC08L377
+00820                              WS020-NONRECUR-R +                   DC08L377
+00821                              WS020-USG-R +                        DC08L377
+00822                              WS020-ADJMT-R +                      DC08L377
+00823                              WS020-FRACL-R +                      DC08L377
+00824                              WS020-SETTLE-R +                     DC08L377
+00825                              WS020-CONTRA-R.                      DC08L377
+00826      DISPLAY 'GRAND R    '   WS020-GRAND-R.                       DC08L377
+00827                                                                   DC08L377
+00828      COMPUTE WS020-GRAND-W = WS020-RECUR-W +                      DC08L377
+00829                              WS020-NONRECUR-W +                   DC08L377
+00830                              WS020-USG-W +                        DC08L377
+00831                              WS020-ADJMT-W +                      DC08L377
+00832                              WS020-FRACL-W +                      DC08L377
+00833                              WS020-SETTLE-W +                     DC08L377
+00834                              WS020-CONTRA-W.                      DC08L377
+00835      DISPLAY 'GRAND W    '   WS020-GRAND-W.                       DC08L377
+00836                                                                   DC08L377
+00837      DISPLAY 'IN SVC QTY R     ' WS020-IN-SVC-QTY-R.              DC08L377
+00838      DISPLAY 'IN SVC QTY W     ' WS020-IN-SVC-QTY-W.              DC08L377
+00839      DISPLAY 'IN MOVEMT QTY R  ' WS020-IN-MOVEMT-QTY-R.           DC08L377
+00840      DISPLAY 'IN MOVEMT QTY W  ' WS020-IN-MOVEMT-QTY-W.           DC08L377
+00841      DISPLAY 'OUT MOVEMT QTY R ' WS020-OUT-MOVEMT-QTY-R.          DC08L377
+00842      DISPLAY 'OUT MOVEMT QTY W ' WS020-OUT-MOVEMT-QTY-W.          DC08L377
+00843      DISPLAY 'TRANS IN QTY R   ' WS020-TRANS-IN-QTY-R.            DC08L377
+00844      DISPLAY 'TRANS IN QTY W   ' WS020-TRANS-IN-QTY-W.            DC08L377
+00845      DISPLAY 'TRANS OUT QTY R  ' WS020-TRANS-OUT-QTY-R.           DC08L377
+00846      DISPLAY 'TRANS OUT QTY W  ' WS020-TRANS-OUT-QTY-W.           DC08L377
+00847      DISPLAY 'ADJMT QTY R      ' WS020-ADJMT-QTY-R.               DC08L377
+00848      DISPLAY 'ADJMT QTY W      ' WS020-ADJMT-QTY-W.               DC08L377
+00849      DISPLAY 'DSCNCTD QTY R    ' WS020-DSCNCTD-QTY-R.             DC08L377
+00850      DISPLAY 'DSCNCTD QTY W    ' WS020-DSCNCTD-QTY-W.             DC08L377
+00851      DISPLAY 'MOU QTY R        ' WS020-MOU-QTY-R.                 DC08L377
+00852      DISPLAY 'MOU QTY W        ' WS020-MOU-QTY-W.                 DC08L377
+00853      DISPLAY 'NOM QTY R        ' WS020-NOM-QTY-R.                 DC08L377
+00854      DISPLAY 'NOM QTY W        ' WS020-NOM-QTY-W.                 DC08L377
+00855                                                                   DC08L377
+00856      CLOSE I-CUST-FILE                                            DC08L377
+00857            I-DA-FILE                                              DC08L377
+00858            O-SPLIT-FILE.                                          DC08L377
+00859                                                                   DC08L377
+00860 ******************************************************************DC08L377
+00861 *   END OF PROGRAM DC08L377                                       DC08L377
+00862 ******************************************************************DC08L377
+  

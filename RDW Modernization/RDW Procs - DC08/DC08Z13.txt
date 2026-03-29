@@ -1,0 +1,522 @@
+//DC08Z13 PROC                                                                  
+//*           LPL=LP,                                                           
+//*           MSG='A',                                                          
+//*           NIWLPL=LP,                                                        
+//*           NIWSITE=,                                                         
+//*           RMTHOST='D'                                                       
+//*                                                                             
+//**********************************************************************        
+//*                                                                             
+//*  ECARS APPLICATION (FORBEARANCE PROJECT - FALL 2007)                        
+//*                                                                             
+//*  THIS CATALOGED PROCEDURE ACCOMPLISHES THE FORMATTING AND                   
+//*  EXTRACTION OF OCC CREDIT DATA FOR INPUT TO SE MABS/CABS. THIS              
+//*  JOB IS USED AS A MEANS FOR SUBMITTING SOUTHEAST OCCS ONLY                  
+//*  (REGION_CODE = 'B'). ACCOUNT CODES ARE ALSO POPULATED PER                  
+//*  INFO BELOW:                                                                
+//*  - MOVE ADJUSTMENTS TO CREDIT TABLE                                         
+//*  - FOR SE ONLY: POPULATE ACCOUNT CODES FROM REFERENCE TABLE                 
+//*  - FOR ALL REGIONS, POPULATE DEFAULT ACCOUNT CODES IF                       
+//*    ACCOUNT CODE IS BLANK (IE: FOR ADJUSTMENTS AND RECS WHERE                
+//*    ACCOUNT CODE WASN'T POPULATED IN THE SOURCE DATA).                       
+//*  - EXTRACT CREDITS FROM TABLE TO OCC FILE                                   
+//*  - PRODUCE REPORTS                                                          
+//*                                                                             
+//*  BECAUSE ACAD JOB DC08J47D ALREADY CREATES A FILE OF                        
+//*  MECHANICALLY-CALCULATED CREDITS EACH WEEK, AND BECAUSE MABS                
+//*  ALREADY PICKS UP THE OUTPUT DATASET OF THAT JOB BASED UPON                 
+//*  A DATASET TRIGGER, THIS JOB ALSO PUTS ITS CREDITS INTO THAT                
+//*  DATASET NAME (DC08D.PFJ47.OCC) FOR SUBSEQUENT PICKUP BY MABS,              
+//*  WHICH THEN FEEDS THE CREDITS INTO CABS FOR INCLUSION ON THE                
+//*  BILLS.                                                                     
+//*                                                                             
+//*                                                                             
+//*  REVISION HISTORY:                                                          
+//*  11/07 MW - INITIAL CREATION                                                
+//*  01/08 MW - DOCUMENTATION ADDITIONS                                         
+//*  08/08 MW - PHASE 2 REVISIONS                                               
+//*  12/08 MW - MOVE SE ACCOUNT CODE POPULATION ABOVE DEFAULT REPORTS           
+//*                                                                             
+//*  2013/05 (CS6266) PID 252532A PROCESS PIU=0 (INTRASTATE REV)                
+//*  FOR ASE (AT&T SWITCHED ETHERNET)                                           
+//*  - POPULATE DIFFERENT FIELDS ON EXPORT FILE GOING TO SE CABS IF             
+//*    CIRCUIT_PIU = 0 (CONTRACT TYPE 'ST')                                     
+//*  - INCLUDE NEW CONTRACT_TYPE FIELD IN JOIN TO PC_CLASS_OF_SERVICE           
+//*    WHEN ASSIGNING ACCOUNT CODES                                             
+//*  - ADD NEW DEFAULT ACCOUNT CODES FOR 'ST' CONTRACTS                         
+//*  - ADD CHECK TO VERIFY ALL RECORDS HAVE AN ACCOUNT CODE                     
+//*  - ADD (3,LT) TO ALL STEPS IN CASE OF BAD CC FROM TERADATA,                 
+//*    WILL PREVENT THE EMAIL STEPS FROM RUNNING IF BAD CC                      
+//*  - CHANGE ECARS@BELLSOUTH.COM TO ECARS@ATT.COM                              
+//*                                                                             
+//**********************************************************************        
+//**********************************************************************        
+//S005     EXEC PGM=IEFBR14                                                     
+//*---------------------------------------                                      
+//DD1      DD  DSN=DC08D.PFZ13.EMAILR2.TEMPFILE,                                
+//             DISP=(MOD,DELETE,DELETE)                                         
+//*---------------------------------------------------------------------        
+//* S001   UPDATE START TIMESTAMP IN THE CONTROL TABLE                          
+//*                                                                             
+//*        TABLE REFERENCED:                                                    
+//*        ECARSDB.PC_ECARSCNTL                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S001     EXEC  PGM=BTQMAIN                                           00024000
+//*STEPLIB  DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*NIWLOGON DD  DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                       
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08Z13H),                               
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//**                                                                            
+//*---------------------------------------------------------------------        
+//* S003   COPY APPROVED MANUAL ADJUSTMENTS OVER TO THE ELIGIBLE CREDIT         
+//*        TABLE FOR PROCESSING.                                                
+//*                                                                             
+//*        POPULATE ACCOUNT CODES FROM PC_CLASS_OF_SERVICE                      
+//*        FOR SOUTHEAST REGION ONLY.                                           
+//*                                                                             
+//*        SEE PARM FOR RESTART INSTRUCTIONS.                                   
+//*                                                                             
+//*        TABLES REFERENCED:                                                   
+//*        ECARSDB.PC_MANUAL_ADJUSTMENT                                         
+//*        ECARSDB.PC_ELIGIBLE_CREDIT                                           
+//*        ECARSDB.PC_CLASS_OF_SERVICE                                          
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S003     EXEC  PGM=BTQMAIN,COND=(0,NE)                               00024000
+//*                                                                     03267007
+//*STEPLIB  DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*NIWLOGON DD  DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                       
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08Z13J),                               
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S005   DELETE OLD DATASET                                                   
+//*---------------------------------------------------------------------        
+//*S005     EXEC  PGM=IEFBR14,COND=(0,NE)                               00024000
+//*                                                                     03267007
+//*EMAILR2  DD  DSN=DC08D.PFZ13.EMAILR2.TDTEMP,                                 
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//*---------------------------------------------------------------------        
+//*                                                                             
+//* S007   PRODUCE REPORT OF INSTANCES WHERE DEFAULT ACCOUNT_CODE               
+//*        MUST BE USED (RETAIL ONLY)                                           
+//*                                                                             
+//*        IF NO REPORT WAS CREATED, THIS STEP WILL RETURN A ZERO.              
+//*                                                                             
+//*        IF A REPORT WAS CREATED, THIS STEP WILL RETURN A CONDITION           
+//*        CODE OF 3, WHICH WILL TRIGGER THE EMAIL STEP (S050) TO BE            
+//*        EXECUTED. RCFLIB MEMBER DC08Z13D HANDLES THE CC REVIEW FOR           
+//*        THIS STEP, SO DO NOT RE-NUMBER STEPS WITHOUT INSURING THE            
+//*        CONTINUING ACCURACY OF THE RCFLIB MEMBER.                            
+//*                                                                             
+//*        TABLES REFERENCED:                                                   
+//*        ECARSDB.PC_ELIGIBLE_CREDIT                                           
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S007     EXEC  PGM=BTQMAIN,COND=(0,NE)                               00024000
+//*                                                                     03267007
+//*STEPLIB  DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*NIWLOGON DD  DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                       
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08Z13D),                               
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*RPTOUT   DD  DSN=DC08D.PFZ13.EMAILR2.TDTEMP,                                 
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=132,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//*            SPACE=(132,(10,5),RLSE),                                         
+//*            AVGREC=K                                                         
+//*                                                                     03267007
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S009   DELETE OLD DATASET                                                   
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S009     EXEC  PGM=IEFBR14,COND=(3,LT)                               00024000
+//*                                                                     03267007
+//*EMAILW2  DD  DSN=DC08D.PFZ13.EMAILW2.TDTEMP,                                 
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//*                                                                             
+//* S010   PRODUCE REPORT OF INSTANCES WHERE DEFAULT ACCOUNT_CODE               
+//*        MUST BE USED (WHOLESALE ONLY)                                        
+//*                                                                             
+//*        IF NO REPORT WAS CREATED, THIS STEP WILL RETURN A ZERO.              
+//*                                                                             
+//*        IF A REPORT WAS CREATED, THIS STEP WILL RETURN A CONDITION           
+//*        CODE OF 3, WHICH WILL TRIGGER THE EMAIL STEP (S055) TO BE            
+//*        EXECUTED. RCFLIB MEMBER DC08Z13D HANDLES THE CC REVIEW FOR           
+//*        THIS STEP, SO DO NOT RE-NUMBER STEPS WITHOUT INSURING THE            
+//*        CONTINUING ACCURACY OF THE RCFLIB MEMBER.                            
+//*                                                                             
+//*        TABLES REFERENCED:                                                   
+//*        ECARSDB.PC_ELIGIBLE_CREDIT                                           
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S010     EXEC  PGM=BTQMAIN,COND=(3,LT)                               00024000
+//*                                                                     03267007
+//*STEPLIB  DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*NIWLOGON DD  DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                       
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08Z13K),                               
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*RPTOUT   DD  DSN=DC08D.PFZ13.EMAILW2.TDTEMP,                                 
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=132,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//*            SPACE=(132,(10,5),RLSE),                                         
+//*            AVGREC=K                                                         
+//*                                                                     03267007
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//*---------------------------------------------------------------------        
+//*                                                                             
+//* S012   UPDATE STATE CODES IN THE PC_ELIGIBLE_CREDIT TABLE (FOR              
+//*        THE SOUTHEAST REGION ONLY) TO NUMERIC VALUES REQUIRED                
+//*        BY CABS.                                                             
+//*                                                                             
+//*        ASSIGN DEFAULT ACCOUNT CODES FOR ALL RECORDS WHERE THE               
+//*        FIELD IS BLANK, PRIMARILY ON ALL MANUAL ADJUSTMENTS AND              
+//*        ALSO ON ANY CREDITS WHERE IT COULD NOT BE FOUND IN THE               
+//*        SOURCE DATA, OR IN REGION B (SE) WHERE THE ACCOUNT CODE              
+//*        WAS NOT ASSIGNED FROM PC_CLASS_OF_SERVICE IN PREVIOUS STEP.          
+//*                                                                             
+//*        TABLES REFERENCED:                                                   
+//*        ECARSDB.PC_ELIGIBLE_CREDIT                                           
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S012     EXEC  PGM=BTQMAIN,COND=(3,LT)                               00024000
+//*                                                                     03267007
+//*STEPLIB  DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*NIWLOGON DD  DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                       
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08Z13L),                               
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S015   DELETE OLD DATASET                                                   
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S015     EXEC  PGM=IEFBR14,COND=(3,LT)                               00024000
+//*                                                                     03267007
+//*OCC      DD  DSN=DC08D.PFJ47.OCC.TDTEMP,                                     
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S020   EXTRACT (EXPORT) CREDITS FOR THE SOUTHEAST REGION.                   
+//*                                                                             
+//*        TABLE REFERENCED:                                                    
+//*        ECARSDB.PC_ELIGIBLE_CREDIT                                           
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S020     EXEC  PGM=XPORT,COND=(3,LT)                                 00024000
+//*                                                                     03267007
+//*STEPLIB  DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*NIWLOGON DD  DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                       
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08Z13A),                               
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*                                                                     03267007
+//*DATAOUT  DD  DSN=DC08D.PFJ47.OCC.TDTEMP,                                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=253,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//*            SPACE=(253,(100,25),RLSE),                                       
+//*            AVGREC=K                                                         
+//*                                                                     03267007
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     03267007
+//*                                                                     03267007
+//*---------------------------------------------------------------------        
+//* S025   DELETE OLD DATASET                                                   
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S025     EXEC  PGM=IEFBR14,COND=(3,LT)                               00024000
+//*                                                                     03267007
+//*EMAILR   DD  DSN=DC08D.PFZ13.EMAILR.TDTEMP,                                  
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S030   PRODUCE REPORT OF CREDITS EXPORTED TO OCC FILE                       
+//*        (SUBTOTALED BY STATE).                                               
+//*                                                                             
+//*        IF NO CREDITS WERE CREATED, THIS STEP WILL RETURN A ZERO.            
+//*                                                                             
+//*        IF CREDITS WERE CREATED, THIS STEP WILL RETURN A CONDITION           
+//*        CODE OF 3, WHICH WILL TRIGGER THE EMAIL STEP (S040) TO BE            
+//*        EXECUTED. RCFLIB MEMBER DC08Z13D HANDLES THE CC REVIEW FOR           
+//*        THIS STEP, SO DO NOT RE-NUMBER STEPS WITHOUT INSURING THE            
+//*        CONTINUING ACCURACY OF THE RCFLIB MEMBER.                            
+//*                                                                             
+//*        ** RETAIL REPORT ONLY **                                             
+//*                                                                             
+//*        TABLE REFERENCED:                                                    
+//*        ECARSDB.PC_ELIGIBLE_CREDIT                                           
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S030     EXEC  PGM=BTQMAIN,COND=((3,LT),(0,NE,S020))                 00024000
+//*                                                                     03267007
+//*STEPLIB  DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*NIWLOGON DD  DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                       
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08Z13R),                               
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*RPTOUT   DD  DSN=DC08D.PFZ13.EMAILR.TDTEMP,                                  
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=132,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//*            SPACE=(132,(10,5),RLSE),                                         
+//*            AVGREC=K                                                         
+//*                                                                     03267007
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     03267007
+//*                                                                     03267007
+//*---------------------------------------------------------------------        
+//* S032   DELETE OLD DATASET                                                   
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S032     EXEC  PGM=IEFBR14,COND=(3,LT)                               00024000
+//*                                                                     03267007
+//*EMAILW   DD  DSN=DC08D.PFZ13.EMAILW.TDTEMP,                                  
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S034   PRODUCE REPORT OF CREDITS EXPORTED TO OCC FILE.                      
+//*                                                                             
+//*        IF NO CREDITS WERE CREATED, THIS STEP WILL RETURN A ZERO.            
+//*                                                                             
+//*        IF CREDITS WERE CREATED, THIS STEP WILL RETURN A CONDITION           
+//*        CODE OF 3, WHICH WILL TRIGGER THE EMAIL STEP (S040) TO BE            
+//*        EXECUTED. RCFLIB MEMBER DC08Z13D HANDLES THE CC REVIEW FOR           
+//*        THIS STEP, SO DO NOT RE-NUMBER STEPS WITHOUT INSURING THE            
+//*        CONTINUING ACCURACY OF THE RCFLIB MEMBER.                            
+//*                                                                             
+//*        ** WHOLESALE REPORT ONLY **                                          
+//*                                                                             
+//*        TABLE REFERENCED:                                                    
+//*        ECARSDB.PC_ELIGIBLE_CREDIT                                           
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S034     EXEC  PGM=BTQMAIN,COND=((3,LT),(0,NE,S020))                 00024000
+//*                                                                     03267007
+//*STEPLIB  DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*NIWLOGON DD  DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                       
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08Z13F),                               
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*RPTOUT   DD  DSN=DC08D.PFZ13.EMAILW.TDTEMP,                                  
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=132,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//*            SPACE=(132,(10,5),RLSE),                                         
+//*            AVGREC=K                                                         
+//*                                                                     03267007
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S040   EMAIL REPORT OF CREDITS EXPORTED TO OCC FILE                         
+//*        ** RETAIL REPORT ONLY **                                             
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S040     EXEC PGM=SN07OM3,COND=((3,LT),(3,NE,S030)),                         
+//*            PARM=('CUID=DD:CUIDFILE',                                        
+//*            'F=ECARS@ATT.COM',                                               
+//*            'DSN=DC08D.PFZ13.EMAILR.TDTEMP',                                 
+//*            'S=RETAIL ECARS OC&CS')                                          
+//*                                                                             
+//*CUIDFILE DD  DSN=DC08&RMTHOST..LU.PARMLIB(DC08Z13B),                         
+//*            DISP=SHR                                                         
+//*                                                                             
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S045   EMAIL REPORT OF CREDITS EXPORTED TO OCC FILE                         
+//*        ** WHOLESALE REPORT ONLY **                                          
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S045     EXEC PGM=SN07OM3,COND=((3,LT),(3,NE,S034)),                         
+//*            PARM=('CUID=DD:CUIDFILE',                                        
+//*            'F=ECARS@ATT.COM',                                               
+//*            'DSN=DC08D.PFZ13.EMAILW.TDTEMP',                                 
+//*            'S=WHOLESALE ECARS OC&CS')                                       
+//*                                                                             
+//*CUIDFILE DD  DSN=DC08&RMTHOST..LU.PARMLIB(DC08Z13G),                         
+//*            DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S050   EMAIL ACCOUNT CODE DEFAULT REPORT IF CREATED THIS RUN - RETL         
+//*---------------------------------------------------------------------        
+//*S050     EXEC PGM=SN07OM3,COND=((3,LT),(3,NE,S007)),                         
+//*            PARM=('CUID=DD:CUIDFILE',                                        
+//*            'F=ECARS@ATT.COM',                                               
+//*            'DSN=DC08D.PFZ13.EMAILR2.TDTEMP',                                
+//*            'S=RETL ACCOUNT CODE DEFAULTS')                                  
+//*                                                                             
+//*CUIDFILE DD  DSN=DC08&RMTHOST..LU.PARMLIB(DC08Z13E),                         
+//*            DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S055   EMAIL ACCOUNT CODE DEFAULT REPORT IF CREATED THIS RUN - WHSL         
+//*---------------------------------------------------------------------        
+//*S055     EXEC PGM=SN07OM3,COND=((3,LT),(3,NE,S010)),                         
+//*            PARM=('CUID=DD:CUIDFILE',                                        
+//*            'F=ECARS@ATT.COM',                                               
+//*            'DSN=DC08D.PFZ13.EMAILW2.TDTEMP',                                
+//*            'S=WHSL ACCOUNT CODE DEFAULTS')                                  
+//*                                                                             
+//*CUIDFILE DD  DSN=DC08&RMTHOST..LU.PARMLIB(DC08Z13I),                         
+//*            DISP=SHR                                                         
+//*                                                                             
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S060   UPDATE END TIMESTAMP IN THE CONTROL TABLE TO NOTIFY THE              
+//*        WEBTAXI EXTRACTION PROCESS THAT ACCOUNT CODES HAVE BEEN              
+//*        SUCCESSFULLY POPULATED.                                              
+//*                                                                             
+//*        UPDATE TRANSMIT_DATE FIELD IN BOTH ELIGIBLE CREDIT AND               
+//*        MANUAL ADJUSTMENT TABLES FOR NEW SOUTHEASTERN CREDITS.               
+//*                                                                             
+//*        TABLES REFERENCED:                                                   
+//*        ECARSDB.PC_ECARSCNTL                                                 
+//*        ECARSDB.PC_ELIGIBLE_CREDIT                                           
+//*        ECARSDB.PC_MANUAL_ADJUSTMENT                                         
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S060     EXEC  PGM=BTQMAIN,COND=(3,LT)                               00024000
+//*                                                                     03267007
+//*STEPLIB  DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*NIWLOGON DD  DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                       
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08Z13C),                               
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S070   BACK UP OCC FILE                                                     
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S070     EXEC PGM=IEBGENER,COND=(3,LT)                                       
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=*                                                        
+//*SYSIN    DD  DUMMY                                                           
+//*                                                                             
+//*SYSUT1   DD  DSN=DC08D.PFJ47.OCC.TDTEMP,                                     
+//*            DISP=SHR                                                         
+//*                                                                             
+//*SYSUT2   DD  DSN=DC08D.BU3.PFZ13.OCCG.SF(+1),                                
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            DCB=(SYS2.GDG,RECFM=FB,LRECL=253,BLKSIZE=0),                     
+//*            DATACLAS=DCTPI010,                                               
+//*            RETPD=1095,                                                      
+//*            UNIT=TAPE                                                        
+//*                                                                             
+//*                                                                             
+//*---------------------------------------------------------------------        
+//*        END OF CATALOGED PROCEDURE DC08Z13                                   
+//*---------------------------------------------------------------------        
+

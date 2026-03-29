@@ -1,0 +1,1630 @@
+//DC08K42 PROC WKDAY='?'                                                        
+//*             DUMP='D,HOLD=YES',                                              
+//*           TLOGON='TDP0',     FOR PROD USE TDP0, FOR TST USE TDP8            
+//*           COBPROD=LP,                                                       
+//*           COBTEST=LP,                                                       
+//*           PARMLIB=LP,                                                       
+//*           NIWLPL=LP,                    10/5/04 WR0409141                   
+//**          NIWSITE=,                     10/5/04 WR0409141                   
+//*           MSG='*',                                                          
+//*           UNIT1=TAPE,                                                       
+//*           SITE='D',                                                         
+//*           WKDAY='?',  SET IN JCL - DAY BEING PROCESSED                      
+//*           GDGA='+1',                                                        
+//*           GDGK='+1',                                                        
+//*           GDGL='+1',                                                        
+//*           GDGM='+1',                                                        
+//*           GDGT='+1',                                                        
+//*           GDGO='+1',                                                        
+//*           GDGP='+1',                                                        
+//*           GDGQ='+1',                                                        
+//*           GDGR='+1',                                                        
+//*           GDGW='+1',                                                        
+//*           GDGX='+1',                                                        
+//*           GDGY='+1'                                                         
+//**                                                                            
+//S005    EXEC PGM=IEFBR14,COND=(0,NE)                                          
+//JOBNBR  DD  DSN=DC08D.PFK43.&WKDAY..JOBNBR,                                   
+//            DISP=(MOD,DELETE),                                                
+//            UNIT=SYSDA,                                                       
+//            SPACE=(TRK,(1,1),RLSE)                                            
+//***************************************************************************** 
+//**       TRANSFORM AMA FILES FROM RAO'S TO LOAD FILES                         
+//**       --------------------------------------------------                   
+//** THIS JOB RUNS DAILY AT 2AM TO TRANSFORM THE UCM/AMA USAGE FILES FOR        
+//** LOADING TO TERADATA TABLES FOR THE WREAP4 PROJECT (UDDW ON NIW).           
+//** THESE FILES ARE TRANSMITTED FROM THE USAGE COLLECTION SYSTEM (UCM)         
+//** TO SITE D. THE FILES COME FROM ALL RAO COLLECTORS SEVERAL TIMES            
+//** A DAY.                                                                     
+//**                                                                            
+//** 4/1/05 CDS:                                                                
+//** THIS PROC IS A COMPLETE REWRITE FROM ORIGINAL PROC.                        
+//** I HAVE DELETED COMMENTS THAT DON'T PERTAIN ANYMORE.                        
+//** THIS PROC NOW LOOKS AT ALL EXISTING UCM FILES ON SITE D                    
+//** AND PROCESSES ONLY THOSE THAT HAVEN'T BEEN PROCESSED                       
+//** BASED ON THE DATASET ID (DSET NAME,CRT DT,VOLSER) STORED IN THE            
+//** AMA_AUDIT TABLE FROM PREVIOUS LOADS.                                       
+//** (THIS PROC DOES NOT UNCATALOG DATASET ANYMORE!).                           
+//** EACH STATE RUNS AS SEPARATE STEPS IN THE JOB AND HAS 2 STEPS:              
+//** PGM DC08K42A - CREATE A FILE THAT LISTS ALL EXISTING                       
+//**               UCM DATASETS,VOLSERS (BASED ON GDG BASE)                     
+//** PGM DC08K42B - LOOP THROUGH THE DATASET LIST FILE AND                      
+//**    ADD THE CREATE DATE TO THE DATASET,VOLSER FROM THE                      
+//**    DATASET LIST TO FORM THE DATASET ID.  IF THE DATASET ID                 
+//**    IS NOT IN THE AMA_AUDIT TABLE THEN PROCESS THE RECORDS                  
+//**    IN THAT FILE.                                                           
+//**    EACH DATASET THAT IS PROCESSED IS DYNAMICALLY ALLOCATED AND             
+//**    DEALLOCATED IN ORDER TO FREE THE GDG FOR FILES COMING IN                
+//**    VIA CONNECT DIRECT.                                                     
+//** IT TOOK 2 PGMS TO DO THIS CAUSE THE GDG GROUP HAD TO BE                    
+//** ALLOCATED TO GET THE LIST OF GDG'S BUT THE INDIVIDUAL GDG HAD              
+//** TO BE ALLOCATED TO GET THE DSET CREATE DATE.                               
+//**                                                                            
+//** KEEP THE WKDAY DSET NAME FOR LOAD FILES!                                   
+//** CAUSE NIW SEEMS TO GO DOWN ALOT ON WEEKENDS FOR MAINTENANCE                
+//** THE WKDAY IN DSET WILL MAKE RESTARTS EASIER IN THIS CASE.                  
+//**                                                                            
+//** 10/5/04 CDS WR0409141 - IN FIRST STEP OF PROC, DELETE                      
+//** THE COMPLETION/TRIGGER TABLE                                               
+//** (UDDW_STAGEDB.STAGING_LOAD_COMPLETION).                                    
+//** THIS TABLE IS CREATED IN LAST STEP OF K45 JOB TO INDICATE                  
+//** THAT THE AMA LOADS HAVE COMPLETED.                                         
+//** IT IS NOT USED BY OUR MVS JOBS BUT SOMEHOW USED TO TO TRIGGER              
+//** THE ROLLUP CODE THAT RUNS ON UNIX AFTER THE AMA LOADS COMPLETE.            
+//**                                                                            
+//** 5/24/05 CDS - WR-02567 DISCONTINUE BU2 PROCESSING.                         
+//** DELETE REFERENCES TO PREVDAY SYMBOLIC AND DELETE THE DUMMY                 
+//** STEP THAT USED IT (THIS IS REMNANTS OF THE OLD PROCESS                     
+//** THAT ISN'T NEEDED ANYMORE BUT WAS KEPT FOR BACKOUT PURPOSES).              
+//**                                                                            
+//** 2/08/18   PR582K  - ECR TO INCREASE THE RETPD FROM 1 TO 20                 
+//***************************************************************************** 
+//**------------------------------------------------------------------          
+//** DELETE THE TRIGGER/COMPLETION TABLE,                                       
+//** UDDW_STAGEDB.STAGING_LOAD_COMPLETION                                       
+//**------------------------------------------------------------------          
+//**                                                                            
+//**S002TRIG EXEC PGM=BTQMAIN,COND=(0,NE)                                       
+//**                                                                            
+//**STEPLIB DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                      
+//**            DISP=SHR                                                        
+//**        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                       
+//**            DISP=SHR                                                        
+//**                                                                            
+//**SYSIN   DD  DSN=D000.&PARMLIB..PARMLIB(DC08K42A),                           
+//**            DISP=SHR                                                        
+//**                                                                            
+//**NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//**            DISP=SHR                                                        
+//**                                                                            
+//**SYSPRINT DD SYSOUT=&MSG                                                     
+//**SYSTERM DD  SYSOUT=&MSG                                                     
+//**SYSOUT  DD  SYSOUT=&MSG                                                     
+//**SYSABEND DD SYSOUT=&DUMP                                                    
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** 8/2/04 CDS:                                                                
+//** CREATE A NULL GDG FOR THE GDG BASE USED TO PROCESS EXTRA FILES.            
+//** THE STEP THAT READS THIS BASE WILL GET ERROR IF NO FILES EXIST.            
+//** (IF THERE ARE EXTRA OR PREVIOUSLY MISSING FILES THAT NEED                  
+//** TO BE PROCESSED - DON'T NAME EXTRA FILES AS THE +1 OF THE .UCMAMA          
+//** DATASET BECAUSE THE G00 NUMBERS ARE SPECIFIALLY ASSIGNED BY UCM            
+//** WHEN THE FILES ARE SENT TO SITE D, SO IF EXTRA FILES NEED TO               
+//** BE LOADED THEN THE XTR DSET NAME NEEDS TO BE USED. THIS MAY NEVER          
+//** BE NEEDED BUT IT WAS NEEDED IN THE PAST).                                  
+//** THIS GDG IS STRATEGICALLY NAMED USING THE SAME NUMBER OF CHARS             
+//** AS THE .UCMAMA FILE SO THAT THE LOGIC TO COMPARE THE FILE TO THE           
+//** FILE/CRT DATE/VOLSER FROM THE AUDIT TABLE WILL WORK.                       
+//**--------------------------------------------------------------------------- 
+//*S005NULL EXEC PGM=IDCAMS,COND=(0,NE)                                         
+//**                                                                            
+//*SYSIN   DD  DSN=D000.&PARMLIB..PARMLIB(DC08K42B),                            
+//*            DISP=SHR                                                         
+//**                                                                            
+//*IFILE1  DD  DSN=NULLFILE,                                                    
+//*            DCB=(RECFM=VB,LRECL=30720,BLKSIZE=0)                             
+//*OFILE1  DD  DSN=DC08A.PFK42.AMAXTR(+1),                                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=TAPE,                                                       
+//*            DCB=(SYS2.GDG,LRECL=,BLKSIZE=30720,RECFM=VB),                    
+//**           RETPD=1,                                                         
+//*            RETPD=20,                                                        
+//*            DATACLAS=DCTPA001                                                
+//**                                                                            
+//*IFILE2  DD  DSN=NULLFILE,                                                    
+//*            DCB=(RECFM=VB,LRECL=30720,BLKSIZE=0)                             
+//*OFILE2  DD  DSN=DC08K.PFK42.AMAXTR(+1),                                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=AFF=OFILE1,                                                 
+//*            DCB=(SYS2.GDG,LRECL=,BLKSIZE=30720,RECFM=VB),                    
+//**           RETPD=1,                                                         
+//*            RETPD=20,                                                        
+//*            DATACLAS=DCTPA001                                                
+//**                                                                            
+//*IFILE3  DD  DSN=NULLFILE,                                                    
+//*            DCB=(RECFM=VB,LRECL=30720,BLKSIZE=0)                             
+//*OFILE3  DD  DSN=DC08L.PFK42.AMAXTR(+1),                                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=AFF=OFILE1,                                                 
+//*            DCB=(SYS2.GDG,LRECL=,BLKSIZE=30720,RECFM=VB),                    
+//**           RETPD=1,                                                         
+//*            RETPD=20,                                                        
+//*            DATACLAS=DCTPA001                                                
+//**                                                                            
+//*IFILE4  DD  DSN=NULLFILE,                                                    
+//*            DCB=(RECFM=VB,LRECL=30720,BLKSIZE=0)                             
+//*OFILE4  DD  DSN=DC08M.PFK42.AMAXTR(+1),                                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=AFF=OFILE1,                                                 
+//*            DCB=(SYS2.GDG,LRECL=,BLKSIZE=30720,RECFM=VB),                    
+//**           RETPD=1,                                                         
+//*            RETPD=20,                                                        
+//*            DATACLAS=DCTPA001                                                
+//**                                                                            
+//*IFILE5  DD  DSN=NULLFILE,                                                    
+//*            DCB=(RECFM=VB,LRECL=30720,BLKSIZE=0)                             
+//*OFILE5  DD  DSN=DC08T.PFK42.AMAXTR(+1),                                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=AFF=OFILE1,                                                 
+//*            DCB=(SYS2.GDG,LRECL=,BLKSIZE=30720,RECFM=VB),                    
+//**           RETPD=1,                                                         
+//*            RETPD=20,                                                        
+//*            DATACLAS=DCTPA001                                                
+//**                                                                            
+//*IFILE6  DD  DSN=NULLFILE,                                                    
+//*            DCB=(RECFM=VB,LRECL=30720,BLKSIZE=0)                             
+//*OFILE6  DD  DSN=DC08O.PFK42.AMAXTR(+1),                                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=AFF=OFILE1,                                                 
+//*            DCB=(SYS2.GDG,LRECL=,BLKSIZE=30720,RECFM=VB),                    
+//**           RETPD=1,                                                         
+//*            RETPD=20,                                                        
+//*            DATACLAS=DCTPA001                                                
+//**                                                                            
+//*IFILE7  DD  DSN=NULLFILE,                                                    
+//*            DCB=(RECFM=VB,LRECL=30720,BLKSIZE=0)                             
+//*OFILE7  DD  DSN=DC08P.PFK42.AMAXTR(+1),                                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=AFF=OFILE1,                                                 
+//*            DCB=(SYS2.GDG,LRECL=,BLKSIZE=30720,RECFM=VB),                    
+//**           RETPD=1,                                                         
+//*            RETPD=20,                                                        
+//*            DATACLAS=DCTPA001                                                
+//**                                                                            
+//*IFILE8  DD  DSN=NULLFILE,                                                    
+//*            DCB=(RECFM=VB,LRECL=30720,BLKSIZE=0)                             
+//*OFILE8  DD  DSN=DC08Q.PFK42.AMAXTR(+1),                                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=AFF=OFILE1,                                                 
+//*            DCB=(SYS2.GDG,LRECL=,BLKSIZE=30720,RECFM=VB),                    
+//**           RETPD=1,                                                         
+//*            RETPD=20,                                                        
+//*            DATACLAS=DCTPA001                                                
+//**                                                                            
+//*IFILE9  DD  DSN=NULLFILE,                                                    
+//*            DCB=(RECFM=VB,LRECL=30720,BLKSIZE=0)                             
+//*OFILE9  DD  DSN=DC08R.PFK42.AMAXTR(+1),                                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=AFF=OFILE1,                                                 
+//*            DCB=(SYS2.GDG,LRECL=,BLKSIZE=30720,RECFM=VB),                    
+//**           RETPD=1,                                                         
+//*            RETPD=20,                                                        
+//*            DATACLAS=DCTPA001                                                
+//**                                                                            
+//*IFILE10 DD  DSN=NULLFILE,                                                    
+//*            DCB=(RECFM=VB,LRECL=30720,BLKSIZE=0)                             
+//*OFILE10 DD  DSN=DC08W.PFK42.AMAXTR(+1),                                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=AFF=OFILE1,                                                 
+//*            DCB=(SYS2.GDG,LRECL=,BLKSIZE=30720,RECFM=VB),                    
+//**           RETPD=1,                                                         
+//*            RETPD=20,                                                        
+//*            DATACLAS=DCTPA001                                                
+//**                                                                            
+//*IFILE11 DD  DSN=NULLFILE,                                                    
+//*            DCB=(RECFM=VB,LRECL=30720,BLKSIZE=0)                             
+//*OFILE11 DD  DSN=DC08X.PFK42.AMAXTR(+1),                                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=AFF=OFILE1,                                                 
+//*            DCB=(SYS2.GDG,LRECL=,BLKSIZE=30720,RECFM=VB),                    
+//**           RETPD=1,                                                         
+//*            RETPD=20,                                                        
+//*            DATACLAS=DCTPA001                                                
+//**                                                                            
+//*IFILE12 DD  DSN=NULLFILE,                                                    
+//*            DCB=(RECFM=VB,LRECL=30720,BLKSIZE=0)                             
+//*OFILE12 DD  DSN=DC08Y.PFK42.AMAXTR(+1),                                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=AFF=OFILE1,                                                 
+//*            DCB=(SYS2.GDG,LRECL=,BLKSIZE=30720,RECFM=VB),                    
+//**           RETPD=1,                                                         
+//*            RETPD=20,                                                        
+//*            DATACLAS=DCTPA001                                                
+//**                                                                            
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** SITE A - CREATE LIST OF UCM DATASETS/VOLSERS FROM GDG GROUP                
+//**--------------------------------------------------------------------------- 
+//*S010    EXEC PGM=DC08K42A,COND=(0,NE)                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//**--------GDG BASE - USED TO CREATE LIST OF FILES FOR NEXT STEP               
+//**------- (FREE DSET AFTER USE, IN CASE C:D NEEDS TO WRITE A FILE             
+//*IUCM    DD  DSN=QA01A.XFA00.UCMAMA,                                          
+//*            DISP=SHR,                                                        
+//*            FREE=CLOSE                                                       
+//**--------GDG BASE CONTAINING ANY EXTRA DATA THAT NEEDS TO BE LOADED          
+//*IXTRA   DD  DSN=DC08A.PFK42.AMAXTR,                                          
+//*            DISP=(OLD,KEEP,KEEP)                                             
+//**                                                                            
+//**--------OUTPUT: LIST OF FILES AND VOLSERS IN GDG GROUPS                     
+//*OLIST   DD  DSN=DC08&SITE..PFK42A.UCM.DSETLIST(+1),                          
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(40,(100,50),RLSE),                                        
+//*            AVGREC=K,                                                        
+//*            DCB=(SYS2.GDG,RECFM=FB,LRECL=40,BLKSIZE=0,DSORG=PS)              
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** PROCESS SITE A USAGE FILES                                                 
+//** USE THE DATASET LIST CREATED IN PRECEDING STEP TO DYNAMICALLY              
+//** ALLOCATE AND PROCESS FILES THAT HAVE NOT BEEN PROCESSED.                   
+//** (IF DSET ID IS IN AMA_AUDIT TABLE THEN IT HAS ALREADY BEEN                 
+//** BEEN PROCESSED).                                                           
+//**--------------------------------------------------------------------------- 
+//*S015    EXEC PGM=DC08K42B,REGION=40M,COND=(0,NE),PARM='&TLOGON',             
+//*         TIME=NOLIMIT                                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                            
+//**---- LIST OF UCM GDG'S CREATED IN PREVIOUS STEP---                          
+//*DSETLIST DD DSN=DC08&SITE..PFK42A.UCM.DSETLIST(&GDGA),                       
+//*            DISP=SHR                                                         
+//**                                                                            
+//**--(THE AMAIN DD WILL BE DYNAMICALLY ALLOCATED BASED ON DSETLIST)            
+//**AMAIN   DD  DSN=???                                                         
+//**                                                                            
+//**--- OUTPUT LOAD FILES --------------------------------                      
+//*AMAORIG DD  DSN=DC08&SITE..PFK42.&WKDAY..A.AMAORIG(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMATERM DD  DSN=DC08&SITE..PFK42.&WKDAY..A.AMATERM(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMAUNDEF DD DSN=DC08&SITE..PFK42.&WKDAY..A.AMAUNDEF(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(113,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=113,BLKSIZE=0)                               
+//**                                                                            
+//*AMAAUDIT DD DSN=DC08&SITE..PFK42.&WKDAY..A.AMAAUDIT(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(111,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=111,BLKSIZE=0)                               
+//**                                                                            
+//*AMATIME DD  DSN=DC08&SITE..PFK42.&WKDAY..A.AMATIME(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(71,(20,10),RLSE),AVGREC=K,                                
+//*            DCB=(RECFM=FB,LRECL=71,BLKSIZE=0)                                
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** SITE K - CREATE LIST OF UCM DATASETS/VOLSERS FROM GDG GROUP                
+//**--------------------------------------------------------------------------- 
+//*S020    EXEC PGM=DC08K42A,COND=(0,NE)                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//**--------GDG BASE - USED TO CREATE LIST OF FILES FOR NEXT STEP               
+//**------- (FREE DSET AFTER USE, IN CASE C:D NEEDS TO WRITE A FILE             
+//*IUCM    DD  DSN=QA01K.XFA00.UCMAMA,                                          
+//*            DISP=SHR,                                                        
+//*            FREE=CLOSE                                                       
+//**--------GDG BASE CONTAINING ANY EXTRA DATA THAT NEEDS TO BE LOADED          
+//*IXTRA   DD  DSN=DC08K.PFK42.AMAXTR,                                          
+//*            DISP=(OLD,KEEP,KEEP)                                             
+//**                                                                            
+//**--------OUTPUT: LIST OF FILES AND VOLSERS IN GDG GROUPS                     
+//*OLIST   DD  DSN=DC08&SITE..PFK42K.UCM.DSETLIST(+1),                          
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(40,(100,50),RLSE),                                        
+//*            AVGREC=K,                                                        
+//*            DCB=(SYS2.GDG,RECFM=FB,LRECL=40,BLKSIZE=0,DSORG=PS)              
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** PROCESS SITE K USAGE FILES                                                 
+//** USE THE DATASET LIST CREATED IN PRECEDING STEP TO DYNAMICALLY              
+//** ALLOCATE AND PROCESS FILES THAT HAVE NOT BEEN PROCESSED.                   
+//** (IF DSET ID IS IN AMA_AUDIT TABLE THEN IT HAS ALREADY BEEN                 
+//** BEEN PROCESSED).                                                           
+//**--------------------------------------------------------------------------- 
+//*S025    EXEC PGM=DC08K42B,REGION=40M,COND=(0,NE),PARM='&TLOGON',             
+//*         TIME=NOLIMIT                                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                            
+//**---- LIST OF UCM GDG'S CREATED IN PREVIOUS STEP---                          
+//*DSETLIST DD DSN=DC08&SITE..PFK42K.UCM.DSETLIST(&GDGK),                       
+//*            DISP=SHR                                                         
+//**                                                                            
+//**--(THE AMAIN DD WILL BE DYNAMICALLY ALLOCATED BASED ON DSETLIST)            
+//**AMAIN   DD  DSN=???                                                         
+//**                                                                            
+//**--- OUTPUT LOAD FILES --------------------------------                      
+//*AMAORIG DD  DSN=DC08&SITE..PFK42.&WKDAY..K.AMAORIG(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMATERM DD  DSN=DC08&SITE..PFK42.&WKDAY..K.AMATERM(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMAUNDEF DD DSN=DC08&SITE..PFK42.&WKDAY..K.AMAUNDEF(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(113,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=113,BLKSIZE=0)                               
+//**                                                                            
+//*AMAAUDIT DD DSN=DC08&SITE..PFK42.&WKDAY..K.AMAAUDIT(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(111,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=111,BLKSIZE=0)                               
+//**                                                                            
+//*AMATIME DD  DSN=DC08&SITE..PFK42.&WKDAY..K.AMATIME(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(71,(20,10),RLSE),AVGREC=K,                                
+//*            DCB=(RECFM=FB,LRECL=71,BLKSIZE=0)                                
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** SITE L - CREATE LIST OF UCM DATASETS/VOLSERS FROM GDG GROUP                
+//**--------------------------------------------------------------------------- 
+//*S030    EXEC PGM=DC08K42A,COND=(0,NE)                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//**--------GDG BASE - USED TO CREATE LIST OF FILES FOR NEXT STEP               
+//**------- (FREE DSET AFTER USE, IN CASE C:D NEEDS TO WRITE A FILE             
+//*IUCM    DD  DSN=QA01L.XFA00.UCMAMA,                                          
+//*            DISP=SHR,                                                        
+//*            FREE=CLOSE                                                       
+//**--------GDG BASE CONTAINING ANY EXTRA DATA THAT NEEDS TO BE LOADED          
+//*IXTRA   DD  DSN=DC08L.PFK42.AMAXTR,                                          
+//*            DISP=(OLD,KEEP,KEEP)                                             
+//**                                                                            
+//**--------OUTPUT: LIST OF FILES AND VOLSERS IN GDG GROUPS                     
+//*OLIST   DD  DSN=DC08&SITE..PFK42L.UCM.DSETLIST(+1),                          
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(40,(100,50),RLSE),                                        
+//*            AVGREC=K,                                                        
+//*            DCB=(SYS2.GDG,RECFM=FB,LRECL=40,BLKSIZE=0,DSORG=PS)              
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** PROCESS SITE L USAGE FILES                                                 
+//** USE THE DATASET LIST CREATED IN PRECEDING STEP TO DYNAMICALLY              
+//** ALLOCATE AND PROCESS FILES THAT HAVE NOT BEEN PROCESSED.                   
+//** (IF DSET ID IS IN AMA_AUDIT TABLE THEN IT HAS ALREADY BEEN                 
+//** BEEN PROCESSED).                                                           
+//**--------------------------------------------------------------------------- 
+//*S035    EXEC PGM=DC08K42B,REGION=40M,COND=(0,NE),PARM='&TLOGON',             
+//*         TIME=NOLIMIT                                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                            
+//**---- LIST OF UCM GDG'S CREATED IN PREVIOUS STEP---                          
+//*DSETLIST DD DSN=DC08&SITE..PFK42L.UCM.DSETLIST(&GDGL),                       
+//*            DISP=SHR                                                         
+//**                                                                            
+//**--(THE AMAIN DD WILL BE DYNAMICALLY ALLOCATED BASED ON DSETLIST)            
+//**AMAIN   DD  DSN=???                                                         
+//**                                                                            
+//**--- OUTPUT LOAD FILES --------------------------------                      
+//*AMAORIG DD  DSN=DC08&SITE..PFK42.&WKDAY..L.AMAORIG(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMATERM DD  DSN=DC08&SITE..PFK42.&WKDAY..L.AMATERM(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMAUNDEF DD DSN=DC08&SITE..PFK42.&WKDAY..L.AMAUNDEF(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(113,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=113,BLKSIZE=0)                               
+//**                                                                            
+//*AMAAUDIT DD DSN=DC08&SITE..PFK42.&WKDAY..L.AMAAUDIT(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(111,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=111,BLKSIZE=0)                               
+//**                                                                            
+//*AMATIME DD  DSN=DC08&SITE..PFK42.&WKDAY..L.AMATIME(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(71,(20,10),RLSE),AVGREC=K,                                
+//*            DCB=(RECFM=FB,LRECL=71,BLKSIZE=0)                                
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** SITE M - CREATE LIST OF UCM DATASETS/VOLSERS FROM GDG GROUP                
+//**--------------------------------------------------------------------------- 
+//*S040    EXEC PGM=DC08K42A,COND=(0,NE)                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//**--------GDG BASE - USED TO CREATE LIST OF FILES FOR NEXT STEP               
+//**------- (FREE DSET AFTER USE, IN CASE C:D NEEDS TO WRITE A FILE             
+//*IUCM    DD  DSN=QA01M.XFA00.UCMAMA,                                          
+//*            DISP=SHR,                                                        
+//*            FREE=CLOSE                                                       
+//**--------GDG BASE CONTAINING ANY EXTRA DATA THAT NEEDS TO BE LOADED          
+//*IXTRA   DD  DSN=DC08M.PFK42.AMAXTR,                                          
+//*            DISP=(OLD,KEEP,KEEP)                                             
+//**                                                                            
+//**--------OUTPUT: LIST OF FILES AND VOLSERS IN GDG GROUPS                     
+//*OLIST   DD  DSN=DC08&SITE..PFK42M.UCM.DSETLIST(+1),                          
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(40,(100,50),RLSE),                                        
+//*            AVGREC=K,                                                        
+//*            DCB=(SYS2.GDG,RECFM=FB,LRECL=40,BLKSIZE=0,DSORG=PS)              
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** PROCESS SITE M USAGE FILES                                                 
+//** USE THE DATASET LIST CREATED IN PRECEDING STEP TO DYNAMICALLY              
+//** ALLOCATE AND PROCESS FILES THAT HAVE NOT BEEN PROCESSED.                   
+//** (IF DSET ID IS IN AMA_AUDIT TABLE THEN IT HAS ALREADY BEEN                 
+//** BEEN PROCESSED).                                                           
+//**--------------------------------------------------------------------------- 
+//*S045    EXEC PGM=DC08K42B,REGION=40M,COND=(0,NE),PARM='&TLOGON',             
+//*         TIME=NOLIMIT                                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                            
+//**---- LIST OF UCM GDG'S CREATED IN PREVIOUS STEP---                          
+//*DSETLIST DD DSN=DC08&SITE..PFK42M.UCM.DSETLIST(&GDGM),                       
+//*            DISP=SHR                                                         
+//**                                                                            
+//**--(THE AMAIN DD WILL BE DYNAMICALLY ALLOCATED BASED ON DSETLIST)            
+//**AMAIN   DD  DSN=???                                                         
+//**                                                                            
+//**--- OUTPUT LOAD FILES --------------------------------                      
+//*AMAORIG DD  DSN=DC08&SITE..PFK42.&WKDAY..M.AMAORIG(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMATERM DD  DSN=DC08&SITE..PFK42.&WKDAY..M.AMATERM(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMAUNDEF DD DSN=DC08&SITE..PFK42.&WKDAY..M.AMAUNDEF(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(113,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=113,BLKSIZE=0)                               
+//**                                                                            
+//*AMAAUDIT DD DSN=DC08&SITE..PFK42.&WKDAY..M.AMAAUDIT(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(111,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=111,BLKSIZE=0)                               
+//**                                                                            
+//*AMATIME DD  DSN=DC08&SITE..PFK42.&WKDAY..M.AMATIME(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(71,(20,10),RLSE),AVGREC=K,                                
+//*            DCB=(RECFM=FB,LRECL=71,BLKSIZE=0)                                
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** SITE T - CREATE LIST OF UCM DATASETS/VOLSERS FROM GDG GROUP                
+//**--------------------------------------------------------------------------- 
+//*S050    EXEC PGM=DC08K42A,COND=(0,NE)                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//**--------GDG BASE - USED TO CREATE LIST OF FILES FOR NEXT STEP               
+//**------- (FREE DSET AFTER USE, IN CASE C:D NEEDS TO WRITE A FILE             
+//*IUCM    DD  DSN=QA01T.XFA00.UCMAMA,                                          
+//*            DISP=SHR,                                                        
+//*            FREE=CLOSE                                                       
+//**--------GDG BASE CONTAINING ANY EXTRA DATA THAT NEEDS TO BE LOADED          
+//*IXTRA   DD  DSN=DC08T.PFK42.AMAXTR,                                          
+//*            DISP=(OLD,KEEP,KEEP)                                             
+//**                                                                            
+//**--------OUTPUT: LIST OF FILES AND VOLSERS IN GDG GROUPS                     
+//*OLIST   DD  DSN=DC08&SITE..PFK42T.UCM.DSETLIST(+1),                          
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(40,(100,50),RLSE),                                        
+//*            AVGREC=K,                                                        
+//*            DCB=(SYS2.GDG,RECFM=FB,LRECL=40,BLKSIZE=0,DSORG=PS)              
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** PROCESS SITE T USAGE FILES                                                 
+//** USE THE DATASET LIST CREATED IN PRECEDING STEP TO DYNAMICALLY              
+//** ALLOCATE AND PROCESS FILES THAT HAVE NOT BEEN PROCESSED.                   
+//** (IF DSET ID IS IN AMA_AUDIT TABLE THEN IT HAS ALREADY BEEN                 
+//** BEEN PROCESSED).                                                           
+//**--------------------------------------------------------------------------- 
+//*S055    EXEC PGM=DC08K42B,REGION=40M,COND=(0,NE),PARM='&TLOGON',             
+//*         TIME=NOLIMIT                                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                            
+//**---- LIST OF UCM GDG'S CREATED IN PREVIOUS STEP---                          
+//*DSETLIST DD DSN=DC08&SITE..PFK42T.UCM.DSETLIST(&GDGT),                       
+//*            DISP=SHR                                                         
+//**                                                                            
+//**--(THE AMAIN DD WILL BE DYNAMICALLY ALLOCATED BASED ON DSETLIST)            
+//**AMAIN   DD  DSN=???                                                         
+//**                                                                            
+//**--- OUTPUT LOAD FILES --------------------------------                      
+//*AMAORIG DD  DSN=DC08&SITE..PFK42.&WKDAY..T.AMAORIG(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMATERM DD  DSN=DC08&SITE..PFK42.&WKDAY..T.AMATERM(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMAUNDEF DD DSN=DC08&SITE..PFK42.&WKDAY..T.AMAUNDEF(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(113,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=113,BLKSIZE=0)                               
+//**                                                                            
+//*AMAAUDIT DD DSN=DC08&SITE..PFK42.&WKDAY..T.AMAAUDIT(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(111,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=111,BLKSIZE=0)                               
+//**                                                                            
+//*AMATIME DD  DSN=DC08&SITE..PFK42.&WKDAY..T.AMATIME(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(71,(20,10),RLSE),AVGREC=K,                                
+//*            DCB=(RECFM=FB,LRECL=71,BLKSIZE=0)                                
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** SITE O - CREATE LIST OF UCM DATASETS/VOLSERS FROM GDG GROUP                
+//**--------------------------------------------------------------------------- 
+//*S060    EXEC PGM=DC08K42A,COND=(0,NE)                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//**--------GDG BASE - USED TO CREATE LIST OF FILES FOR NEXT STEP               
+//**------- (FREE DSET AFTER USE, IN CASE C:D NEEDS TO WRITE A FILE             
+//*IUCM    DD  DSN=QA01O.XFA00.UCMAMA,                                          
+//*            DISP=SHR,                                                        
+//*            FREE=CLOSE                                                       
+//**--------GDG BASE CONTAINING ANY EXTRA DATA THAT NEEDS TO BE LOADED          
+//*IXTRA   DD  DSN=DC08O.PFK42.AMAXTR,                                          
+//*            DISP=(OLD,KEEP,KEEP)                                             
+//**                                                                            
+//**--------OUTPUT: LIST OF FILES AND VOLSERS IN GDG GROUPS                     
+//*OLIST   DD  DSN=DC08&SITE..PFK42O.UCM.DSETLIST(+1),                          
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(40,(100,50),RLSE),                                        
+//*            AVGREC=K,                                                        
+//*            DCB=(SYS2.GDG,RECFM=FB,LRECL=40,BLKSIZE=0,DSORG=PS)              
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** PROCESS SITE O USAGE FILES                                                 
+//** USE THE DATASET LIST CREATED IN PRECEDING STEP TO DYNAMICALLY              
+//** ALLOCATE AND PROCESS FILES THAT HAVE NOT BEEN PROCESSED.                   
+//** (IF DSET ID IS IN AMA_AUDIT TABLE THEN IT HAS ALREADY BEEN                 
+//** BEEN PROCESSED).                                                           
+//**--------------------------------------------------------------------------- 
+//*S065    EXEC PGM=DC08K42B,REGION=40M,COND=(0,NE),PARM='&TLOGON',             
+//*         TIME=NOLIMIT                                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                            
+//**---- LIST OF UCM GDG'S CREATED IN PREVIOUS STEP---                          
+//*DSETLIST DD DSN=DC08&SITE..PFK42O.UCM.DSETLIST(&GDGO),                       
+//*            DISP=SHR                                                         
+//**                                                                            
+//**--(THE AMAIN DD WILL BE DYNAMICALLY ALLOCATED BASED ON DSETLIST)            
+//**AMAIN   DD  DSN=???                                                         
+//**                                                                            
+//**--- OUTPUT LOAD FILES --------------------------------                      
+//*AMAORIG DD  DSN=DC08&SITE..PFK42.&WKDAY..O.AMAORIG(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMATERM DD  DSN=DC08&SITE..PFK42.&WKDAY..O.AMATERM(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMAUNDEF DD DSN=DC08&SITE..PFK42.&WKDAY..O.AMAUNDEF(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(113,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=113,BLKSIZE=0)                               
+//**                                                                            
+//*AMAAUDIT DD DSN=DC08&SITE..PFK42.&WKDAY..O.AMAAUDIT(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(111,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=111,BLKSIZE=0)                               
+//**                                                                            
+//*AMATIME DD  DSN=DC08&SITE..PFK42.&WKDAY..O.AMATIME(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(71,(20,10),RLSE),AVGREC=K,                                
+//*            DCB=(RECFM=FB,LRECL=71,BLKSIZE=0)                                
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** SITE P - CREATE LIST OF UCM DATASETS/VOLSERS FROM GDG GROUP                
+//**--------------------------------------------------------------------------- 
+//*S070    EXEC PGM=DC08K42A,COND=(0,NE)                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//**--------GDG BASE - USED TO CREATE LIST OF FILES FOR NEXT STEP               
+//**------- (FREE DSET AFTER USE, IN CASE C:D NEEDS TO WRITE A FILE             
+//*IUCM    DD  DSN=QA01P.XFA00.UCMAMA,                                          
+//*            DISP=SHR,                                                        
+//*            FREE=CLOSE                                                       
+//**--------GDG BASE CONTAINING ANY EXTRA DATA THAT NEEDS TO BE LOADED          
+//*IXTRA   DD  DSN=DC08P.PFK42.AMAXTR,                                          
+//*            DISP=(OLD,KEEP,KEEP)                                             
+//**                                                                            
+//**--------OUTPUT: LIST OF FILES AND VOLSERS IN GDG GROUPS                     
+//*OLIST   DD  DSN=DC08&SITE..PFK42P.UCM.DSETLIST(+1),                          
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(40,(100,50),RLSE),                                        
+//*            AVGREC=K,                                                        
+//*            DCB=(SYS2.GDG,RECFM=FB,LRECL=40,BLKSIZE=0,DSORG=PS)              
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** PROCESS SITE P USAGE FILES                                                 
+//** USE THE DATASET LIST CREATED IN PRECEDING STEP TO DYNAMICALLY              
+//** ALLOCATE AND PROCESS FILES THAT HAVE NOT BEEN PROCESSED.                   
+//** (IF DSET ID IS IN AMA_AUDIT TABLE THEN IT HAS ALREADY BEEN                 
+//** BEEN PROCESSED).                                                           
+//**--------------------------------------------------------------------------- 
+//*S075    EXEC PGM=DC08K42B,REGION=40M,COND=(0,NE),PARM='&TLOGON',             
+//*         TIME=NOLIMIT                                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                            
+//**---- LIST OF UCM GDG'S CREATED IN PREVIOUS STEP---                          
+//*DSETLIST DD DSN=DC08&SITE..PFK42P.UCM.DSETLIST(&GDGP),                       
+//*            DISP=SHR                                                         
+//**                                                                            
+//**--(THE AMAIN DD WILL BE DYNAMICALLY ALLOCATED BASED ON DSETLIST)            
+//**AMAIN   DD  DSN=???                                                         
+//**                                                                            
+//**--- OUTPUT LOAD FILES --------------------------------                      
+//*AMAORIG DD  DSN=DC08&SITE..PFK42.&WKDAY..P.AMAORIG(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMATERM DD  DSN=DC08&SITE..PFK42.&WKDAY..P.AMATERM(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMAUNDEF DD DSN=DC08&SITE..PFK42.&WKDAY..P.AMAUNDEF(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(113,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=113,BLKSIZE=0)                               
+//**                                                                            
+//*AMAAUDIT DD DSN=DC08&SITE..PFK42.&WKDAY..P.AMAAUDIT(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(111,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=111,BLKSIZE=0)                               
+//**                                                                            
+//*AMATIME DD  DSN=DC08&SITE..PFK42.&WKDAY..P.AMATIME(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(71,(20,10),RLSE),AVGREC=K,                                
+//*            DCB=(RECFM=FB,LRECL=71,BLKSIZE=0)                                
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** SITE Q - CREATE LIST OF UCM DATASETS/VOLSERS FROM GDG GROUP                
+//**--------------------------------------------------------------------------- 
+//*S080    EXEC PGM=DC08K42A,COND=(0,NE)                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//**--------GDG BASE - USED TO CREATE LIST OF FILES FOR NEXT STEP               
+//**------- (FREE DSET AFTER USE, IN CASE C:D NEEDS TO WRITE A FILE             
+//*IUCM    DD  DSN=QA01Q.XFA00.UCMAMA,                                          
+//*            DISP=SHR,                                                        
+//*            FREE=CLOSE                                                       
+//**--------GDG BASE CONTAINING ANY EXTRA DATA THAT NEEDS TO BE LOADED          
+//*IXTRA   DD  DSN=DC08Q.PFK42.AMAXTR,                                          
+//*            DISP=(OLD,KEEP,KEEP)                                             
+//**                                                                            
+//**--------OUTPUT: LIST OF FILES AND VOLSERS IN GDG GROUPS                     
+//*OLIST   DD  DSN=DC08&SITE..PFK42Q.UCM.DSETLIST(+1),                          
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(40,(100,50),RLSE),                                        
+//*            AVGREC=K,                                                        
+//*            DCB=(SYS2.GDG,RECFM=FB,LRECL=40,BLKSIZE=0,DSORG=PS)              
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** PROCESS SITE Q USAGE FILES                                                 
+//** USE THE DATASET LIST CREATED IN PRECEDING STEP TO DYNAMICALLY              
+//** ALLOCATE AND PROCESS FILES THAT HAVE NOT BEEN PROCESSED.                   
+//** (IF DSET ID IS IN AMA_AUDIT TABLE THEN IT HAS ALREADY BEEN                 
+//** BEEN PROCESSED).                                                           
+//**--------------------------------------------------------------------------- 
+//*S085    EXEC PGM=DC08K42B,REGION=40M,COND=(0,NE),PARM='&TLOGON',             
+//*         TIME=NOLIMIT                                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                            
+//**---- LIST OF UCM GDG'S CREATED IN PREVIOUS STEP---                          
+//*DSETLIST DD DSN=DC08&SITE..PFK42Q.UCM.DSETLIST(&GDGQ),                       
+//*            DISP=SHR                                                         
+//**                                                                            
+//**--(THE AMAIN DD WILL BE DYNAMICALLY ALLOCATED BASED ON DSETLIST)            
+//**AMAIN   DD  DSN=???                                                         
+//**                                                                            
+//**--- OUTPUT LOAD FILES --------------------------------                      
+//*AMAORIG DD  DSN=DC08&SITE..PFK42.&WKDAY..Q.AMAORIG(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMATERM DD  DSN=DC08&SITE..PFK42.&WKDAY..Q.AMATERM(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMAUNDEF DD DSN=DC08&SITE..PFK42.&WKDAY..Q.AMAUNDEF(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(113,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=113,BLKSIZE=0)                               
+//**                                                                            
+//*AMAAUDIT DD DSN=DC08&SITE..PFK42.&WKDAY..Q.AMAAUDIT(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(111,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=111,BLKSIZE=0)                               
+//**                                                                            
+//*AMATIME DD  DSN=DC08&SITE..PFK42.&WKDAY..Q.AMATIME(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(71,(20,10),RLSE),AVGREC=K,                                
+//*            DCB=(RECFM=FB,LRECL=71,BLKSIZE=0)                                
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** SITE R - CREATE LIST OF UCM DATASETS/VOLSERS FROM GDG GROUP                
+//**--------------------------------------------------------------------------- 
+//*S090    EXEC PGM=DC08K42A,COND=(0,NE)                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//**--------GDG BASE - USED TO CREATE LIST OF FILES FOR NEXT STEP               
+//**------- (FREE DSET AFTER USE, IN CASE C:D NEEDS TO WRITE A FILE             
+//*IUCM    DD  DSN=QA01R.XFA00.UCMAMA,                                          
+//*            DISP=SHR,                                                        
+//*            FREE=CLOSE                                                       
+//**--------GDG BASE CONTAINING ANY EXTRA DATA THAT NEEDS TO BE LOADED          
+//*IXTRA   DD  DSN=DC08R.PFK42.AMAXTR,                                          
+//*            DISP=(OLD,KEEP,KEEP)                                             
+//**                                                                            
+//**--------OUTPUT: LIST OF FILES AND VOLSERS IN GDG GROUPS                     
+//*OLIST   DD  DSN=DC08&SITE..PFK42R.UCM.DSETLIST(+1),                          
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(40,(100,50),RLSE),                                        
+//*            AVGREC=K,                                                        
+//*            DCB=(SYS2.GDG,RECFM=FB,LRECL=40,BLKSIZE=0,DSORG=PS)              
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** PROCESS SITE R USAGE FILES                                                 
+//** USE THE DATASET LIST CREATED IN PRECEDING STEP TO DYNAMICALLY              
+//** ALLOCATE AND PROCESS FILES THAT HAVE NOT BEEN PROCESSED.                   
+//** (IF DSET ID IS IN AMA_AUDIT TABLE THEN IT HAS ALREADY BEEN                 
+//** BEEN PROCESSED).                                                           
+//**--------------------------------------------------------------------------- 
+//*S095    EXEC PGM=DC08K42B,REGION=40M,COND=(0,NE),PARM='&TLOGON',             
+//*         TIME=NOLIMIT                                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                            
+//**---- LIST OF UCM GDG'S CREATED IN PREVIOUS STEP---                          
+//*DSETLIST DD DSN=DC08&SITE..PFK42R.UCM.DSETLIST(&GDGR),                       
+//*            DISP=SHR                                                         
+//**                                                                            
+//**--(THE AMAIN DD WILL BE DYNAMICALLY ALLOCATED BASED ON DSETLIST)            
+//**AMAIN   DD  DSN=???                                                         
+//**                                                                            
+//**--- OUTPUT LOAD FILES --------------------------------                      
+//*AMAORIG DD  DSN=DC08&SITE..PFK42.&WKDAY..R.AMAORIG(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMATERM DD  DSN=DC08&SITE..PFK42.&WKDAY..R.AMATERM(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMAUNDEF DD DSN=DC08&SITE..PFK42.&WKDAY..R.AMAUNDEF(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(113,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=113,BLKSIZE=0)                               
+//**                                                                            
+//*AMAAUDIT DD DSN=DC08&SITE..PFK42.&WKDAY..R.AMAAUDIT(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(111,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=111,BLKSIZE=0)                               
+//**                                                                            
+//*AMATIME DD  DSN=DC08&SITE..PFK42.&WKDAY..R.AMATIME(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(71,(20,10),RLSE),AVGREC=K,                                
+//*            DCB=(RECFM=FB,LRECL=71,BLKSIZE=0)                                
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** SITE W - CREATE LIST OF UCM DATASETS/VOLSERS FROM GDG GROUP                
+//**--------------------------------------------------------------------------- 
+//*S100    EXEC PGM=DC08K42A,COND=(0,NE)                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//**--------GDG BASE - USED TO CREATE LIST OF FILES FOR NEXT STEP               
+//**------- (FREE DSET AFTER USE, IN CASE C:D NEEDS TO WRITE A FILE             
+//*IUCM    DD  DSN=QA01W.XFA00.UCMAMA,                                          
+//*            DISP=SHR,                                                        
+//*            FREE=CLOSE                                                       
+//**--------GDG BASE CONTAINING ANY EXTRA DATA THAT NEEDS TO BE LOADED          
+//*IXTRA   DD  DSN=DC08W.PFK42.AMAXTR,                                          
+//*            DISP=(OLD,KEEP,KEEP)                                             
+//**                                                                            
+//**--------OUTPUT: LIST OF FILES AND VOLSERS IN GDG GROUPS                     
+//*OLIST   DD  DSN=DC08&SITE..PFK42W.UCM.DSETLIST(+1),                          
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(40,(100,50),RLSE),                                        
+//*            AVGREC=K,                                                        
+//*            DCB=(SYS2.GDG,RECFM=FB,LRECL=40,BLKSIZE=0,DSORG=PS)              
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** PROCESS SITE W USAGE FILES                                                 
+//** USE THE DATASET LIST CREATED IN PRECEDING STEP TO DYNAMICALLY              
+//** ALLOCATE AND PROCESS FILES THAT HAVE NOT BEEN PROCESSED.                   
+//** (IF DSET ID IS IN AMA_AUDIT TABLE THEN IT HAS ALREADY BEEN                 
+//** BEEN PROCESSED).                                                           
+//**--------------------------------------------------------------------------- 
+//*S105    EXEC PGM=DC08K42B,REGION=40M,COND=(0,NE),PARM='&TLOGON',             
+//*         TIME=NOLIMIT                                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                            
+//**---- LIST OF UCM GDG'S CREATED IN PREVIOUS STEP---                          
+//*DSETLIST DD DSN=DC08&SITE..PFK42W.UCM.DSETLIST(&GDGW),                       
+//*            DISP=SHR                                                         
+//**                                                                            
+//**--(THE AMAIN DD WILL BE DYNAMICALLY ALLOCATED BASED ON DSETLIST)            
+//**AMAIN   DD  DSN=???                                                         
+//**                                                                            
+//**--- OUTPUT LOAD FILES --------------------------------                      
+//*AMAORIG DD  DSN=DC08&SITE..PFK42.&WKDAY..W.AMAORIG(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMATERM DD  DSN=DC08&SITE..PFK42.&WKDAY..W.AMATERM(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMAUNDEF DD DSN=DC08&SITE..PFK42.&WKDAY..W.AMAUNDEF(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(113,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=113,BLKSIZE=0)                               
+//**                                                                            
+//*AMAAUDIT DD DSN=DC08&SITE..PFK42.&WKDAY..W.AMAAUDIT(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(111,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=111,BLKSIZE=0)                               
+//**                                                                            
+//*AMATIME DD  DSN=DC08&SITE..PFK42.&WKDAY..W.AMATIME(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(71,(20,10),RLSE),AVGREC=K,                                
+//*            DCB=(RECFM=FB,LRECL=71,BLKSIZE=0)                                
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** SITE X - CREATE LIST OF UCM DATASETS/VOLSERS FROM GDG GROUP                
+//**--------------------------------------------------------------------------- 
+//*S110    EXEC PGM=DC08K42A,COND=(0,NE)                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//**--------GDG BASE - USED TO CREATE LIST OF FILES FOR NEXT STEP               
+//**------- (FREE DSET AFTER USE, IN CASE C:D NEEDS TO WRITE A FILE             
+//*IUCM    DD  DSN=QA01X.XFA00.UCMAMA,                                          
+//*            DISP=SHR,                                                        
+//*            FREE=CLOSE                                                       
+//**--------GDG BASE CONTAINING ANY EXTRA DATA THAT NEEDS TO BE LOADED          
+//*IXTRA   DD  DSN=DC08X.PFK42.AMAXTR,                                          
+//*            DISP=(OLD,KEEP,KEEP)                                             
+//**                                                                            
+//**--------OUTPUT: LIST OF FILES AND VOLSERS IN GDG GROUPS                     
+//*OLIST   DD  DSN=DC08&SITE..PFK42X.UCM.DSETLIST(+1),                          
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(40,(100,50),RLSE),                                        
+//*            AVGREC=K,                                                        
+//*            DCB=(SYS2.GDG,RECFM=FB,LRECL=40,BLKSIZE=0,DSORG=PS)              
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** PROCESS SITE X USAGE FILES                                                 
+//** USE THE DATASET LIST CREATED IN PRECEDING STEP TO DYNAMICALLY              
+//** ALLOCATE AND PROCESS FILES THAT HAVE NOT BEEN PROCESSED.                   
+//** (IF DSET ID IS IN AMA_AUDIT TABLE THEN IT HAS ALREADY BEEN                 
+//** BEEN PROCESSED).                                                           
+//**--------------------------------------------------------------------------- 
+//*S115    EXEC PGM=DC08K42B,REGION=40M,COND=(0,NE),PARM='&TLOGON',             
+//*         TIME=NOLIMIT                                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                            
+//**---- LIST OF UCM GDG'S CREATED IN PREVIOUS STEP---                          
+//*DSETLIST DD DSN=DC08&SITE..PFK42X.UCM.DSETLIST(&GDGX),                       
+//*            DISP=SHR                                                         
+//**                                                                            
+//**--(THE AMAIN DD WILL BE DYNAMICALLY ALLOCATED BASED ON DSETLIST)            
+//**AMAIN   DD  DSN=???                                                         
+//**                                                                            
+//**--- OUTPUT LOAD FILES --------------------------------                      
+//*AMAORIG DD  DSN=DC08&SITE..PFK42.&WKDAY..X.AMAORIG(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMATERM DD  DSN=DC08&SITE..PFK42.&WKDAY..X.AMATERM(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMAUNDEF DD DSN=DC08&SITE..PFK42.&WKDAY..X.AMAUNDEF(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(113,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=113,BLKSIZE=0)                               
+//**                                                                            
+//*AMAAUDIT DD DSN=DC08&SITE..PFK42.&WKDAY..X.AMAAUDIT(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(111,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=111,BLKSIZE=0)                               
+//**                                                                            
+//*AMATIME DD  DSN=DC08&SITE..PFK42.&WKDAY..X.AMATIME(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(71,(20,10),RLSE),AVGREC=K,                                
+//*            DCB=(RECFM=FB,LRECL=71,BLKSIZE=0)                                
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** SITE Y - CREATE LIST OF UCM DATASETS/VOLSERS FROM GDG GROUP                
+//**--------------------------------------------------------------------------- 
+//*S120    EXEC PGM=DC08K42A,COND=(0,NE)                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//**--------GDG BASE - USED TO CREATE LIST OF FILES FOR NEXT STEP               
+//**------- (FREE DSET AFTER USE, IN CASE C:D NEEDS TO WRITE A FILE             
+//*IUCM    DD  DSN=QA01Y.XFA00.UCMAMA,                                          
+//*            DISP=SHR,                                                        
+//*            FREE=CLOSE                                                       
+//**--------GDG BASE CONTAINING ANY EXTRA DATA THAT NEEDS TO BE LOADED          
+//*IXTRA   DD  DSN=DC08Y.PFK42.AMAXTR,                                          
+//*            DISP=(OLD,KEEP,KEEP)                                             
+//**                                                                            
+//**--------OUTPUT: LIST OF FILES AND VOLSERS IN GDG GROUPS                     
+//*OLIST   DD  DSN=DC08&SITE..PFK42Y.UCM.DSETLIST(+1),                          
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(40,(100,50),RLSE),                                        
+//*            AVGREC=K,                                                        
+//*            DCB=(SYS2.GDG,RECFM=FB,LRECL=40,BLKSIZE=0,DSORG=PS)              
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**--------------------------------------------------------------------------- 
+//** PROCESS SITE Y USAGE FILES                                                 
+//** USE THE DATASET LIST CREATED IN PRECEDING STEP TO DYNAMICALLY              
+//** ALLOCATE AND PROCESS FILES THAT HAVE NOT BEEN PROCESSED.                   
+//** (IF DSET ID IS IN AMA_AUDIT TABLE THEN IT HAS ALREADY BEEN                 
+//** BEEN PROCESSED).                                                           
+//**--------------------------------------------------------------------------- 
+//*S125    EXEC PGM=DC08K42B,REGION=40M,COND=(0,NE),PARM='&TLOGON',             
+//*         TIME=NOLIMIT                                                        
+//*STEPLIB DD  DSN=D000.&COBTEST..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&COBPROD..LOADLIB,                                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                            
+//**---- LIST OF UCM GDG'S CREATED IN PREVIOUS STEP---                          
+//*DSETLIST DD DSN=DC08&SITE..PFK42Y.UCM.DSETLIST(&GDGY),                       
+//*            DISP=SHR                                                         
+//**                                                                            
+//**--(THE AMAIN DD WILL BE DYNAMICALLY ALLOCATED BASED ON DSETLIST)            
+//**AMAIN   DD  DSN=???                                                         
+//**                                                                            
+//**--- OUTPUT LOAD FILES --------------------------------                      
+//*AMAORIG DD  DSN=DC08&SITE..PFK42.&WKDAY..Y.AMAORIG(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMATERM DD  DSN=DC08&SITE..PFK42.&WKDAY..Y.AMATERM(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(110,(50,2),RLSE),AVGREC=M,                                
+//*            DCB=(RECFM=FB,LRECL=110,BLKSIZE=0)                               
+//**                                                                            
+//*AMAUNDEF DD DSN=DC08&SITE..PFK42.&WKDAY..Y.AMAUNDEF(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(113,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=113,BLKSIZE=0)                               
+//**                                                                            
+//*AMAAUDIT DD DSN=DC08&SITE..PFK42.&WKDAY..Y.AMAAUDIT(+1),                     
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(111,(20,10),RLSE),AVGREC=K,                               
+//*            DCB=(RECFM=FB,LRECL=111,BLKSIZE=0)                               
+//**                                                                            
+//*AMATIME DD  DSN=DC08&SITE..PFK42.&WKDAY..Y.AMATIME(+1),                      
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UNIT1,                                                     
+//*            VOL=(,,,20),                                                     
+//*            LABEL=RETPD=4,                                                   
+//*            DATACLAS=DCTPILRG,                                               
+//****         SPACE=(71,(20,10),RLSE),AVGREC=K,                                
+//*            DCB=(RECFM=FB,LRECL=71,BLKSIZE=0)                                
+//**                                                                            
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSPUNCH DD SYSOUT=&MSG                                                      
+//*SYSTSIN DD  DUMMY                                                            
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSDBOUT DD SYSOUT=&MSG                                                      
+//*SYSABOUT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***************************************************************************** 
+//**       END OF PROC DC08K42                                                  
+//***************************************************************************** 
+  

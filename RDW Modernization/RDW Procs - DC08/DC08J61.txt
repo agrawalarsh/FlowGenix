@@ -1,0 +1,182 @@
+//DC08J61  PROC DUMP='D,HOLD=YES',                                              
+//             SITE=D,    THE CURRENT PROCESSING SITE (D OR U)                  
+//             RAO='?',   RAO THE FILE CAME FROM                                
+//             PLIB=LP,                                                         
+//             TLIB=LP,                                                         
+//             GDG='+1',                                                        
+//             MSG='*'                                                          
+//*                                                                             
+//*******************************************************************           
+//* PROC DC08J61 - TRANSFORM AND LOAD THE MSNS REPORT FROM RAO'S                
+//* TO TERADATA TABLE.                                                          
+//*                                                                             
+//* THE RECEIPT OF A MSNS REPORT FROM  RAO JOB DC08J60 WILL                     
+//* KICK OFF JOB DC08J61? (WHERE ? IS THE SITE CODE).                           
+//* THIS PROC USES REXX TO SELECT THE DATA OFF THE REPORT AND                   
+//* CREATE A LOAD FILE THAT IS LOADED INTO ICSMABS.MSNS_MP10522.                
+//* THE REXX PGM USES POSITIONS IN THE REPORT TO PICK OFF THE DATA              
+//* IF THE REPORT FORMAT CHANGES THIS PROGRAM WON'T WORK!                       
+//*                                                                             
+//*                                                                             
+//* 10/2001 SANG KIM - INITIAL CREATION                                         
+//* 11/2001 C. SIMPSON - CHANGED STEPS TO READ 1 RAO FILE AT A TIME.            
+//*         CHANGED REXX STEP TO SEND ARGUMENTS AND CALL REXX.                  
+//*         FIXED MLOAD PARM TO CHECK FOR ERRORS.                               
+//*         ADDED STEP TO CREATE A BACKUP OF THE LOAD FILE.                     
+//*         ADDED COMMENTS.                                                     
+//*                                                                             
+//*******************************************************************           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* DELETE EXISTING DATASETS                                                    
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S010DEL  EXEC PGM=IEFBR14                                                     
+//MSNS1    DD  DSN=DC08&SITE..PFJ61&RAO..MSNS,                                  
+//             DISP=(MOD,DELETE)                                                
+//*                                                                             
+//MSNS2    DD  DSN=DC08&SITE..PFJ61&RAO..MSNSLOAD,                              
+//             DISP=(MOD,DELETE)                                                
+//*                                                                             
+//*---------------------------------------------------------------------        
+//*  COPY THE RAO FILE TO A NON GDG                                             
+//*  (I COULDN'T GET REXX TO ALLOCATE THE GDG FOR INPUT)                        
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S020CPY  EXEC PGM=IEBGENER,COND=(0,NE),DYNAMNBR=80,REGION=2048K               
+//SYSIN    DD  DUMMY                                                            
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUT1   DD  DSN=DC08&SITE..XFJ60&RAO..MSNS(0),                               
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSUT2   DD  DSN=DC08&SITE..PFJ61&RAO..MSNS,                                  
+//             DISP=(,CATLG,DELETE),                                            
+//             DCB=(BLKSIZE=0,LRECL=133,RECFM=FBA),                             
+//             SPACE=(TRK,(1,1),RLSE),                                          
+//             UNIT=SYSDA                                                       
+//*                                                                             
+//*---------------------------------------------------------------------        
+//*  ALLOCATE DATASET OUTPUT FROM REXX PGM                                      
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S030ALOC EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//DD1      DD  DSN=DC08&SITE..PFJ61&RAO..MSNSLOAD,                              
+//             DISP=(,CATLG,DELETE),                                            
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE),                                          
+//             DCB=(BLKSIZE=0,LRECL=86,DSORG=PS,RECFM=FB)                       
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* EXEC REXX TO CREATE LOAD FILE FROM REPORT                                   
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S040REXX EXEC PGM=IKJEFT01,PARM='DC08J61R &RAO &SITE',COND=(0,NE)             
+//SYSEXEC  DD  DSN=D000.&PLIB..PARMLIB,                                         
+//             DISP=SHR                                                         
+//SYSTSPRT DD  SYSOUT=*                                                         
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSIN    DD  DUMMY                                                            
+//SYSTSIN  DD  DUMMY                                                            
+//*                                                                             
+//*--------------------------------------------------------------------         
+//* DROP SECONDARY INDICES ON ICSMABS.MSNS_MP10522                              
+//*--------------------------------------------------------------------         
+//*                                                                             
+//S050IND  EXEC PGM=BTQMAIN,COND=(0,NE)                                         
+//STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                         
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J611),                               
+//             DISP=SHR                                                         
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//*--------------------------------------------------------------------         
+//*  MLOAD EXPORTED MSNS DATA TO ICSMABS.MSNS_MP10522 TABLE                     
+//*--------------------------------------------------------------------         
+//*                                                                             
+//S060LOAD EXEC PGM=MLOAD,COND=(0,NE)                                           
+//STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                         
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J612),                               
+//             DISP=SHR                                                         
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//DATAIN   DD  DSN=DC08&SITE..PFJ61&RAO..MSNSLOAD,                              
+//             DISP=SHR                                                         
+//*                                                                             
+//*--------------------------------------------------------------------         
+//* MATCH THE ACNA TO THE ICSMABS.GAC_ACNA.ACNA TO GET A NEW GAC                
+//* WHEN THE CURRENT GAC IS CAP OR GEN.                                         
+//*--------------------------------------------------------------------         
+//*                                                                             
+//S060UPD  EXEC PGM=BTQMAIN,COND=(0,NE)                                         
+//STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                         
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J615),                               
+//             DISP=SHR                                                         
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//*--------------------------------------------------------------------         
+//* CREATE SECONDARY INDICES AND COLLECT STATISTICS                             
+//*--------------------------------------------------------------------         
+//*                                                                             
+//S070NDX  EXEC PGM=BTQMAIN,COND=(0,NE)                                         
+//STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                         
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J613),                               
+//             DISP=SHR                                                         
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//*--------------------------------------------------------------------         
+//* CREATE VIEW VICSMABS.MSNS_MP10522                                           
+//*--------------------------------------------------------------------         
+//*                                                                             
+//S080VIEW EXEC PGM=BTQMAIN,COND=(0,NE)                                         
+//STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                         
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J614),                               
+//             DISP=SHR                                                         
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//*---------------------------------------------------------------------        
+//*  COPY THE LOAD FILE TO A BACKKUP                                            
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S090BU1  EXEC PGM=IEBGENER,COND=(0,NE),DYNAMNBR=80,REGION=2048K               
+//SYSIN    DD  DUMMY                                                            
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUT1   DD  DSN=DC08&SITE..PFJ61&RAO..MSNSLOAD,                              
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSUT2   DD  DSN=DC08&SITE..BU1.PFJ61&RAO..MSNSLOAD(&GDG),                    
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA                                                       
+//*                                                                             
+//*                                                                             
+//**************************************************************                
+//*    END OF PROC                                                              
+//**************************************************************                
+  

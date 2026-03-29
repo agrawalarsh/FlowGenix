@@ -1,0 +1,1647 @@
+//***************************************************************               
+//**      ECARS/BBFB COMPUTE CONTRACT CREDITS                                   
+//**                                                                            
+//**      11/2007 - CS6266 INITIAL                                              
+//**      10/2008 - PHASE 2                                                     
+//**      02/2009 - PRICE FLEX                                                  
+//**      05/2009 - SET WEST 'FIRST 10 MILES FREE' USOC CONTRACT RATE           
+//**                TO ZERO (CHG PARM DC08Z10J THAT COMPUTES CREDITS)           
+//**      09/23/2009 - FIX NULL IN OCC TOTAL_MILES (SET TO ZERO)                
+//**      06/04/2010 CDS - ADD STEP FOR FLAT RATE (PID 231019)                  
+//**      201508  CS6266 - ADD STEPS AT END FOR PENDING (NOT APPROVED)          
+//**                       CONTRACT RPT                                         
+//**      20150915 CS6266 - FIX JCL ERROR, COND CODE CHECK IN                   
+//**        IN NEW EMAIL STEPS HAD WRONG STEP NUM                               
+//**                                                                            
+//** COMPUTE ECARS(BBFB/PC) CREDITS BASED ON CABS REVENUE                       
+//** FOR CNUMS UNDER CONTRACT FOR ALL ATT REGIONS. THE SOURCE OF                
+//** REVENUE IS IN ECARSDB.PC_BILLING_INFORMATION (RECURRING REV)               
+//** AND ECARSDB.PC_BILLING_OCC (OCC REV). THESE TABLES ARE LOADED              
+//** WITH PREVIOUS WEEKS' BILLING REVENUE BY UNIX SCRIPTS.                      
+//** CONTRACT SPECIFICATIONS ARE IN ECARSDB.PC_CONTRACT_X TABLES.               
+//** JOB DC08Z13 TRANSMITS THE CABS (SE REGION B) CREDITS TO                    
+//** MABS, AND THE CREDITS FOR OTHER REGIONS ARE TRANSMITTED                    
+//** TO WEBTAXI VIA A UNIX SCRIPT.                                              
+//**                                                                            
+//** THIS WEEKLY JOB PROCESSES ALL BILL PERIODS FOR ALL REGIONS                 
+//** THAT HAVE NOT PREVIOUSLY BEEN PROCESSED.                                   
+//** ------------------------------------------------------------               
+//** TO RERUN DATA FOR A BILL DATE/REGION, DO THE FOLLOWING:                    
+//** 1. DELETE THE RECS TO BE RERUN BY BILL DATE AND REGION                     
+//**   FROM THE FOLLOWING TABLES:                                               
+//**      ECARSDB.PC_ELIGIBLE_CREDIT                                            
+//**      ECARSDB.PC_NON_ELIGIBLE_CREDIT                                        
+//**      ECARSDB.PC_ERROR_CREDIT (NOT USED AS OF 10/2008)                      
+//**      ECARSDB.PC_PROCESSED_BILL_DATES                                       
+//** 2. RUN DC08Z10                                                             
+//** (DATA CAN ONLY BE RE-PROCESSED BY BILL DATE/REGION. IF                     
+//** OTHER LEVELS OF CREDITS NEED TO BE COMPUTED, RE-RUN CREDITS AT             
+//** BILL DATE/REGION LEVEL WITHOUT DELETING EXISTING CREDITS FROM              
+//** PERM TABLES THEN LET THIS JOB GO DOWN IN THE 'DUP' STEP.                   
+//** AT THIS POINT, YOU CAN DELETE FROM THE TMP CREDIT TABLE                    
+//** THE CREDITS THAT AREN'T BEING RERUN AND DELETE FROM THE PERM               
+//** TABLES THE CREDITS THAT ARE BEING RERUN THEN RESTART AFTER THE             
+//** 'DUP' STEP (NOT RECOMMENDED; RUN AT YOUR OWN RISK!!!)).                    
+//** --------------------------------------------------------------             
+//** 2008/07/28 CDS: CHANGES FOR PHASE 2 (GENERAL REWRITE OF ALL STEPS)         
+//** - POPULATE ACCOUNT CODE FROM REVENUE INSTEAD OF REFERENCE TABLE            
+//** - ALLOW COUNTING OF RINGS/CIRCUITS (NON-RINGS)                             
+//** - ALLOW NONCOTERMINUS TERMS (BASED ON USOC DATE & TERM INSTEAD OF          
+//**  CONTRACT DATES)                                                           
+//** - INCLUDE BIP LOGIC IN CREDIT CALCULATIONS FOR RATE_FORMAT_TYPE            
+//**  OF 'C' (USOC RATE) OR 'K' (COMBO) ADDITIONAL SERVICE                      
+//** - FOR RATE_FORMAT_TYPE = 'P', ALLOW A DIFFERENT PERCENT FOR                
+//**  MILEAGE USOCS                                                             
+//** - ADD CREDIT CALCULATION FOR BUNDLED AND COMBO CONTRACTS                   
+//** - CALCULATE FUSF CREDITS                                                   
+//** - ADD DATA ON NOTES FIELDS TO IDENTIFY MRC VS OCC CREDITS                  
+//**                                                                            
+//** 2008/10/25 MW: CHANGES FOR PHASE 2 (REPORTS), PRIMARILY THE                
+//**                SPLIT BETWEEN WHOLESALE VS. RETAIL DATA                     
+//**                                                                            
+//** 2009/01/08 MW: PRICE FLEX CHANGES                                          
+//**                                                                            
+//** 2009/05/13 CS:  CHANGE LOGIC THAT COMPUTES CREDITS TO SET                  
+//** CONTRACT RATE TO 0 IF IT IS A 'FIRST 10 MILES FREE' USOC.                  
+//** SEE STEP S200RATE FOR MORE COMMENTS.                                       
+//**                                                                            
+//** 09/23/2009 CS:  ADD STEP BEFORE CREDITS ARE COMPUTED TO CHECK              
+//** FOR OCC'S WITH NULL IN TOTAL_MILES, CREATE RPT AND SET TO ZERO             
+//**                                                                            
+//** 06/04/2011 CDS PID 231019 - ADD STEP S450 TO COMPUTE FLAT RATE             
+//**    CREDIT/DEBIT                                                            
+//**                                                                            
+//** 07/28/2011 CDS TT 000000139555403 FIX NULL DISC_TS IN USOC TABLE           
+//**  AND SEND EMAIL. SEE PARM IN S007 STEPS FOR DETAILS.                       
+//**                                                                            
+//** 2013/05 (CS6266) PID 252532A PROCESS PIU=0 (INTRASTATE REV)                
+//** FOR ASE (AT&T SWITCHED ETHERNET)                                           
+//** - THE PROC DIDN'T CHANGE (EXCEPT FOR EMAIL ADDRESS)                        
+//**  BUT PARMS CHANGED TO ACCEPT 3 NEW                                         
+//**  FIELDS TO PROCESS INTRASTATE REV (PIU=0):                                 
+//**  USOC_INTRASTATE_REV, USOC_TOTAL_REV, CIRCUIT_PIU.                         
+//**  A NEW CONTRACT_TYPE OF 'ST' WAS ADDED AND CREDITS PROCESSED SAME          
+//**  AS 'ND' CONTRACTS EXCEPT FOR USING INTRASTATE REV AND                     
+//**  DIFFERENT ACCOUNT CODES.                                                  
+//**  AS NOTE, ECARS CAN PROCESS A CIRCUIT THAT HAS ONLY                        
+//**  INTERSTATE REV (PIU=100) OR INTERSTATE REV (PIU=0) BUT                    
+//**  NOT INTER AND INTRA REV ON SAME CIRCUIT.  (IF THIS CHANGES                
+//**  THEN THE LOGIC THAT CALCULATES OCC REV WILL NEED TO CHANGE).              
+//**  REPORTS WERE CHANGED TO DISPLAY 'USOC REV' INSTEAD OF                     
+//**  'USOC INTERSTATE REV'.                                                    
+//**                                                                            
+//** - CHANGE ECARS@BELLSOUTH.COM TO ECARS@ATT.COM                              
+//**                                                                            
+//** 201506 (CS6266) TT 199759914 CHANGED PARM DC08Z10J:                        
+//** - SET CREDIT AMOUNT TO 0.00 (ZERO) IF REVENUE = 0.00                       
+//**  FOR RATE_FORMAT_TYPE = 'C' (RECUR AND OCC'S)                              
+//**                                                                            
+//** 2015/08 CS6266 - ADD STEPS AT END FOR PENDING (NOT APPROVED)               
+//**                 CONTRACT RPT                                               
+//** - SHOW BILL DATES AND REV FOR CONTRACTS THAT WEREN'T APPROVED              
+//**   BY USER VIA GIU BEFORE CREDITS WHERE PROCESSED                           
+//**   (PARMS DC08Z117, DC08Z118)                                               
+//**                                                                            
+//** 2017/09 PR582K - 296577B - ADDED STEP S515CAC TO CALCULATE                 
+//**                           CAC ADJUSTMENTS                                  
+//**                                                                            
+//***********************************************************************       
+//**                                                                            
+//**                                                                            
+//DC08Z10 PROC                                                                  
+//*             MSGCLS='*',                                                     
+//*        COND003='S002TC.RC EQ 3',                                            
+//*        COND006='S005TC.RC EQ 3',                                            
+//*        COND007='S007NULL.RC EQ 3',                                          
+//*        COND610='S605CS.RC EQ 3',                                            
+//*        COND625='S620CS.RC EQ 3',                                            
+//*        COND640='S635CR.RC EQ 3',                                            
+//*        COND655='S650CR.RC EQ 3',                                            
+//*        COND670='S665CK.RC EQ 3',                                            
+//*        COND685='S680CK.RC EQ 3',                                            
+//*        COND700='S695CE.RC EQ 3',                                            
+//*        COND715='S710CE.RC EQ 3',                                            
+//*        COND730='S725NE.RC EQ 3',                                            
+//*        COND745='S740NE.RC EQ 3',                                            
+//*        COND760='S755EX.RC EQ 3',                                            
+//*        COND775='S770EX.RC EQ 3',                                            
+//*        COND785='S785EX.RC EQ 3',                                            
+//*        COND800='S800EX.RC EQ 3',                                            
+//*        DUMP='D,HOLD=YES',                                                   
+//*        NIWSITE=,                                                            
+//*        NIWLIB=LP,                                                           
+//*        PLIB=LP,                                                             
+//*        PRM003=DC08Z11A,                                                     
+//*        PRM006=DC08Z11B,                                                     
+//*        PRM007=DC08Z11P,                                                     
+//*        PRM610=DC08Z11C,                                                     
+//*        PRM625=DC08Z11D,                                                     
+//*        PRM640=DC08Z11E,                                                     
+//*        PRM655=DC08Z11F,                                                     
+//*        PRM670=DC08Z11G,                                                     
+//*        PRM685=DC08Z11H,                                                     
+//*        PRM700=DC08Z11I,                                                     
+//*        PRM715=DC08Z11J,                                                     
+//*        PRM730=DC08Z11K,                                                     
+//*        PRM745=DC08Z11L,                                                     
+//*        PRM760=DC08Z11M,                                                     
+//*        PRM775=DC08Z11N,                                                     
+//*        PRM785=DC08Z09C,  SAME DIST AS MON PENDING CON RPT                   
+//*        PRM800=DC08Z09D,  SAME DIST AS MON PENDING CON RPT                   
+//*        SITE='D'                                                             
+//**                                                                            
+//S005     EXEC PGM=IEFBR14                                                     
+//*---------------------------------------                                      
+//DD1      DD  DSN=DC08D.PFZ10.TERMCONT.TEMPFILE,                               
+//             DISP=(MOD,DELETE,DELETE)                                         
+//**=====================================================================       
+//**         REPORT STEPS:                                                      
+//**=====================================================================       
+//**                                                                            
+//***********************************************************************       
+//** S001DL DELETE OLD DATASET                                                  
+//***********************************************************************       
+//*S001DL  EXEC  PGM=IEFBR14                                            00024000
+//*DD1     DD  DSN=DC08&SITE..PFZ10.TERMCONT.R,                                 
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//***********************************************************************       
+//** S002TC CREATE TERMINATED CONTRACTS REPORT - RETAIL                         
+//** DON'T CHANGE THIS STEPNAME WITHOUT ALSO CHANGING THE RCFLIB.               
+//***********************************************************************       
+//*S002TC  EXEC  PGM=BTQMAIN,COND=(0,NE)                                00024000
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                               03267007
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z102),                               
+//*            DISP=SHR                                                         
+//*RPTOUT  DD  DSN=DC08&SITE..PFZ10.TERMCONT.R,                                 
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(110,(10,10),RLSE),                                        
+//*            LRECL=110,                                                       
+//*            BLKSIZE=0,                                                       
+//*            RECFM=FB,                                                        
+//*            DSORG=PS,                                                        
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** S003EM EMAIL TERMINATED CONTRACTS REPORT - RETAIL                          
+//***********************************************************************       
+//*Z01MAIL IF (&COND003) THEN                                                   
+//*S003EM  EXEC PGM=SN07OM3,COND=(3,LT),                                        
+//*           PARM=('CUID=DD:CUIDFILE',                                         
+//*           'F=ECARS@ATT.COM',                                                
+//*           'DSN=DC08&SITE..PFZ10.TERMCONT.R',                                
+//*           'S=RETL TERMINATED CONTRACTS')                                    
+//**                                                                            
+//*CUIDFILE DD DSN=DC08&SITE..LU.PARMLIB(&PRM003),                              
+//*            DISP=SHR                                                         
+//*Z01MAIL ENDIF                                                                
+//**                                                                            
+//***********************************************************************       
+//** S004DL DELETE OLD DATASET                                                  
+//***********************************************************************       
+//*S004DL  EXEC  PGM=IEFBR14,COND=(3,LT)                                00024000
+//*DD1     DD  DSN=DC08&SITE..PFZ10.TERMCONT.W,                                 
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//***********************************************************************       
+//** S005TC CREATE TERMINATED CONTRACTS REPORT - WHOLESALE                      
+//** DON'T CHANGE THIS STEPNAME WITHOUT ALSO CHANGING THE RCFLIB.               
+//***********************************************************************       
+//*S005TC  EXEC  PGM=BTQMAIN,COND=(3,LT)                                00024000
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                               03267007
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z107),                               
+//*            DISP=SHR                                                         
+//*RPTOUT  DD  DSN=DC08&SITE..PFZ10.TERMCONT.W,                                 
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(110,(10,10),RLSE),                                        
+//*            LRECL=110,                                                       
+//*            BLKSIZE=0,                                                       
+//*            RECFM=FB,                                                        
+//*            DSORG=PS,                                                        
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** S006EM EMAIL TERMINATED CONTRACTS REPORT - WHOLESALE                       
+//***********************************************************************       
+//*Z02MAIL IF (&COND006) THEN                                                   
+//*S006EM  EXEC PGM=SN07OM3,COND=(3,LT),                                        
+//*           PARM=('CUID=DD:CUIDFILE',                                         
+//*           'F=ECARS@ATT.COM',                                                
+//*           'DSN=DC08&SITE..PFZ10.TERMCONT.W',                                
+//*           'S=WHSL TERMINATED CONTRACTS')                                    
+//**                                                                            
+//*CUIDFILE DD DSN=DC08&SITE..LU.PARMLIB(&PRM006),                              
+//*            DISP=SHR                                                         
+//*Z02MAIL ENDIF                                                                
+//**                                                                            
+//**=====================================================================       
+//**         GET REVENUE/DETERMINE ELIGIBILITY STEPS:                           
+//**=====================================================================       
+//**                                                                            
+//***********************************************************************       
+//** CREATE REPORT THEN UPDATE USOC DISC_TS TO 99991231 IF USOC HAS             
+//** NULL IN DISC_TS OF PC_CONTRACT_USOC_RATE AND THE                           
+//** CONTRACT IS APPROVED IN PC_CONTRACT. SEE PARM FOR DETAILS                  
+//** THIS IS TO FIX DATA ERROR DUE TO BUG IN GUI CONTRACT TOOL.                 
+//***********************************************************************       
+//*S007DEL EXEC  PGM=IEFBR14,COND=(3,LT)                                00024000
+//*DD1     DD  DSN=DC08&SITE..PFZ10.RPT.NULLDISC,                               
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//*S007NULL EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z10T),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*RPTOUT  DD  DSN=DC08&SITE..PFZ10.RPT.NULLDISC,                               
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(85,(10,10),RLSE),                                         
+//*            LRECL=85,                                                        
+//*            BLKSIZE=0,                                                       
+//*            RECFM=FB,                                                        
+//*            DSORG=PS,                                                        
+//*            AVGREC=K                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//*Z007MAIL IF (&COND007) THEN                                                  
+//*S007EM  EXEC PGM=SN07OM3,COND=(3,LT),                                        
+//*           PARM=('CUID=DD:CUIDFILE',                                         
+//*           'F=ECARS@ATT.COM',                                                
+//*           'DSN=DC08&SITE..PFZ10.RPT.NULLDISC',                              
+//*           'S=WARNING - NULL USOC DISC_TS')                                  
+//**                                                                            
+//*CUIDFILE DD DSN=DC08&SITE..LU.PARMLIB(&PRM007),                              
+//*            DISP=SHR                                                         
+//*Z007MAIL ENDIF                                                               
+//**                                                                            
+//**                                                                            
+//***********************************************************************       
+//** INSERT BILL DATES BY REGION INTO TMP_PC_PROCESSED_BILL_PERIODS             
+//** TABLE. ALL BILL PERIODS/REGIONS THAT HAVE NOT BEEN PREVIOUSLY              
+//** PROCESSED WILL BE ADDED TO THE THIS TABLE.                                 
+//** CC OF 1400 MEANS THERE WERE NO BILL DATES TO PROCESS SO THE                
+//** REMAINING STEPS WON'T RUN.                                                 
+//** DON'T CHANGE THIS STEPNAME WITHOUT ALSO CHANGING THE RCFLIB.               
+//**                                                                            
+//** RESTART: THIS STEP CAN BE RESTARTED WITHOUT MANUAL INTERVENTION            
+//***********************************************************************       
+//*S010BD  EXEC PGM=BTQMAIN,COND=(3,LT)                                         
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z10A),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** EXTRACT RECURRING REVENUE INTO WRK CREDIT TABLE FOR CNUMS                  
+//** UNDER A CONTRACT.                                                          
+//** SET RECUR_OCC_TYPE SET TO 'R'.                                             
+//** INSERT CONTRACTED REVENUE AT THE CNUM (CUSTOMER) LEVEL INTO                
+//** THE PC_WRK_ELIGIBLE_CREDIT_01 TABLE FOR BILL DATE'S,REGIONS BEING          
+//** PROCESSED.                                                                 
+//**----------------------------------------------------------------            
+//** RESTART: THIS STEP CAN BE RESTARTED WITHOUT MANUAL INTERVENTION            
+//***********************************************************************       
+//*S020REVR EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z10B),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** VERIFY THAT RECUR REV IN TMP CREDIT TABLE MATCHES THE ORIGINAL             
+//** REVENUE IN BILLING INFORMATION TABLE. IF NO, HALT JOB AND                  
+//** RESOLVE POSSIBLE DUPLICATE IN CONTRACTS OR REVENUE.                        
+//**                                                                            
+//**----------------------------------------------------------------            
+//** RESTART: THIS STEP CAN BE RESTARTED WITHOUT MANUAL INTERVENTION            
+//***********************************************************************       
+//*S025VER1 EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z101),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** EXTRACT OCC REVENUE INTO WRK CREDIT TABLE FOR CNUMS UNDER CONTRACT.        
+//** SET RECUR_OCC_TYPE SET TO 'O'.                                             
+//** INSERT CONTRACTED REVENUE AT THE CNUM (CUSTOMER) LEVEL INTO                
+//** THE PC_TMP_ELIGIBLE_CREDIT TABLE FOR BILL DATES/REGIONS BEING              
+//** PROCESSED. THIS STEP ALSO VERIFIES THAT REVENUE INSERTED INTO              
+//** WRK CREDIT STILL MATCHES THE ORIGINAL REVENUE IN BILLING_OCC TABLE.        
+//**-------------------------------------------------------------------         
+//** RESTART: THIS STEP CAN BE RESTARTED WITHOUT MANUAL INTERVENTION            
+//***********************************************************************       
+//*S030REVO EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z10C),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** DETERMINE IF REVENUE IS ELIGIBLE BASED ON:                                 
+//** 1. CONTRACT EFF/EXP DATES IF CONTRACT IS COTERIMNUS                        
+//**   OR                                                                       
+//** 2. USOC DATE/TERM IF CONTRACT IS NON-COTERMINUS                            
+//**                                                                            
+//** IF REV NOT ELIGIBLE ADD REASON TO NOTES FIELD IN WRK CREDIT TABLE.         
+//** MOVE NONELIGIBLE RECORDS TO NONELIGIBLE TABLE.                             
+//** ----------------------------------------------------------------           
+//** RESTART: SEE COMMENTS IN PARM FOR RESTART INSTRUCTIONS                     
+//***********************************************************************       
+//*S040TERM EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z10D),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** COMPUTE CONTRACT MTH, YEAR, MTH END DATE, YR END DATE                      
+//**                                                                            
+//** RESTART: THIS STEP CAN BE RESTARTED WITHOUT MANUAL INTERVENTION            
+//***********************************************************************       
+//*S045MTYR EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z10E),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** DETERMINE IF REV IS ELIGIBLE BASED ON USOC AND OTHER MISC                  
+//** CONTRACT TERMS.                                                            
+//** IF REV NOT ELIGIBLE ADD REASON TO NOTES FIELD IN WRK CREDIT TABLE.         
+//** MOVE NON ELIG RECORDS TO WRK NON-ELIG TABLE.                               
+//**                                                                            
+//** 03/2009 ADDED CIRCUIT LEG ELIGIBILITY FOR PRICING FLEX CONTRACTS           
+//** ----------------------------------------------------------------           
+//** RESTART: SEE COMMENTS IN PARM FOR RESTART INSTRUCTIONS                     
+//***********************************************************************       
+//*S050ELIG EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z10F),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** VERIFY THAT RECUR REV IN WRK CREDIT TABLE MATCHES THE ORIGINAL             
+//** REVENUE IN BILLING INFORMATION TABLE. IF NO, HALT JOB AND                  
+//** RESOLVE POSSIBLE DUPLICATE IN CONTRACTS OR REVENUE.                        
+//**-------------------------------------------------------------------         
+//** RESTART: THIS STEP CAN BE RESTARTED WITHOUT MANUAL INTERVENTION            
+//***********************************************************************       
+//*S055VER2 EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z101),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** COUNT RECUR RINGS/CIRCUITS IF CONTRACT COUNT_IND = 'Y'.                    
+//** IF REV NOT ELIGIBLE ADD REASON TO NOTES FIELD IN WRK CREDIT TABLE.         
+//** NON ELIG RECORDS WILL BE MOVED TO WRK NON-ELIG TABLE LATER AFTER           
+//** OCC RING/CIRCUITS ARE COUNTED.                                             
+//** ----------------------------------------------------------------           
+//** RESTART: THIS STEP CAN BE RESTARTED WITHOUT MANUAL INTERVENTION            
+//***********************************************************************       
+//*S060CNTR EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z10G),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** VERIFY THAT RECUR REV IN WRK CREDIT TABLE MATCHES THE ORIGINAL             
+//** REVENUE IN BILLING INFORMATION TABLE. IF NO, HALT JOB AND                  
+//** RESOLVE POSSIBLE DUPLICATE IN CONTRACTS OR REVENUE.                        
+//** ----------------------------------------------------------------           
+//** RESTART: THIS STEP CAN BE RESTARTED WITHOUT MANUAL INTERVENTION            
+//***********************************************************************       
+//*S065VER3 EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z101),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** COUNT OCC RINGS/CIRCUITS IF CONTRACT COUNT_IND = 'Y'                       
+//** IF REV NOT ELIGIBLE ADD REASON TO NOTES FIELD IN WRK CREDIT TABLE.         
+//** NON ELIG RECORDS WILL BE MOVED TO WRK NON-ELIG TABLE LATER.                
+//** ----------------------------------------------------------------           
+//** RESTART: THIS STEP CAN BE RESTARTED WITHOUT MANUAL INTERVENTION            
+//***********************************************************************       
+//*S070CNTO EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z10H),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** MOVE RECUR AND OCC RINGS/CIRCUITS EXCEEDING COUNT                          
+//** SPECIFIED IN CONTRACT TO WRK NON ELIGIBLE TABLE.                           
+//** ----------------------------------------------------------------           
+//** RESTART: SEE COMMENTS IN PARM FOR RESTART INSTRUCTIONS                     
+//***********************************************************************       
+//*S080MOVC EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z10I),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** VERIFY THAT RECUR REV IN WRK CREDIT TABLE MATCHES THE ORIGINAL             
+//** REVENUE IN BILLING INFORMATION TABLE. IF NO, HALT JOB AND                  
+//** RESOLVE POSSIBLE DUPLICATE IN CONTRACTS OR REVENUE.                        
+//** ---------------------------------------------------------------            
+//** RESTART: THIS STEP CAN BE RESTARTED WITHOUT MANUAL INTERVENTION            
+//***********************************************************************       
+//*S085VER4 EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z101),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**=====================================================================       
+//**         COMPUTE CREDITS STEPS:                                             
+//**=====================================================================       
+//**                                                                            
+//***********************************************************************       
+//** 09/23/2009                                                                 
+//** DELETE OLD DATASET                                                         
+//***********************************************************************       
+//*S190DEL EXEC  PGM=IEFBR14,COND=(3,LT)                                00024000
+//*DD1     DD  DSN=DC08&SITE..PFZ10.RPT.NULLMILE,                               
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//***********************************************************************       
+//** 09/23/2009                                                                 
+//** FIX NULL IN TOTAL_MILES FOR OCC REV - PRODUCE RPT AND CHANGE TO            
+//** ZERO (SEE PARM FOR MORE COMMENTS)                                          
+//** THIS STEP SHOULD RUN JUST BEFORE THE CREDIT CALC STEP S200RATE.            
+//**                                                                            
+//** DON'T CHANGE THIS STEPNAME WITHOUT ALSO CHANGING THE RCFLIB -              
+//** IT RETURNS CC=3 TO INDICATE THE REPORT NEEDS TO BE EMAILED.                
+//** ----------------------------------------------------------------           
+//** RESTART: STEP CAN BE RESTARTED WITHOUT INTERVENTION                        
+//***********************************************************************       
+//*S195NULL EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z10R),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*RPTOUT  DD  DSN=DC08&SITE..PFZ10.RPT.NULLMILE,                               
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(RECFM=FB,LRECL=120,BLKSIZE=0,DSORG=PS),                     
+//*            SPACE=(120,(1,1),RLSE),                                          
+//*            AVGREC=K                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** 09/23/2009                                                                 
+//** EMAIL OCC NULL TOTAL_MILES REPORT (RETAIL AND WHOLESALE)                   
+//***********************************************************************       
+//*NULLMAIL IF (S195NULL.RC EQ 3) THEN                                          
+//*S196EM  EXEC PGM=SN07OM3,COND=(3,LT),                                        
+//*           PARM=('CUID=DD:CUIDFILE',                                         
+//*           'F=ECARS@ATT.COM',                                                
+//*           'DSN=DC08&SITE..PFZ10.RPT.NULLMILE',                              
+//*           'S=OCC NULL TOTAL MILES')                                         
+//**                                                                            
+//*CUIDFILE DD DSN=DC08&SITE..LU.PARMLIB(DC08Z11O),                             
+//*            DISP=SHR                                                         
+//*NULLMAIL ENDIF                                                               
+//**                                                                            
+//***********************************************************************       
+//** COMPUTE USOC RATE CREDITS FOR FOLLOWING TYPE OF CONTRACTS:                 
+//** -CONTRACT RATE (RATE_FORMAT_TYPE = C)                                      
+//** -COMBO ADDITIONAL SERVICE USOCS (RATE FORMAT TYPE = K AND USOC             
+//**  REV <> 0)                                                                 
+//**                                                                            
+//** 2009/05/13 CDS:                                                            
+//** PARM CHANGED BASED ON 5/7/09 EMAILS FROM CHARLOTTE BOYD.                   
+//** SET THE '10 FREE MILES' USOC CONTRACT RATE TO 0                            
+//** (SEE PARM FOR MORE COMMENTS)                                               
+//** ----------------------------------------------------------------           
+//** RESTART: SEE COMMENTS IN PARM FOR RESTART INSTRUCTIONS                     
+//***********************************************************************       
+//*S200RATE EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z10J),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** CREATE CREDITS FOR PERCENT CONTRACTS                                       
+//** (RATE_FORMAT_TYPE = P)                                                     
+//** ----------------------------------------------------------------           
+//** RESTART: THIS STEP CAN BE RESTARTED WITHOUT MANUAL INTERVENTION            
+//***********************************************************************       
+//*S300PCT EXEC PGM=BTQMAIN,COND=(3,LT)                                         
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z10K),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** CREATE LUMP SUM DEBITS FOR BUNDLED AND COMBO CONTRACTS                     
+//** (RATE FORMAT TYPE = B AND K)                                               
+//** ----------------------------------------------------------------           
+//** RESTART: SEE COMMENTS IN PARM FOR RESTART INSTRUCTIONS                     
+//***********************************************************************       
+//*S400LUMP EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z10L),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** ADDED 06/04/2011 PID 231019 (FUSF 2011 CHANGES PLUS ECARS)                 
+//** CREATE FLAT RATE CREDIT FOR RECUR REVENUE IF INDICATED ON                  
+//** CONTRACT TABLE.                                                            
+//** ----------------------------------------------------------------           
+//** RESTART: SEE COMMENTS IN PARM FOR RESTART INSTRUCTIONS                     
+//***********************************************************************       
+//*S450FLAT EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z10S),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** COMBINE THE CREDITS FROM THE FINAL WRK TABLES (..._99) FROM EACH           
+//** RATE_FORMAT_TYPE PROCESS FROM ABOVE STEPS                                  
+//** ----------------------------------------------------------------           
+//** RESTART: THIS STEP CAN BE RESTARTED WITHOUT MANUAL INTERVENTION            
+//***********************************************************************       
+//*S500COMB EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z10M),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** COMPUTE FUSF CREDITS/DEBITS                                                
+//** ----------------------------------------------------------------           
+//** RESTART: SEE COMMENTS IN PARM FOR RESTART INSTRUCTIONS                     
+//***********************************************************************       
+//*S510FUSF EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z10N),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** COMPUTE CAC CREDITS/DEBITS                                                 
+//** ----------------------------------------------------------------           
+//** RESTART: SEE COMMENTS IN PARM FOR RESTART INSTRUCTIONS                     
+//***********************************************************************       
+//*S515CAC EXEC PGM=BTQMAIN,COND=(3,LT)                                         
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z119),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** ASSIGN PHRASE CODES                                                        
+//** ----------------------------------------------------------------           
+//** RESTART: THIS STEP CAN BE RESTARTED WITHOUT MANUAL INTERVENTION            
+//***********************************************************************       
+//*S520PHRA EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z10O),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** DETERMINE IF THE BILL DATES/REGIONS HAVE ALREADY EXIST IN THE              
+//** HISTORY TABLES. STOP EXECUTION IF THIS OCCURS AND DETERMINE WHY            
+//** DUPLICATE DATES/REGIONS ARE BEING PROCESSED.                               
+//** ----------------------------------------------------------------           
+//** RESTART:                                                                   
+//** THIS STEP CAN BE RESTARTED WITHOUT MANUAL INTERVENTION                     
+//***********************************************************************       
+//*S530DUPS EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z10P),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** - ADD NOTES TO CREDITS                                                     
+//** - MOVE CREDITS AND NON ELIG DATA FROM TMP/WRK TABLES                       
+//**  TO HISTORICAL TABLES                                                      
+//** ----------------------------------------------------------------           
+//** RESTART: SEE COMMENTS IN PARM FOR RESTART INSTRUCTIONS                     
+//***********************************************************************       
+//*S540PERM EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z10Q),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**=====================================================================       
+//**         REPORT STEPS:                                                      
+//**=====================================================================       
+//**                                                                            
+//***********************************************************************       
+//** S600DL DELETE OLD DATASET                                                  
+//***********************************************************************       
+//*S600DL  EXEC  PGM=IEFBR14,COND=(3,LT)                                00024000
+//*DD1     DD  DSN=DC08&SITE..PFZ10.CREDSUM.R,                                  
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//***********************************************************************       
+//** S605CS CREATE CREDIT SUMMARY REPORT - RETAIL                               
+//** DON'T CHANGE THIS STEPNAME WITHOUT ALSO CHANGING THE RCFLIB.               
+//***********************************************************************       
+//*S605CS  EXEC  PGM=BTQMAIN,COND=(3,LT)                                00024000
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                               03267007
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z103),                               
+//*            DISP=SHR                                                         
+//*RPTOUT  DD  DSN=DC08&SITE..PFZ10.CREDSUM.R,                                  
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(130,(10,10),RLSE),                                        
+//*            LRECL=130,                                                       
+//*            BLKSIZE=0,                                                       
+//*            RECFM=FB,                                                        
+//*            DSORG=PS,                                                        
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** S610EM EMAIL CREDIT SUMMARY REPORT - RETAIL                                
+//***********************************************************************       
+//*Z03MAIL IF (&COND610) THEN                                                   
+//*S610EM  EXEC PGM=SN07OM3,COND=(3,LT),                                        
+//*           PARM=('CUID=DD:CUIDFILE',                                         
+//*           'F=ECARS@ATT.COM',                                                
+//*           'DSN=DC08&SITE..PFZ10.CREDSUM.R',                                 
+//*           'S=RETL CREDIT SUMMARY')                                          
+//**                                                                            
+//*CUIDFILE DD DSN=DC08&SITE..LU.PARMLIB(&PRM610),                              
+//*            DISP=SHR                                                         
+//*Z03MAIL ENDIF                                                                
+//**                                                                            
+//**                                                                            
+//***********************************************************************       
+//** S615DL DELETE OLD DATASET                                                  
+//***********************************************************************       
+//*S615DL  EXEC  PGM=IEFBR14,COND=(3,LT)                                00024000
+//*DD1     DD  DSN=DC08&SITE..PFZ10.CREDSUM.W,                                  
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//***********************************************************************       
+//** S620CS CREATE CREDIT SUMMARY REPORT - WHOLESALE                            
+//** DON'T CHANGE THIS STEPNAME WITHOUT ALSO CHANGING THE RCFLIB.               
+//***********************************************************************       
+//*S620CS  EXEC  PGM=BTQMAIN,COND=(3,LT)                                00024000
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                               03267007
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z108),                               
+//*            DISP=SHR                                                         
+//*RPTOUT  DD  DSN=DC08&SITE..PFZ10.CREDSUM.W,                                  
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(130,(10,10),RLSE),                                        
+//*            LRECL=130,                                                       
+//*            BLKSIZE=0,                                                       
+//*            RECFM=FB,                                                        
+//*            DSORG=PS,                                                        
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** S625EM EMAIL CREDIT SUMMARY REPORT - WHOLESALE                             
+//***********************************************************************       
+//*Z04MAIL IF (&COND625) THEN                                                   
+//*S625EM  EXEC PGM=SN07OM3,COND=(3,LT),                                        
+//*           PARM=('CUID=DD:CUIDFILE',                                         
+//*           'F=ECARS@ATT.COM',                                                
+//*           'DSN=DC08&SITE..PFZ10.CREDSUM.W',                                 
+//*           'S=WHSL CREDIT SUMMARY')                                          
+//**                                                                            
+//*CUIDFILE DD DSN=DC08&SITE..LU.PARMLIB(&PRM625),                              
+//*            DISP=SHR                                                         
+//*Z04MAIL ENDIF                                                                
+//**                                                                            
+//**                                                                            
+//***********************************************************************       
+//** S630DL DELETE OLD DATASET                                                  
+//***********************************************************************       
+//*S630DL  EXEC  PGM=IEFBR14,COND=(3,LT)                                00024000
+//*DD1     DD  DSN=DC08&SITE..PFZ10.CREDREV.R,                                  
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//***********************************************************************       
+//** S635CR CREATE DEBIT/$0 CREDIT REPORT - RETAIL (INTERNAL USE ONLY)          
+//** DON'T CHANGE THIS STEPNAME WITHOUT ALSO CHANGING THE RCFLIB.               
+//***********************************************************************       
+//*S635CR  EXEC  PGM=BTQMAIN,COND=(3,LT)                                00024000
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                               03267007
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z104),                               
+//*            DISP=SHR                                                         
+//*RPTOUT  DD  DSN=DC08&SITE..PFZ10.CREDREV.R,                                  
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(134,(10,10),RLSE),                                        
+//*            LRECL=134,                                                       
+//*            BLKSIZE=0,                                                       
+//*            RECFM=FB,                                                        
+//*            DSORG=PS,                                                        
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** S640EM EMAIL DEBIT/$0 CREDIT REPORT - RETAIL (INTERNAL USE ONLY)           
+//***********************************************************************       
+//*Z05MAIL IF (&COND640) THEN                                                   
+//*S640EM  EXEC PGM=SN07OM3,COND=(3,LT),                                        
+//*           PARM=('CUID=DD:CUIDFILE',                                         
+//*           'F=ECARS@ATT.COM',                                                
+//*           'DSN=DC08&SITE..PFZ10.CREDREV.R',                                 
+//*           'S=RETL DEBIT/$0 CREDIT')                                         
+//**                                                                            
+//*CUIDFILE DD DSN=DC08&SITE..LU.PARMLIB(&PRM640),                              
+//*            DISP=SHR                                                         
+//*Z05MAIL ENDIF                                                                
+//**                                                                            
+//**                                                                            
+//***********************************************************************       
+//** S645DL DELETE OLD DATASET                                                  
+//***********************************************************************       
+//*S645DL  EXEC  PGM=IEFBR14,COND=(3,LT)                                00024000
+//*DD1     DD  DSN=DC08&SITE..PFZ10.CREDREV.W,                                  
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//***********************************************************************       
+//** S650CR CREATE DEBIT/$0 CREDIT REPORT - WHOLESALE (INTERNAL USE)            
+//** DON'T CHANGE THIS STEPNAME WITHOUT ALSO CHANGING THE RCFLIB.               
+//***********************************************************************       
+//*S650CR  EXEC  PGM=BTQMAIN,COND=(3,LT)                                00024000
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                               03267007
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z111),                               
+//*            DISP=SHR                                                         
+//*RPTOUT  DD  DSN=DC08&SITE..PFZ10.CREDREV.W,                                  
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(134,(10,10),RLSE),                                        
+//*            LRECL=134,                                                       
+//*            BLKSIZE=0,                                                       
+//*            RECFM=FB,                                                        
+//*            DSORG=PS,                                                        
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** S655EM EMAIL COMPUTED DEBIT/$0 CREDIT REPORT - WHOLESALE (INTERNAL)        
+//***********************************************************************       
+//*Z06MAIL IF (&COND655) THEN                                                   
+//*S655EM  EXEC PGM=SN07OM3,COND=(3,LT),                                        
+//*           PARM=('CUID=DD:CUIDFILE',                                         
+//*           'F=ECARS@ATT.COM',                                                
+//*           'DSN=DC08&SITE..PFZ10.CREDREV.W',                                 
+//*           'S=WHSL DEBIT/$0 CREDIT')                                         
+//**                                                                            
+//*CUIDFILE DD DSN=DC08&SITE..LU.PARMLIB(&PRM655),                              
+//*            DISP=SHR                                                         
+//*Z06MAIL ENDIF                                                                
+//**                                                                            
+//**                                                                            
+//***********************************************************************       
+//** S660DL DELETE OLD DATASET                                                  
+//***********************************************************************       
+//*S660DL  EXEC  PGM=IEFBR14,COND=(3,LT)                                00024000
+//*DD1     DD  DSN=DC08&SITE..PFZ10.CKTTERM.R,                                  
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//***********************************************************************       
+//** S665CK CREATE CIRCUIT TERMINATION REPORT - RETAIL                          
+//** DON'T CHANGE THIS STEPNAME WITHOUT ALSO CHANGING THE RCFLIB.               
+//***********************************************************************       
+//*S665CK  EXEC  PGM=BTQMAIN,COND=(3,LT)                                00024000
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                               03267007
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z105),                               
+//*            DISP=SHR                                                         
+//*RPTOUT  DD  DSN=DC08&SITE..PFZ10.CKTTERM.R,                                  
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(120,(10,10),RLSE),                                        
+//*            LRECL=120,                                                       
+//*            BLKSIZE=0,                                                       
+//*            RECFM=FB,                                                        
+//*            DSORG=PS,                                                        
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** S670EM EMAIL CIRCUIT TERMINATION REPORT - RETAIL                           
+//***********************************************************************       
+//*Z07MAIL IF (&COND670) THEN                                                   
+//*S670EM  EXEC PGM=SN07OM3,COND=(3,LT),                                        
+//*           PARM=('CUID=DD:CUIDFILE',                                         
+//*           'F=ECARS@ATT.COM',                                                
+//*           'DSN=DC08&SITE..PFZ10.CKTTERM.R',                                 
+//*           'S=RETL CIRCUIT TERMINATION')                                     
+//**                                                                            
+//*CUIDFILE DD DSN=DC08&SITE..LU.PARMLIB(&PRM670),                              
+//*            DISP=SHR                                                         
+//*Z07MAIL ENDIF                                                                
+//**                                                                            
+//**                                                                            
+//***********************************************************************       
+//** S675DL DELETE OLD DATASET                                                  
+//***********************************************************************       
+//*S675DL  EXEC  PGM=IEFBR14,COND=(3,LT)                                00024000
+//*DD1     DD  DSN=DC08&SITE..PFZ10.CKTTERM.W,                                  
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//***********************************************************************       
+//** S680CK CREATE CIRCUIT TERMINATION REPORT - WHOLESALE                       
+//** DON'T CHANGE THIS STEPNAME WITHOUT ALSO CHANGING THE RCFLIB.               
+//***********************************************************************       
+//*S680CK  EXEC  PGM=BTQMAIN,COND=(3,LT)                                00024000
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                               03267007
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z109),                               
+//*            DISP=SHR                                                         
+//*RPTOUT  DD  DSN=DC08&SITE..PFZ10.CKTTERM.W,                                  
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(120,(10,10),RLSE),                                        
+//*            LRECL=120,                                                       
+//*            BLKSIZE=0,                                                       
+//*            RECFM=FB,                                                        
+//*            DSORG=PS,                                                        
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** S685EM EMAIL CIRCUIT TERMINATION REPORT - WHOLESALE                        
+//***********************************************************************       
+//*Z08MAIL IF (&COND685) THEN                                                   
+//*S685EM  EXEC PGM=SN07OM3,COND=(3,LT),                                        
+//*           PARM=('CUID=DD:CUIDFILE',                                         
+//*           'F=ECARS@ATT.COM',                                                
+//*           'DSN=DC08&SITE..PFZ10.CKTTERM.W',                                 
+//*           'S=WHSL CIRCUIT TERMINATION')                                     
+//**                                                                            
+//*CUIDFILE DD DSN=DC08&SITE..LU.PARMLIB(&PRM685),                              
+//*            DISP=SHR                                                         
+//*Z08MAIL ENDIF                                                                
+//**                                                                            
+//**                                                                            
+//***********************************************************************       
+//** S690DL DELETE OLD DATASET                                                  
+//***********************************************************************       
+//*S690DL  EXEC  PGM=IEFBR14,COND=(3,LT)                                00024000
+//*DD1     DD  DSN=DC08&SITE..PFZ10.CONTEXP.R,                                  
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//***********************************************************************       
+//** S695CE CREATE CONTRACT EXPIRATION REPORT - RETAIL                          
+//** DON'T CHANGE THIS STEPNAME WITHOUT ALSO CHANGING THE RCFLIB.               
+//***********************************************************************       
+//*S695CE  EXEC  PGM=BTQMAIN,COND=(3,LT)                                00024000
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                               03267007
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z106),                               
+//*            DISP=SHR                                                         
+//*RPTOUT  DD  DSN=DC08&SITE..PFZ10.CONTEXP.R,                                  
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(110,(10,10),RLSE),                                        
+//*            LRECL=110,                                                       
+//*            BLKSIZE=0,                                                       
+//*            RECFM=FB,                                                        
+//*            DSORG=PS,                                                        
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** S700EM EMAIL CONTRACT EXPIRATION REPORT - RETAIL                           
+//***********************************************************************       
+//*Z09MAIL IF (&COND700) THEN                                                   
+//*S700EM  EXEC PGM=SN07OM3,COND=(3,LT),                                        
+//*           PARM=('CUID=DD:CUIDFILE',                                         
+//*           'F=ECARS@ATT.COM',                                                
+//*           'DSN=DC08&SITE..PFZ10.CONTEXP.R',                                 
+//*           'S=RETL CONTRACT EXPIRATION')                                     
+//**                                                                            
+//*CUIDFILE DD DSN=DC08&SITE..LU.PARMLIB(&PRM700),                              
+//*            DISP=SHR                                                         
+//*Z09MAIL ENDIF                                                                
+//**                                                                            
+//**                                                                            
+//***********************************************************************       
+//** S705DL DELETE OLD DATASET                                                  
+//***********************************************************************       
+//*S705DL  EXEC  PGM=IEFBR14,COND=(3,LT)                                00024000
+//*DD1     DD  DSN=DC08&SITE..PFZ10.CONTEXP.W,                                  
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//***********************************************************************       
+//** S710CE CREATE CONTRACT EXPIRATION REPORT - WHOLESALE                       
+//** DON'T CHANGE THIS STEPNAME WITHOUT ALSO CHANGING THE RCFLIB.               
+//***********************************************************************       
+//*S710CE  EXEC  PGM=BTQMAIN,COND=(3,LT)                                00024000
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                               03267007
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z110),                               
+//*            DISP=SHR                                                         
+//*RPTOUT  DD  DSN=DC08&SITE..PFZ10.CONTEXP.W,                                  
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(110,(10,10),RLSE),                                        
+//*            LRECL=110,                                                       
+//*            BLKSIZE=0,                                                       
+//*            RECFM=FB,                                                        
+//*            DSORG=PS,                                                        
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** S715EM EMAIL CONTRACT EXPIRATION REPORT - WHOLESALE                        
+//***********************************************************************       
+//*Z10MAIL IF (&COND715) THEN                                                   
+//*S715EM  EXEC PGM=SN07OM3,COND=(3,LT),                                        
+//*           PARM=('CUID=DD:CUIDFILE',                                         
+//*           'F=ECARS@ATT.COM',                                                
+//*           'DSN=DC08&SITE..PFZ10.CONTEXP.W',                                 
+//*           'S=WHSL CONTRACT EXPIRATION')                                     
+//**                                                                            
+//*CUIDFILE DD DSN=DC08&SITE..LU.PARMLIB(&PRM715),                              
+//*            DISP=SHR                                                         
+//*Z10MAIL ENDIF                                                                
+//**                                                                            
+//**                                                                            
+//***********************************************************************       
+//** S720DL DELETE OLD DATASET                                                  
+//***********************************************************************       
+//*S720DL  EXEC  PGM=IEFBR14,COND=(3,LT)                                00024000
+//*DD1     DD  DSN=DC08&SITE..PFZ10.NONELIG.R,                                  
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//***********************************************************************       
+//** S725NE CREATE REPORT OF CNUMS WHERE ALL REVENUE IS DETERMINED TO           
+//**       BE NON-ELIGIBLE - RETAIL                                             
+//** DON'T CHANGE THIS STEPNAME WITHOUT ALSO CHANGING THE RCFLIB.               
+//***********************************************************************       
+//*S725NE  EXEC  PGM=BTQMAIN,COND=(3,LT)                                00024000
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                               03267007
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z113),                               
+//*            DISP=SHR                                                         
+//*RPTOUT  DD  DSN=DC08&SITE..PFZ10.NONELIG.R,                                  
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(110,(10,10),RLSE),                                        
+//*            LRECL=110,                                                       
+//*            BLKSIZE=0,                                                       
+//*            RECFM=FB,                                                        
+//*            DSORG=PS,                                                        
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** S730EM EMAIL NON-ELIGIBLE CNUMS REPORT - RETAIL                            
+//***********************************************************************       
+//*Z11MAIL IF (&COND730) THEN                                                   
+//*S730EM  EXEC PGM=SN07OM3,COND=(3,LT),                                        
+//*           PARM=('CUID=DD:CUIDFILE',                                         
+//*           'F=ECARS@ATT.COM',                                                
+//*           'DSN=DC08&SITE..PFZ10.NONELIG.R',                                 
+//*           'S=RETL NON-ELIGIBLE CNUMS')                                      
+//**                                                                            
+//*CUIDFILE DD DSN=DC08&SITE..LU.PARMLIB(&PRM730),                              
+//*            DISP=SHR                                                         
+//*Z11MAIL ENDIF                                                                
+//**                                                                            
+//**                                                                            
+//***********************************************************************       
+//** S735DL DELETE OLD DATASET                                                  
+//***********************************************************************       
+//*S735DL  EXEC  PGM=IEFBR14,COND=(3,LT)                                00024000
+//*DD1     DD  DSN=DC08&SITE..PFZ10.NONELIG.W,                                  
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//***********************************************************************       
+//** S740NE CREATE REPORT OF CNUMS WHERE ALL REVENUE IS DETERMINED TO           
+//**       BE NON-ELIGIBLE - WHOLESALE                                          
+//** DON'T CHANGE THIS STEPNAME WITHOUT ALSO CHANGING THE RCFLIB.               
+//***********************************************************************       
+//*S740NE  EXEC  PGM=BTQMAIN,COND=(3,LT)                                00024000
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                               03267007
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z114),                               
+//*            DISP=SHR                                                         
+//*RPTOUT  DD  DSN=DC08&SITE..PFZ10.NONELIG.W,                                  
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(110,(10,10),RLSE),                                        
+//*            LRECL=110,                                                       
+//*            BLKSIZE=0,                                                       
+//*            RECFM=FB,                                                        
+//*            DSORG=PS,                                                        
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** S745EM EMAIL CONTRACT EXPIRATION REPORT - WHOLESALE                        
+//***********************************************************************       
+//*Z12MAIL IF (&COND745) THEN                                                   
+//*S745EM  EXEC PGM=SN07OM3,COND=(3,LT),                                        
+//*           PARM=('CUID=DD:CUIDFILE',                                         
+//*           'F=ECARS@ATT.COM',                                                
+//*           'DSN=DC08&SITE..PFZ10.NONELIG.W',                                 
+//*           'S=WHSL NON-ELIGIBLE CNUMS')                                      
+//**                                                                            
+//*CUIDFILE DD DSN=DC08&SITE..LU.PARMLIB(&PRM745),                              
+//*            DISP=SHR                                                         
+//*Z12MAIL ENDIF                                                                
+//**                                                                            
+//**                                                                            
+//***********************************************************************       
+//** S750DL DELETE OLD DATASET                                                  
+//***********************************************************************       
+//*S750DL  EXEC  PGM=IEFBR14,COND=(3,LT)                                00024000
+//*DD1     DD  DSN=DC08&SITE..PFZ10.EXCLUDE.R,                                  
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//***********************************************************************       
+//** S755EX CREATE REPORT OF OCC USOCS EXCLUDED FROM CREDIT CALCULATION         
+//**       AND PLACED ON NON-ELIGIBLE CREDIT TABLE - RETAIL                     
+//** DON'T CHANGE THIS STEPNAME WITHOUT ALSO CHANGING THE RCFLIB.               
+//***********************************************************************       
+//*S755EX  EXEC  PGM=BTQMAIN,COND=(3,LT)                                00024000
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                               03267007
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z115),                               
+//*            DISP=SHR                                                         
+//*RPTOUT  DD  DSN=DC08&SITE..PFZ10.EXCLUDE.R,                                  
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(110,(10,10),RLSE),                                        
+//*            LRECL=110,                                                       
+//*            BLKSIZE=0,                                                       
+//*            RECFM=FB,                                                        
+//*            DSORG=PS,                                                        
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** S760EM EMAIL OCC USOCS EXCLUDED REPORT - RETAIL                            
+//***********************************************************************       
+//*Z13MAIL IF (&COND760) THEN                                                   
+//*S760EM  EXEC PGM=SN07OM3,COND=(3,LT),                                        
+//*           PARM=('CUID=DD:CUIDFILE',                                         
+//*           'F=ECARS@ATT.COM',                                                
+//*           'DSN=DC08&SITE..PFZ10.EXCLUDE.R',                                 
+//*           'S=RETL EXCLUDED OCC USOCS')                                      
+//**                                                                            
+//*CUIDFILE DD DSN=DC08&SITE..LU.PARMLIB(&PRM760),                              
+//*            DISP=SHR                                                         
+//*Z13MAIL ENDIF                                                                
+//**                                                                            
+//**                                                                            
+//***********************************************************************       
+//** S765DL DELETE OLD DATASET                                                  
+//***********************************************************************       
+//*S765DL  EXEC  PGM=IEFBR14,COND=(3,LT)                                00024000
+//*DD1     DD  DSN=DC08&SITE..PFZ10.EXCLUDE.W,                                  
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//***********************************************************************       
+//** S770EX CREATE REPORT OF OCC USOCS EXCLUDED FROM CREDIT CALCULATION         
+//**       AND PLACED ON NON-ELIGIBLE CREDIT TABLE - WHOLESALE                  
+//** DON'T CHANGE THIS STEPNAME WITHOUT ALSO CHANGING THE RCFLIB.               
+//***********************************************************************       
+//*S770EX  EXEC  PGM=BTQMAIN,COND=(3,LT)                                00024000
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                               03267007
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z116),                               
+//*            DISP=SHR                                                         
+//*RPTOUT  DD  DSN=DC08&SITE..PFZ10.EXCLUDE.W,                                  
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(110,(10,10),RLSE),                                        
+//*            LRECL=110,                                                       
+//*            BLKSIZE=0,                                                       
+//*            RECFM=FB,                                                        
+//*            DSORG=PS,                                                        
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** S775EM EMAIL OCC USOCS EXCLUDED REPORT - WHOLESALE                         
+//***********************************************************************       
+//*Z14MAIL IF (&COND775) THEN                                                   
+//*S775EM  EXEC PGM=SN07OM3,COND=(3,LT),                                        
+//*           PARM=('CUID=DD:CUIDFILE',                                         
+//*           'F=ECARS@ATT.COM',                                                
+//*           'DSN=DC08&SITE..PFZ10.EXCLUDE.W',                                 
+//*           'S=WHSL EXCLUDED OCC USOCS')                                      
+//**                                                                            
+//*CUIDFILE DD DSN=DC08&SITE..LU.PARMLIB(&PRM775),                              
+//*            DISP=SHR                                                         
+//*Z14MAIL ENDIF                                                                
+//**                                                                            
+//***********************************************************************       
+//**       DELETE OLD DATASET                                                   
+//***********************************************************************       
+//*S780DL  EXEC  PGM=IEFBR14,COND=(3,LT)                                00024000
+//*DD1     DD  DSN=DC08&SITE..PFZ10.CONPEND.R,                                  
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//***********************************************************************       
+//** RETAIL -                                                                   
+//** CREATE REPORT OF CONTRACTS PENDING APPROVE DURING CREDIT CYCLE             
+//** INCLUDE POTENTIAL MISSED REVENUE                                           
+//**                                                                            
+//** (ADDED 201508)                                                             
+//***********************************************************************       
+//*S785EX  EXEC  PGM=BTQMAIN,COND=(3,LT)                                00024000
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                               03267007
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z117),                               
+//*            DISP=SHR                                                         
+//*RPTOUT  DD  DSN=DC08&SITE..PFZ10.CONPEND.R,                                  
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(110,(10,10),RLSE),                                        
+//*            LRECL=110,                                                       
+//*            BLKSIZE=0,                                                       
+//*            RECFM=FB,                                                        
+//*            DSORG=PS,                                                        
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//**       EMAIL                                                                
+//***********************************************************************       
+//*Z15MAIL IF (&COND785) THEN                                                   
+//*S790EM  EXEC PGM=SN07OM3,COND=(3,LT),                                        
+//*           PARM=('CUID=DD:CUIDFILE',                                         
+//*           'F=ECARS@ATT.COM',                                                
+//*           'DSN=DC08&SITE..PFZ10.CONPEND.R',                                 
+//*           'S=PENDING CONTRACTS-POTENTIAL MISSED REV')                       
+//**                                                                            
+//*CUIDFILE DD DSN=DC08&SITE..LU.PARMLIB(&PRM785),                              
+//*            DISP=SHR                                                         
+//*Z15MAIL ENDIF                                                                
+//**                                                                            
+//***********************************************************************       
+//**       DELETE OLD DATASET                                                   
+//***********************************************************************       
+//*S795DL  EXEC  PGM=IEFBR14,COND=(3,LT)                                00024000
+//*DD1     DD  DSN=DC08&SITE..PFZ10.CONPEND.W,                                  
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//***********************************************************************       
+//** WHOLESALE -                                                                
+//** CREATE REPORT OF CONTRACTS PENDING APPROVE DURING CREDIT CYCLE             
+//** INCLUDE POTENTIAL MISSED REVENUE                                           
+//**                                                                            
+//** (ADDED 201508)                                                             
+//***********************************************************************       
+//*S800EX  EXEC  PGM=BTQMAIN,COND=(3,LT)                                00024000
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                               03267007
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z118),                               
+//*            DISP=SHR                                                         
+//*RPTOUT  DD  DSN=DC08&SITE..PFZ10.CONPEND.W,                                  
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(110,(10,10),RLSE),                                        
+//*            LRECL=110,                                                       
+//*            BLKSIZE=0,                                                       
+//*            RECFM=FB,                                                        
+//*            DSORG=PS,                                                        
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//**       EMAIL                                                                
+//***********************************************************************       
+//*Z16MAIL IF (&COND800) THEN                                                   
+//*S805EM  EXEC PGM=SN07OM3,COND=(3,LT),                                        
+//*           PARM=('CUID=DD:CUIDFILE',                                         
+//*           'F=ECARS@ATT.COM',                                                
+//*           'DSN=DC08&SITE..PFZ10.CONPEND.W',                                 
+//*           'S=PENDING CONTRACTS-POTENTIAL MISSED REV')                       
+//**                                                                            
+//*CUIDFILE DD DSN=DC08&SITE..LU.PARMLIB(&PRM800),                              
+//*            DISP=SHR                                                         
+//*Z16MAIL ENDIF                                                                
+//**                                                                            
+//***********************************************************************       
+//** S900CNTL POPULATE END_TS IN THE CONTROL TABLE TO PREPARE FOR A NEW         
+//**         WEEK OF PROCESSING                                                 
+//***********************************************************************       
+//*S900CNTL EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08Z112),                               
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSGCLS                                                   
+//*SYSTERM DD  SYSOUT=&MSGCLS                                                   
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**                                                                            
+//***********************************************************************       
+//** END OF PROC DC08Z10                                                        
+//***********************************************************************       
+  

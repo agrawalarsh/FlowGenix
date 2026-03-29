@@ -1,0 +1,489 @@
+                                                                        10/19/09
+                                                                        DC08J561
+                                                                           LV045
+00001  IDENTIFICATION DIVISION.                                         10/19/09
+00002  PROGRAM-ID.    DC08J561.                                         DC08J561
+00003  AUTHOR.  LORI BASS.                                                 LV045
+00004  INSTALLATION.  BELLSOUTH TELE.                                   DC08J561
+00005  DATE-WRITTEN.  FEB 2002.                                         DC08J561
+00006  DATE-COMPILED.                                                   DC08J561
+00007                                                                   DC08J561
+00008 ********************* N O T I C E ****************************    DC08J561
+00009 **    NOT FOR DISCLOSURE OUTSIDE THE BELLSOUTH COMPANIES    **    DC08J561
+00010 **************************************************************    DC08J561
+00011 **************************************************************    DC08J561
+00012 * OBJECTIVES:  SEND EMAIL MESSAGES FOR PENDING TPP RECORDS   *    DC08J561
+00013 *              PAST THEIR PROCESS DATE THAT ARE DELETED.     *    DC08J561
+00014 *                                                            *    DC08J561
+00015 * INPUT:  DC08D.PFJ56.OLDPEND                                *    DC08J561
+00016 *                                                            *    DC08J561
+00017 * OUTPUT: DC08D.PFJ56.CUIDPEND                               *    DC08J561
+00018 *         DC08D.PFJ56.MSGPEND                                *    DC08J561
+00019 *                                                            *    DC08J561
+00020 * NOTE: THIS PROGRAM USES THE SUBROUTINE SN01ADA TO          *    DC08J561
+00021 *       DYNAMICALLY ALLOCATE AND DEALLOCATE THE CUIDPEND     *    DC08J561
+00022 *       AND THE MSGPEND DATA SETS USED BY THE SUBROUTINE     *    DC08J561
+00023 *       SN07OM3 WHICH SENDS EACH EMAIL MESSAGE.              *    DC08J561
+00024 *       THESE TWO DATA SETS ARE NOT REFERENCED IN THE JCL    *    DC08J561
+00025 *       BUT MUST ALREADY EXIST ON THE MAINFRAME BEFORE THIS  *    DC08J561
+00026 *       PROGRAM IS EXECUTED. AT THE END OF PROGRAM EXECUTION *    DC08J561
+00027 *       THESE DATA SETS CONTAIN THE INFORMATION FROM THE     *    DC08J561
+00028 *       LAST EMAIL MESSAGE SENT.  DOCUMENTATION ON HOW TO    *    DC08J561
+00029 *       USE PROCEDURES SN01ADA AND SN07OM3 CAN BE FOUND ON   *    DC08J561
+00030 *       THE MVS PROGRAMMER SUPPORT WEBSITE:                  *    DC08J561
+00031 *  HTTP://TE.BST.BLS.COM/~MAINFRME/PGMRSUPT/STDFRAME.HTM     *    DC08J561
+00032 **************************************************************    DC08J561
+00033 *------------------------------------------------------------*    DC08J561
+00034 * CHANGES:                                                   *    DC08J561
+00035 *                                                            *    DC08J561
+00036 *2008/02 cds: change email from to WCO.DEV@BELLSOUTH.COM     *    DC08J561
+00037 *2009/10 cds: wr-03508                                       *    DC08J561
+00038 *             change email from to WCO.DEV@att.com                DC08J561
+00039 **************************************************************    DC08J561
+00040  ENVIRONMENT DIVISION.                                            DC08J561
+00041  CONFIGURATION SECTION.                                           DC08J561
+00042  OBJECT-COMPUTER. IBM-370.                                        DC08J561
+00043  INPUT-OUTPUT SECTION.                                            DC08J561
+00044  FILE-CONTROL.                                                    DC08J561
+00045      SELECT I-EMAIL-FILE ASSIGN TO  PENEMAIL.                     DC08J561
+00046      SELECT O-CUID-FILE  ASSIGN TO  CUIDPEND.                     DC08J561
+00047      SELECT O-MSG-FILE   ASSIGN TO  MSGPEND.                      DC08J561
+00048                                                                   DC08J561
+00049  DATA DIVISION.                                                   DC08J561
+00050  FILE SECTION.                                                    DC08J561
+00051                                                                   DC08J561
+00052 ***************                                                   DC08J561
+00053 * INPUT FILES *                                                   DC08J561
+00054 ***************                                                   DC08J561
+00055                                                                   DC08J561
+00056  FD  I-EMAIL-FILE                                                 DC08J561
+00057      LABEL RECORDS ARE STANDARD                                   DC08J561
+00058      RECORDING MODE IS F                                          DC08J561
+00059      DATA RECORD IS I-EMAIL-REC.                                  DC08J561
+00060                                                                   DC08J561
+00061  01  I-EMAIL-REC                 PIC X(133).                      DC08J561
+00062                                                                   DC08J561
+00063 ****************                                                  DC08J561
+00064 * OUTPUT FILES *                                                  DC08J561
+00065 ****************                                                  DC08J561
+00066                                                                   DC08J561
+00067  FD  O-CUID-FILE                                                  DC08J561
+00068      RECORDING MODE IS F                                          DC08J561
+00069      LABEL RECORDS ARE STANDARD                                   DC08J561
+00070      BLOCK CONTAINS 0 RECORDS                                     DC08J561
+00071      DATA RECORD IS O-CUID-REC.                                   DC08J561
+00072                                                                   DC08J561
+00073  01  O-CUID-REC                  PIC X(80).                       DC08J561
+00074                                                                   DC08J561
+00075  FD  O-MSG-FILE                                                   DC08J561
+00076      RECORDING MODE IS F                                          DC08J561
+00077      LABEL RECORDS ARE STANDARD                                   DC08J561
+00078      BLOCK CONTAINS 0 RECORDS                                     DC08J561
+00079      DATA RECORD IS O-MSG-REC.                                    DC08J561
+00080                                                                   DC08J561
+00081  01  O-MSG-REC                   PIC X(80).                       DC08J561
+00082                                                                   DC08J561
+00083  EJECT                                                            DC08J561
+00084  WORKING-STORAGE SECTION.                                         DC08J561
+00085                                                                   DC08J561
+00086  01  FILLER                              PIC X(27) VALUE          DC08J561
+00087             'WORKING STORAGE STARTS HERE'.                        DC08J561
+00088                                                                   DC08J561
+00089 **************************************************************    DC08J561
+00090 ***                   INDICATORS                           ***    DC08J561
+00091 **************************************************************    DC08J561
+00092  01  WS010-EMAIL-EOF-IND                 PIC X(1)  VALUE 'N'.     DC08J561
+00093      88  WS010-EMAIL-EOF                           VALUE 'Y'.     DC08J561
+00094                                                                   DC08J561
+00095 **************************************************************    DC08J561
+00096 ***                    STORAGE AREAS                       ***    DC08J561
+00097 **************************************************************    DC08J561
+00098  01  WS030-HOLD-SORT-KEY.                                         DC08J561
+00099      05  WS030-HOLD-EMAIL-ADDRESS     PIC X(45).                  DC08J561
+00100                                                                   DC08J561
+00101  01  WS030-CURR-SORT-KEY.                                         DC08J561
+00102      05  WS030-CURR-EMAIL-ADDRESS     PIC X(45).                  DC08J561
+00103                                                                   DC08J561
+00104  01  WS030-STAT-DATE                  PIC 9(9).                   DC08J561
+00105                                                                   DC08J561
+00106 **************************************************************    DC08J561
+00107 ***              EMAIL PARM AREA                           ***    DC08J561
+00108 **************************************************************    DC08J561
+00109  01  SN07OM3               PIC X(8)  VALUE 'SN07OM3'.             DC08J561
+00110                                                                   DC08J561
+00111  01  SN07OM3-PARM-AREA.                                           DC08J561
+00112      05  PARM-LENGTH                  PIC 9(4) COMP.              DC08J561
+00113      05  OM3-PARMS.                                               DC08J561
+00114          10 CUID-PARM                 PIC X(16)                   DC08J561
+00115             VALUE 'CUID=DD:CUIDPEND'.                             DC08J561
+00116          10 FILLER                    PIC X(1)                    DC08J561
+00117             VALUE ','.                                            DC08J561
+00118          10 FILLER                    PIC X(4)                    DC08J561
+00119             VALUE 'DSN='.                                         DC08J561
+00120          10 DSN-PARM                  PIC X(44)                   DC08J561
+00121             VALUE 'DC08D.PFJ56.MSGPEND'.                          DC08J561
+00122          10 FILLER                    PIC X(1)                    DC08J561
+00123             VALUE ','.                                            DC08J561
+00124          10 FILLER                    PIC X(8)                    DC08J561
+00125             VALUE 'SUBJECT='.                                     DC08J561
+00126          10 SUBJ-PARM                 PIC X(27)                   DC08J561
+00127             VALUE SPACES.                                         DC08J561
+00128          10 FILLER                    PIC X(1)                    DC08J561
+00129             VALUE ','.                                            DC08J561
+00130          10 FROM-PARM                 PIC X(23)                   DC08J561
+00131                 VALUE 'F=WCO.DEV@ATT.COM'.                        DC08J561
+00132                                                                   DC08J561
+00133  01  SUBJECT-OLDPEND.                                             DC08J561
+00134      05  FILLER                       PIC X(27)                   DC08J561
+00135          VALUE 'MABS-TPP/CSPP DELETED RECS '.                     DC08J561
+00136                                                                   DC08J561
+00137  01  MESSAGE1.                                                    DC08J561
+00138      05  MSG1A                        PIC X(45)                   DC08J561
+00139          VALUE 'These records have been deleted from the TPP '.   DC08J561
+00140      05  MSG1B                        PIC X(35)                   DC08J561
+00141          VALUE 'Conversion Process                 '.             DC08J561
+00142  01  MESSAGE2.                                                    DC08J561
+00143      05  MSG2A                        PIC X(45)                   DC08J561
+00144          VALUE 'Transaction Table.  The circuits must be resu'.   DC08J561
+00145      05  MSG2B                        PIC X(35)                   DC08J561
+00146          VALUE 'bmitted for processing.            '.             DC08J561
+00147                                                                   DC08J561
+00148 **************************************************************    DC08J561
+00149 ***       DYNAMIC FILE ALLOCATION AREA                     ***    DC08J561
+00150 **************************************************************    DC08J561
+00151  01  PROGRAM-HOLD-AREAS.                                          DC08J561
+00152      05  CUIDPEND          PIC X(8)  VALUE 'CUIDPEND'.            DC08J561
+00153      05  MSGPEND           PIC X(8)  VALUE 'MSGPEND'.             DC08J561
+00154      05  DDNAME            PIC X(8)  VALUE SPACES.                DC08J561
+00155      05  DATASETNAME       PIC X(44) VALUE SPACES.                DC08J561
+00156                                                                   DC08J561
+00157  01  CUIDPEND-DSN.                                                DC08J561
+00158      05  FILLER            PIC X(44)                              DC08J561
+00159          VALUE 'DC08D.PFJ56.CUIDPEND'.                            DC08J561
+00160                                                                   DC08J561
+00161  01  MSGPEND-DSN.                                                 DC08J561
+00162      05  FILLER            PIC X(44)                              DC08J561
+00163          VALUE 'DC08D.PFJ56.MSGPEND'.                             DC08J561
+00164                                                                   DC08J561
+00165  01  SN01ADA               PIC X(8)  VALUE 'SN01ADA'.             DC08J561
+00166                                                                   DC08J561
+00167  01  REQUEST-BLOCK.                                               DC08J561
+00168      COPY SN01ADA1.                                               DC08J561
+00169                                                                   DC08J561
+00170  01  DSNAME-ALLOCATION-BLOCK.                                     DC08J561
+00171      COPY SN01ADA2.                                               DC08J561
+00172                                                                   DC08J561
+00173  01  DEALLOCATION-BLOCK.                                          DC08J561
+00174      COPY SN01ADA4.                                               DC08J561
+00175                                                                   DC08J561
+00176 **************************************************************    DC08J561
+00177 ***              INPUT RECORD                              ***    DC08J561
+00178 **************************************************************    DC08J561
+00179  01  TPP-EMAIL-RECORD.                                            DC08J561
+00180      05  IN-EMAIL-ADDRESS             PIC X(45).                  DC08J561
+00181      05  IN-RAO                       PIC X(3).                   DC08J561
+00182      05  IN-TRANS-ID                  PIC X(15).                  DC08J561
+00183      05  IN-TRANS-TYPE                PIC X(1).                   DC08J561
+00184      05  IN-CABS-PROCESS-DATE         PIC X(8).                   DC08J561
+00185      05  IN-GAC                       PIC X(3).                   DC08J561
+00186      05  IN-BAN                       PIC X(13).                  DC08J561
+00187      05  IN-CIRCUIT                   PIC X(45).                  DC08J561
+00188                                                                   DC08J561
+00189 **************************************************************    DC08J561
+00190 ***             OUTPUT RECORDS                             ***    DC08J561
+00191 **************************************************************    DC08J561
+00192  01  TITLE1.                                                      DC08J561
+00193      05  FILLER                       PIC X(31)                   DC08J561
+00194          VALUE 'TPP/CSPP DELETED RECORDS       '.                 DC08J561
+00195                                                                   DC08J561
+00196  01  OUT-EMAIL-ADDR-REC.                                          DC08J561
+00197      05  OUT-EMAIL-ADDRESS       PIC X(45).                       DC08J561
+00198      05  FILLER                  PIC X(35) VALUE SPACES.          DC08J561
+00199                                                                   DC08J561
+00200  01  OUT-EMAIL-MSG-HDR-1.                                         DC08J561
+00201      05  MSG-MONTH               PIC X(2).                        DC08J561
+00202      05  FILLER                  PIC X(1)  VALUE '/'.             DC08J561
+00203      05  MSG-DAY                 PIC X(2).                        DC08J561
+00204      05  FILLER                  PIC X(1)  VALUE '/'.             DC08J561
+00205      05  MSG-YEAR                PIC X(4).                        DC08J561
+00206      05  FILLER                  PIC X(15) VALUE SPACES.          DC08J561
+00207      05  MSG-TITLE               PIC X(31).                       DC08J561
+00208      05  FILLER                  PIC X(24) VALUE SPACES.          DC08J561
+00209      05  FILLER                  PIC X(24) VALUE SPACES.          DC08J561
+00210                                                                   DC08J561
+00211  01  OUT-EMAIL-MSG-HDR-2.                                         DC08J561
+00212      05  FILLER             PIC X(16) VALUE ' '.                  DC08J561
+00213      05  FILLER             PIC X(4)  VALUE 'TRAN'.               DC08J561
+00214      05  FILLER             PIC X(1)  VALUE ' '.                  DC08J561
+00215      05  FILLER             PIC X(7)  VALUE 'PROCESS'.            DC08J561
+00216      05  FILLER             PIC X(52) VALUE ' '.                  DC08J561
+00217                                                                   DC08J561
+00218  01  OUT-EMAIL-MSG-HDR-3.                                         DC08J561
+00219      05  FILLER             PIC X(15) VALUE 'TRANSACTION ID'.     DC08J561
+00220      05  FILLER             PIC X(1)  VALUE ' '.                  DC08J561
+00221      05  FILLER             PIC X(4)  VALUE 'TYPE'.               DC08J561
+00222      05  FILLER             PIC X(1)  VALUE ' '.                  DC08J561
+00223      05  FILLER             PIC X(7)  VALUE ' DATE  '.            DC08J561
+00224      05  FILLER             PIC X(2)  VALUE ' '.                  DC08J561
+00225      05  FILLER             PIC X(3)  VALUE 'GAC'.                DC08J561
+00226      05  FILLER             PIC X(1)  VALUE ' '.                  DC08J561
+00227      05  FILLER             PIC X(11) VALUE 'BAN/CIRCUIT'.        DC08J561
+00228      05  FILLER             PIC X(35) VALUE ' '.                  DC08J561
+00229                                                                   DC08J561
+00230  01  OUT-EMAIL-MSG-HDR-4.                                         DC08J561
+00231      05  FILLER             PIC X(15) VALUE '--------------'.     DC08J561
+00232      05  FILLER             PIC X(1)  VALUE ' '.                  DC08J561
+00233      05  FILLER             PIC X(4)  VALUE '----'.               DC08J561
+00234      05  FILLER             PIC X(1)  VALUE ' '.                  DC08J561
+00235      05  FILLER             PIC X(8)  VALUE '--------'.           DC08J561
+00236      05  FILLER             PIC X(1)  VALUE ' '.                  DC08J561
+00237      05  FILLER             PIC X(3)  VALUE '---'.                DC08J561
+00238      05  FILLER             PIC X(1)  VALUE ' '.                  DC08J561
+00239      05  FILLER             PIC X(11) VALUE '-----------'.        DC08J561
+00240      05  FILLER             PIC X(35) VALUE ' '.                  DC08J561
+00241                                                                   DC08J561
+00242  01  OUT-EMAIL-MSG-REC-1.                                         DC08J561
+00243      05  OUT-TRANS-ID            PIC X(15).                       DC08J561
+00244      05  FILLER                  PIC X(2)  VALUE SPACES.          DC08J561
+00245      05  OUT-TRANS-TYPE          PIC X(1).                        DC08J561
+00246      05  FILLER                  PIC X(3)  VALUE SPACES.          DC08J561
+00247      05  OUT-CABS-PROCESS-DATE   PIC X(8).                        DC08J561
+00248      05  FILLER                  PIC X(1)  VALUE SPACES.          DC08J561
+00249      05  OUT-GAC                 PIC X(3).                        DC08J561
+00250      05  FILLER                  PIC X(1)  VALUE SPACES.          DC08J561
+00251      05  OUT-BAN                 PIC X(13).                       DC08J561
+00252      05  FILLER                  PIC X(31) VALUE SPACES.          DC08J561
+00253                                                                   DC08J561
+00254  01  OUT-EMAIL-MSG-REC-2.                                         DC08J561
+00255      05  FILLER                  PIC X(34) VALUE SPACES.          DC08J561
+00256      05  OUT-CIRCUIT             PIC X(45).                       DC08J561
+00257      05  FILLER                  PIC X(1)  VALUE SPACES.          DC08J561
+00258                                                                   DC08J561
+00259  01  OUT-EMAIL-MSG-BLANK-LINE.                                    DC08J561
+00260      05  FILLER                  PIC X(160) VALUE SPACES.         DC08J561
+00261                                                                   DC08J561
+00262 **************************************************************    DC08J561
+00263 ***                  PROCESSING DATA                       ***    DC08J561
+00264 **************************************************************    DC08J561
+00265  01  SN01APD                    PIC X(8)  VALUE 'SN01APD '.       DC08J561
+00266  01  SN01APD-AREA.                                                DC08J561
+00267      COPY SN01APD.                                                DC08J561
+00268                                                                   DC08J561
+00269  EJECT                                                            DC08J561
+00270  PROCEDURE DIVISION.                                              DC08J561
+00271                                                                   DC08J561
+00272 ******************************************************************DC08J561
+00273 ***                0000-MAIN-PROCESS                           ***DC08J561
+00274 ***                *****************                           ***DC08J561
+00275 ******************************************************************DC08J561
+00276  0000-MAIN-PROCESS.                                               DC08J561
+00277                                                                   DC08J561
+00278      PERFORM 1000-INITIAL-PROCESS.                                DC08J561
+00279                                                                   DC08J561
+00280      PERFORM 2000-PRODUCE-EMAIL-MSGS                              DC08J561
+00281          UNTIL WS010-EMAIL-EOF.                                   DC08J561
+00282                                                                   DC08J561
+00283      CLOSE I-EMAIL-FILE.                                          DC08J561
+00284                                                                   DC08J561
+00285      GOBACK.                                                      DC08J561
+00286                                                                   DC08J561
+00287 ******************************************************************DC08J561
+00288 ***                1000-INITIAL-PROCESS                        ***DC08J561
+00289 ***                ********************                        ***DC08J561
+00290 ******************************************************************DC08J561
+00291  1000-INITIAL-PROCESS.                                            DC08J561
+00292                                                                   DC08J561
+00293      OPEN INPUT  I-EMAIL-FILE.                                    DC08J561
+00294                                                                   DC08J561
+00295      CALL SN01APD USING SN01APD-AREA.                             DC08J561
+00296      MOVE PD-EXT-CALENDAR-DATE  TO  WS030-STAT-DATE.              DC08J561
+00297      MOVE WS030-STAT-DATE(2:2)  TO  MSG-MONTH.                    DC08J561
+00298      MOVE WS030-STAT-DATE(4:2)  TO  MSG-DAY.                      DC08J561
+00299      MOVE WS030-STAT-DATE(6:4)  TO  MSG-YEAR.                     DC08J561
+00300                                                                   DC08J561
+00301      PERFORM 1100-GET-EMAIL-REC.                                  DC08J561
+00302                                                                   DC08J561
+00303 ******************************************************************DC08J561
+00304 ***                1100-GET-EMAIL-REC                          ***DC08J561
+00305 ***                ******************                          ***DC08J561
+00306 ******************************************************************DC08J561
+00307  1100-GET-EMAIL-REC.                                              DC08J561
+00308                                                                   DC08J561
+00309      READ I-EMAIL-FILE                                            DC08J561
+00310         INTO TPP-EMAIL-RECORD                                     DC08J561
+00311             AT END                                                DC08J561
+00312                MOVE 'Y' TO WS010-EMAIL-EOF-IND.                   DC08J561
+00313                                                                   DC08J561
+00314      IF NOT WS010-EMAIL-EOF                                       DC08J561
+00315          MOVE IN-EMAIL-ADDRESS TO WS030-CURR-EMAIL-ADDRESS        DC08J561
+00316      END-IF.                                                      DC08J561
+00317                                                                   DC08J561
+00318 ******************************************************************DC08J561
+00319 ***                2000-PRODUCE-EMAIL-MSGS                     ***DC08J561
+00320 ***                ***********************                     ***DC08J561
+00321 ******************************************************************DC08J561
+00322  2000-PRODUCE-EMAIL-MSGS.                                         DC08J561
+00323                                                                   DC08J561
+00324      IF NOT WS010-EMAIL-EOF                                       DC08J561
+00325          MOVE IN-EMAIL-ADDRESS TO WS030-HOLD-EMAIL-ADDRESS        DC08J561
+00326      END-IF.                                                      DC08J561
+00327                                                                   DC08J561
+00328      PERFORM 2100-ALLOC-OPEN-FILES.                               DC08J561
+00329                                                                   DC08J561
+00330      PERFORM 2200-WRITE-EMAIL-ADDRESS.                            DC08J561
+00331                                                                   DC08J561
+00332      PERFORM 2300-WRITE-EMAIL-MSG                                 DC08J561
+00333         UNTIL WS010-EMAIL-EOF OR                                  DC08J561
+00334               (WS030-CURR-EMAIL-ADDRESS NOT =                     DC08J561
+00335                WS030-HOLD-EMAIL-ADDRESS).                         DC08J561
+00336      PERFORM 2400-SEND-EMAIL-MSG.                                 DC08J561
+00337                                                                   DC08J561
+00338 ******************************************************************DC08J561
+00339 ***                2100-ALLOC-OPEN-FILES                       ***DC08J561
+00340 ***                *********************                       ***DC08J561
+00341 ******************************************************************DC08J561
+00342  2100-ALLOC-OPEN-FILES.                                           DC08J561
+00343                                                                   DC08J561
+00344      MOVE CUIDPEND         TO DDNAME.                             DC08J561
+00345      MOVE CUIDPEND-DSN     TO DATASETNAME.                        DC08J561
+00346      PERFORM 2150-ALLOCATE-FILE.                                  DC08J561
+00347                                                                   DC08J561
+00348      MOVE MSGPEND          TO DDNAME.                             DC08J561
+00349      MOVE MSGPEND-DSN      TO DATASETNAME.                        DC08J561
+00350      PERFORM 2150-ALLOCATE-FILE.                                  DC08J561
+00351                                                                   DC08J561
+00352      OPEN OUTPUT O-CUID-FILE,                                     DC08J561
+00353                  O-MSG-FILE.                                      DC08J561
+00354                                                                   DC08J561
+00355 ******************************************************************DC08J561
+00356 ***                2150-ALLOCATE-FILE                          ***DC08J561
+00357 ***                ******************                          ***DC08J561
+00358 ******************************************************************DC08J561
+00359  2150-ALLOCATE-FILE.                                              DC08J561
+00360                                                                   DC08J561
+00361 * CLEAR THE REQUEST BLOCK AND SET THE RELEASE LEVEL               DC08J561
+00362      MOVE LOW-VALUES       TO REQUEST-BLOCK.                      DC08J561
+00363      SET SRB-REL-CURRENT   TO TRUE.                               DC08J561
+00364 * INDICATE THE DSNAME ALLOCATION FUNCTION                         DC08J561
+00365      SET SRB-VRBAL         TO TRUE.                               DC08J561
+00366                                                                   DC08J561
+00367 * CLEAR THE DSNAME ALLOCATION BLOCK AND SET THE RELEASE LEVEL     DC08J561
+00368      MOVE LOW-VALUES       TO DSNAME-ALLOCATION-BLOCK.            DC08J561
+00369      SET SDA-2-REL-CURRENT TO TRUE.                               DC08J561
+00370 * SET THE DDNAME                                                  DC08J561
+00371      MOVE DDNAME           TO SDA-DDNAM.                          DC08J561
+00372 * SPECIFY DISP=SHR                                                DC08J561
+00373      SET SDA-STATS-SHR     TO TRUE.                               DC08J561
+00374 * SET THE DATA SET NAME                                           DC08J561
+00375      MOVE DATASETNAME      TO SDA-DSNAM.                          DC08J561
+00376                                                                   DC08J561
+00377 * ALLOCATE THE DATA SET                                           DC08J561
+00378      CALL SN01ADA USING REQUEST-BLOCK                             DC08J561
+00379                         DSNAME-ALLOCATION-BLOCK.                  DC08J561
+00380                                                                   DC08J561
+00381      IF RETURN-CODE NOT = ZERO                                    DC08J561
+00382         DISPLAY 'BAD RC FROM ALLOCATE CALL - RC= ', RETURN-CODE   DC08J561
+00383         DISPLAY '     DATASET = ' DATASETNAME                     DC08J561
+00384      END-IF.                                                      DC08J561
+00385                                                                   DC08J561
+00386 ******************************************************************DC08J561
+00387 ***                2200-WRITE-EMAIL-ADDRESS                    ***DC08J561
+00388 ***                ************************                    ***DC08J561
+00389 ******************************************************************DC08J561
+00390  2200-WRITE-EMAIL-ADDRESS.                                        DC08J561
+00391                                                                   DC08J561
+00392      MOVE IN-EMAIL-ADDRESS TO OUT-EMAIL-ADDRESS.                  DC08J561
+00393                                                                   DC08J561
+00394      WRITE O-CUID-REC FROM OUT-EMAIL-ADDR-REC.                    DC08J561
+00395                                                                   DC08J561
+00396      MOVE TITLE1 TO MSG-TITLE.                                    DC08J561
+00397                                                                   DC08J561
+00398      WRITE O-MSG-REC  FROM OUT-EMAIL-MSG-BLANK-LINE.              DC08J561
+00399      WRITE O-MSG-REC  FROM MESSAGE1.                              DC08J561
+00400      WRITE O-MSG-REC  FROM MESSAGE2.                              DC08J561
+00401      WRITE O-MSG-REC  FROM OUT-EMAIL-MSG-BLANK-LINE.              DC08J561
+00402      WRITE O-MSG-REC  FROM OUT-EMAIL-MSG-HDR-1.                   DC08J561
+00403      WRITE O-MSG-REC  FROM OUT-EMAIL-MSG-BLANK-LINE.              DC08J561
+00404      WRITE O-MSG-REC  FROM OUT-EMAIL-MSG-HDR-2.                   DC08J561
+00405      WRITE O-MSG-REC  FROM OUT-EMAIL-MSG-HDR-3.                   DC08J561
+00406      WRITE O-MSG-REC  FROM OUT-EMAIL-MSG-HDR-4.                   DC08J561
+00407      WRITE O-MSG-REC  FROM OUT-EMAIL-MSG-BLANK-LINE.              DC08J561
+00408                                                                   DC08J561
+00409 ******************************************************************DC08J561
+00410 ***                2300-WRITE-EMAIL-MSG                        ***DC08J561
+00411 ***                ********************                        ***DC08J561
+00412 ******************************************************************DC08J561
+00413  2300-WRITE-EMAIL-MSG.                                            DC08J561
+00414      MOVE IN-TRANS-ID          TO OUT-TRANS-ID.                   DC08J561
+00415      MOVE IN-TRANS-TYPE        TO OUT-TRANS-TYPE.                 DC08J561
+00416      MOVE IN-CABS-PROCESS-DATE TO OUT-CABS-PROCESS-DATE.          DC08J561
+00417      MOVE IN-GAC               TO OUT-GAC.                        DC08J561
+00418      MOVE IN-BAN               TO OUT-BAN.                        DC08J561
+00419      MOVE IN-CIRCUIT           TO OUT-CIRCUIT.                    DC08J561
+00420                                                                   DC08J561
+00421      WRITE O-MSG-REC FROM OUT-EMAIL-MSG-REC-1.                    DC08J561
+00422      WRITE O-MSG-REC FROM OUT-EMAIL-MSG-REC-2.                    DC08J561
+00423      WRITE O-MSG-REC FROM OUT-EMAIL-MSG-BLANK-LINE.               DC08J561
+00424                                                                   DC08J561
+00425      PERFORM 1100-GET-EMAIL-REC.                                  DC08J561
+00426                                                                   DC08J561
+00427 ******************************************************************DC08J561
+00428 ***                2400-SEND-EMAIL-MSG                         ***DC08J561
+00429 ***                *******************                         ***DC08J561
+00430 ******************************************************************DC08J561
+00431  2400-SEND-EMAIL-MSG.                                             DC08J561
+00432                                                                   DC08J561
+00433      CLOSE O-CUID-FILE,                                           DC08J561
+00434            O-MSG-FILE.                                            DC08J561
+00435                                                                   DC08J561
+00436      MOVE SUBJECT-OLDPEND  TO  SUBJ-PARM.                         DC08J561
+00437                                                                   DC08J561
+00438      MOVE LENGTH OF OM3-PARMS TO PARM-LENGTH.                     DC08J561
+00439      CALL SN07OM3 USING SN07OM3-PARM-AREA.                        DC08J561
+00440      IF RETURN-CODE = ZERO                                        DC08J561
+00441         DISPLAY 'EMAIL SENT TO ', WS030-HOLD-EMAIL-ADDRESS        DC08J561
+00442      ELSE                                                         DC08J561
+00443         DISPLAY 'BAD RC FROM EMAIL CALL - RC= ', RETURN-CODE      DC08J561
+00444         DISPLAY 'EMAIL NOT SENT TO ', WS030-HOLD-EMAIL-ADDRESS    DC08J561
+00445      DISPLAY 'PARM AREA ' SN07OM3-PARM-AREA                       DC08J561
+00446      display ' '                                                  DC08J561
+00447      END-IF.                                                      DC08J561
+00448                                                                   DC08J561
+00449      MOVE ZERO TO RETURN-CODE.                                    DC08J561
+00450                                                                   DC08J561
+00451      MOVE CUIDPEND         TO DDNAME.                             DC08J561
+00452      PERFORM 2450-FREE-FILE.                                      DC08J561
+00453                                                                   DC08J561
+00454      MOVE MSGPEND          TO DDNAME.                             DC08J561
+00455      PERFORM 2450-FREE-FILE.                                      DC08J561
+00456                                                                   DC08J561
+00457 ******************************************************************DC08J561
+00458 ***                2450-FREE-FILE                              ***DC08J561
+00459 ***                **************                              ***DC08J561
+00460 ******************************************************************DC08J561
+00461  2450-FREE-FILE.                                                  DC08J561
+00462                                                                   DC08J561
+00463 * CLEAR THE REQUEST BLOCK AND SET THE RELEASE LEVEL               DC08J561
+00464      MOVE LOW-VALUES       TO REQUEST-BLOCK.                      DC08J561
+00465      SET SRB-REL-CURRENT   TO TRUE.                               DC08J561
+00466 * INDICATE THE DEALLOCATION FUNCTION                              DC08J561
+00467      SET SRB-VRBUN         TO TRUE.                               DC08J561
+00468                                                                   DC08J561
+00469 * CLEAR THE DEALLOCATION BLOCK AND SET THE RELEASE LEVEL          DC08J561
+00470      MOVE LOW-VALUES       TO DEALLOCATION-BLOCK.                 DC08J561
+00471      SET SUN-REL-CURRENT   TO TRUE.                               DC08J561
+00472 * SET THE DDNAME                                                  DC08J561
+00473      MOVE DDNAME           TO SUN-DDNAM.                          DC08J561
+00474                                                                   DC08J561
+00475 * DEALLOCATE THE DATA SET                                         DC08J561
+00476      CALL SN01ADA USING REQUEST-BLOCK                             DC08J561
+00477                         DEALLOCATION-BLOCK.                       DC08J561
+00478                                                                   DC08J561
+00479      IF RETURN-CODE NOT = ZERO                                    DC08J561
+00480         DISPLAY 'BAD RC FROM DEALLOCATE CALL - RC= ', RETURN-CODE DC08J561
+00481      END-IF.                                                      DC08J561
+00482                                                                   DC08J561
+00483 ******************************************************************DC08J561
+00484 ***   END OF PROGRAM DC08J561                                  ***DC08J561
+00485 ******************************************************************DC08J561
+  

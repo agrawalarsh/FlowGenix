@@ -1,0 +1,603 @@
+#include <math.h>                                                               
+#include <stdio.h>                                                              
+#include <stdlib.h>                                                             
+                                                                                
+/*                                                                              
+ * useful definitions                                                           
+ */                                                                             
+                                                                                
+/* file names */                                                                
+                                                                                
+/*efine MMAPOLYS "DC08.YGRGWNN.JCLLIB(MMAPOLYS)"                                
+#define MMAXREF  "DC08.YGRGWNN.JCLLIB(MMANAME)"                                 
+#define SWCLLI   "DC08.MAINT.TCLLI"                                             
+                                                                                
+#define MMAOUT   "DC08.YGRGWNN.JCLLIB(MMACODES)"                                
+#define VHERROR  "DC08.YGRGWNN.JCLLIB(VHERROR)"*/                               
+                                                                                
+#define debug1 "dd:debug1"                                                      
+#define debug2 "dd:debug2"                                                      
+#define debug3 "dd:debug3"                                                      
+/* field locations in input files */                                            
+                                                                                
+#define MMACODE_POS   (7)                                                       
+#define MMACODE_LEN   (3)                                                       
+#define MMANAME_POS   (11)                                                      
+#define MMANAME_LEN   (30)                                                      
+#define MMAST_POS     (42)                                                      
+#define MMAST_LEN     (2)                                                       
+                                                                                
+#define CLLI11_POS  (0)                                                         
+#define CLLI11_LEN  (11)                                                        
+#define CLLIST_POS  (4)                                                         
+#define CLLIST_LEN  (2)                                                         
+#define V_POS       (53)                                                        
+#define V_LEN       (4)                                                         
+#define H_POS       (57)                                                        
+#define H_LEN       (4)                                                         
+                                                                                
+/* BST bounding rectangle */                                                    
+                                                                                
+#define MINLON      ( -95.00000 )                                               
+#define MAXLON      ( -75.00000 )                                               
+#define MINLAT      ( 24.00000 )                                                
+#define MAXLAT      ( 40.00000 )                                                
+                                                                                
+/* error codes */                                                               
+                                                                                
+#define NO_ERRORS       (0)                                                     
+#define BAD_GEO_FILE    (1)                                                     
+#define BAD_XREF_FILE   (2)                                                     
+#define OUT_OF_MEMORY   (3)                                                     
+#define TOO_MANY_POLYS  (4)                                                     
+#define CANT_PARSE      (5)                                                     
+#define REALLOC_FAILED  (6)                                                     
+#define XREF_READ_ERROR (7)                                                     
+#define SYNC_ERROR      (8)                                                     
+#define BAD_SWITCH_CLLI (9)                                                     
+#define BAD_OUTPUT_FILE (10)                                                    
+#define BAD_VH_FILE     (11)                                                    
+#define BAD_STATE_CODE  (12)                                                    
+                                                                                
+/* abstract data types */                                                       
+                                                                                
+typedef struct sPoint {                                                         
+   double x;                                                                    
+   double y;                                                                    
+} Point;                                                                        
+                                                                                
+typedef struct sPoly {                                                          
+   Point    LowerLeftBnd;                                                       
+   Point    UpperRightBnd;                                                      
+   long int PolyId;                                                             
+   char     MmaCode??(MMACODE_LEN??);                                           
+   char     MmaName??(MMANAME_LEN??);                                           
+   char     MmaSt??(MMAST_LEN??);                                               
+   long int PntCnt;                                                             
+   Point    *Pnts;                                                              
+} Poly;                                                                         
+                                                                                
+/*                                                                              
+ * utility functions                                                            
+ */                                                                             
+                                                                                
+/*                                                                              
+ ****************************************                                       
+ *                 VHLL                 *                                       
+ ****************************************                                       
+ */                                                                             
+                                                                                
+/* File: vhll.c                                                                 
+ * Auth: Robert D. Rose                                                         
+ * Vers: 1.0.0 of 12-Jun-1992 by rdr                                            
+ * Copy: Copyright (c) 1992 by BellSouth Telecommunications, Inc.               
+ *                                                                              
+ * Note: This function converts V/H coordinates to their Lat/Long               
+ * Note: counterparts.  A WORD OF WARNING - the signs of the                    
+ * Note: Lat/Long numbers are correct for the U.S.  I don't know                
+ * Note: if the code will perform properly for any other quadrant.              
+ *                                                                              
+ * Note: The tech. document from BellCore says that due to the rounding in      
+ * Note: the V/H coordinates, only 5 significant figures are warranted!         
+ *                                                                              
+ * Note: Inputs   - V/H as LONGS                                                
+ * Note:            2 POINTERS TO DOUBLE                                        
+ * Note:                                                                        
+ * Note: Outputs - Lat/Long through the 2 POINTERS TO DOUBLE                    
+ */                                                                             
+                                                                                
+void vhll(long int v, long int h, double *lat, double *lon)                     
+{                                                                               
+   double a, b, c, d, pi, th;                                                   
+   double v1, h1, e, w, angle_w, p, angle_p;                                    
+   double angle_e, kprime, ksqr;                                                
+                                                                                
+   a = (double) 0.000077939;                                                    
+   b = (double) 0.000018571;                                                    
+   c = (double) 0.9155698;                                                      
+   d = (double) 0.4;                                                            
+   pi = (double) 3.14159265358979323844;                                        
+   th = (double) 1.263992;                                                      
+   *lat = (double) 0.0;                                                         
+   *lon = (double) 0.0;                                                         
+                                                                                
+v1=b*((double)h - (double)2250.7) - a * ((double)v-(double)6363.235);           
+h1=a*((double)h - (double)2250.7) + b * ((double)v-(double)6363.235);           
+                                                                                
+   e = sqrt( (v1*v1) + (h1*h1) );                                               
+   w = sqrt( (e * e) - ((double)2.0 * d * h1) + (d * d) );                      
+                                                                                
+   angle_w = acos( (cos(w) - (cos(e) * cos(d))) / (sin(e) * sin(d)) );          
+   if( ((angle_w < 0) ? -1 : 1) != ((v1 < 0 ) ? -1 : 1) )                       
+   {                                                                            
+      angle_w = (double)-1.0 * angle_w;                                         
+   }                                                                            
+                                                                                
+   p = th - angle_w;                                                            
+   angle_p = acos( (cos(c) * cos(e)) + (sin(c) * sin(e) * cos(p)) );            
+                                                                                
+ angle_e=acos((cos(e)- cos(angle_p)*cos(c))/(sin(angle_p) *sin(c)));            
+   if( p < 0 || p > pi )                                                        
+   {                                                                            
+      angle_e = (double)-1.0 * fabs(angle_e);                                   
+   }                                                                            
+   else                                                                         
+   {                                                                            
+      angle_e = fabs(angle_e);                                                  
+   }                                                                            
+                                                                                
+   *lon = angle_e + (double)1.4425887;                                          
+  *lon=*lon * (double)-180.0 / pi; /* Convrt radians to decml dgr*/             
+                                                                                
+   kprime = (pi / (double)2.0) - angle_p;                                       
+   ksqr   = kprime * kprime;                                                    
+                                                                                
+ *lat = (double)1.0056772 * kprime -(double)0.0034423 * kprime * ksqr;          
+ *lat = *lat + (double)0.0007140 * kprime * ksqr * ksqr;                        
+ *lat = *lat - (double)0.0000777 * kprime * ksqr * ksqr * ksqr;                 
+ *lat = (*lat * (double)180.0 ) / pi; /*Radians to decimal dgrs,again*/         
+                                                                                
+   return;                                                                      
+}                                                                               
+                                                                                
+/*                                                                              
+ ****************************************                                       
+ *                INDEX                 *                                       
+ ****************************************                                       
+ */                                                                             
+                                                                                
+int index( char *str, char c )                                                  
+{                                                                               
+   char *cp;                                                                    
+   cp = str;                                                                    
+   while( cp != (char *)NULL )                                                  
+   {                                                                            
+      if( *cp == c )                                                            
+      {                                                                         
+         return( cp - str );                                                    
+      }                                                                         
+      cp++;                                                                     
+   }                                                                            
+   return( -1 );                                                                
+}                                                                               
+                                                                                
+                                                                                
+/*                                                                              
+ * main program body                                                            
+ */                                                                             
+                                                                                
+/*                                                                              
+*****************************************                                       
+ *                 MAIN                 *                                       
+ ****************************************                                       
+ */                                                                             
+                                                                                
+int main( int argc, char *argv??(??) )                                          
+{                                                                               
+   char     buff??(BUFSIZ??);          /* input buffer, arb. length         */  
+   char     nbuff??(BUFSIZ??);         /* buffer for str-to-num conver  s.  */  
+                                                                                
+   char  OutRecMmaCode??(MMACODE_LEN + 1??);/* output rec mma code          */  
+   char  OutRecMmaName??(MMANAME_LEN + 1??);/* output rec mma name          */  
+   char   OutRecMmaSt??(MMAST_LEN + 1??);   /* output rec mma state         */  
+                                                                                
+   double   lat;                         /* switch latitude  */                 
+   double   lon;                         /* switch longitude */                 
+   double   Angle;                  /* angle from switch to poly point*/        
+   double   BaseAngle;                   /* angle of comparison */              
+   double   DeltaAngle;             /* diff of base angle to angle */           
+   double   SumOfAngles;                 /* sum of angles to point */           
+                                                                                
+   double   pi = (double) 3.14159265358979323844;   /* the constant */          
+                                                                                
+   FILE     *fgeo;                       /* polygon data file */                
+   FILE     *fxref;                      /* poly-id to MMA code xref*/          
+   FILE     *fswitch;                    /* switch.clli input records*/         
+   FILE     *fout;                       /* output file       */                
+   FILE     *ferror;                     /* v&h error file    */                
+                                                                                
+   long int DefMmaCode;                  /* numeric default mma code*/          
+   long int PolyNdx;               /* max array index for MMAgeometry*/         
+   long int XrefPolyId;                  /* poly-id from xref record*/          
+   long int v;                      /* switch vertical coordinate */            
+   long int h;                      /* switch horizontal coordinate */          
+                                                                                
+   long int SwRecsRd;             /* number of switch.clli recs read*/          
+   long int OutRecWr;             /* number of recs written to output*/         
+   long int ErrRecWr;             /* number of recs written to error*/          
+   long int MmaAssigned;          /* number of MMA assignments  */              
+                                                                                
+   Poly     **MmaGeometry;               /* array of pointers-to-poly*/         
+   Poly     *ThisPoly;                   /* pointer into MmaGeometry */         
+                                                                                
+   Point    ThisPoint;              /* point info from current record*/         
+                                                                                
+   long int i, j;                        /* generic loop counters */            
+                                                                                
+                                                                                
+   /*                                                                           
+    * open geometry input files                                                 
+    */                                                                          
+                                                                                
+   if( (fgeo = fopen("DD:MMAPOLYS","r" )) == (FILE *)NULL )                     
+   {                                                                            
+   fprintf( stderr, " error - can't open ??(%S??) as geo input\n",              
+               argv??(0??),"MMAPOLYS");                                         
+      exit( BAD_GEO_FILE );                                                     
+   }                                                                            
+                                                                                
+   if( (fxref = fopen("DD:MMAXREF","r" )) == (FILE *)NULL )                     
+   {                                                                            
+   fprintf( stderr, "error - can't open ??(%s??) as xref input \n",             
+           argv??(0??),"MMAXREF");                                              
+   exit( BAD_XREF_FILE );                                                       
+   }                                                                            
+                                                                                
+   /*                                                                           
+    * load geometry file, MMAPOLYS, and cross-reference, MMAXREF                
+    */                                                                          
+   PolyNdx = 0;                                                                 
+   MmaGeometry = (Poly **)NULL;                                                 
+   while( fgets( buff, BUFSIZ, fgeo ) != (char *)NULL )                         
+   {                                                                            
+      if( strncmp( buff, "END", 3 ) == 0 )                                      
+      {                                                                         
+         break;                                                                 
+      }                                                                         
+      if( (MmaGeometry = (Poly **)realloc( MmaGeometry,                         
+                              (PolyNdx + 1) * sizeof(Poly *)))==                
+                                     (Poly **)NULL )                            
+      {                                                                         
+     fprintf( stderr, "??(%s??) error-realloc for poly array failed\n",         
+                  argv??(0??) );                                                
+         exit( REALLOC_FAILED );                                                
+      }                                                                         
+  if( (MmaGeometry??(PolyNdx??)= (Poly *)calloc( 1, sizeof( Poly )))==          
+          (Poly *)NULL )                                                        
+      {                                                                         
+         fprintf( stderr, "error - can't allocate memory for polys\n",          
+                  argv??(0??) );                                                
+         exit( OUT_OF_MEMORY );                                                 
+      }                                                                         
+  if(sscanf( buff," %ld %lf %lf \n",&(MmaGeometry??(PolyNdx??)->PolyId),        
+          &(ThisPoint.x), &(ThisPoint.y) ) != 3 )                               
+      {                                                                         
+  fprintf( stderr, "??(%s??)error - can't parse poly header record\n",          
+                  argv??(0??) );                                                
+         exit( CANT_PARSE );                                                    
+      }                                                                         
+      ThisPoly = MmaGeometry??( PolyNdx ??);                                    
+                                                                                
+      /* grab xref info before reading all the point data */                    
+      if( fgets( buff, BUFSIZ, fxref ) == (char *)NULL )                        
+      {                                                                         
+      fprintf( stderr, "??(%s??) error - can't read xref file \n",              
+                  argv??(0??) );                                                
+         exit( XREF_READ_ERROR );                                               
+      }                                                                         
+      XrefPolyId = -1;                                                          
+      sscanf( buff, " %ld", &XrefPolyId );                                      
+      if( ThisPoly->PolyId != XrefPolyId )                                      
+      {                                                                         
+  fprintf( stderr,"??(%s??) error-lost sync between poly & xref file\n",        
+                  argv??(0??) );                                                
+         exit( SYNC_ERROR );                                                    
+      }                                                                         
+   strncpy( ThisPoly->MmaCode, &buff??( MMACODE_POS ??), MMACODE_LEN );         
+   strncpy( ThisPoly->MmaName, &buff??( MMANAME_POS ??), MMANAME_LEN );         
+   strncpy( ThisPoly->MmaSt, &buff??( MMAST_POS ??), MMAST_LEN );               
+                                                                                
+   /* initialize poly info - should be all zeroes after 'calloc' call*/         
+                                                                                
+      ThisPoly->LowerLeftBnd  = ThisPoint;                                      
+      ThisPoly->UpperRightBnd = ThisPoint;                                      
+      ThisPoly->PntCnt = 0;                                                     
+                                                                                
+      /* add first point to pnts array */                                       
+                                                                                
+      if( (ThisPoly->Pnts = (Point *)realloc( ThisPoly->Pnts,                   
+                            sizeof( Point ) )) == (Point *)NULL )               
+      {                                                                         
+  fprintf( stderr, "??(%s??) error-realloc for point array failed\n",           
+                  argv??(0??) );                                                
+         exit( REALLOC_FAILED );                                                
+      }                                                                         
+      ThisPoly->Pnts??( ThisPoly->PntCnt ??) = ThisPoint;                       
+      ThisPoly->PntCnt++;                                                       
+                                                                                
+ /* have processed header and first point,now get the remaining pnts*/          
+                                                                                
+      while( fgets( buff, BUFSIZ, fgeo ) != (char *)NULL )                      
+      {                                                                         
+         if( strncmp( buff, "END", 3 ) == 0 )                                   
+         {                                                                      
+            break;                                                              
+         }                                                                      
+  if( sscanf( buff, " %lf %lf \n", &(ThisPoint.x), &(ThisPoint.y))!=            
+             2 )                                                                
+         {                                                                      
+    fprintf( stderr, "??(%s??) error - can't parse poly point rec\n",           
+                     argv??(0??) );                                             
+            exit( CANT_PARSE );                                                 
+         }                                                                      
+                                                                                
+         /* update bounding rectangle info for later use */                     
+                                                                                
+ ThisPoly->LowerLeftBnd.x = ( ThisPoint.x < ThisPoly->LowerLeftBnd.x)           
+	                      ? ThisPoint.x : ThisPoly->LowerLeftBnd.x ;               
+ ThisPoly->LowerLeftBnd.y = ( ThisPoint.y < ThisPoly->LowerLeftBnd.y)           
+                       ? ThisPoint.y : ThisPoly->LowerLeftBnd.y ;               
+ ThisPoly->UpperRightBnd.x = ( ThisPoint.x > ThisPoly->UpperRightBnd.x)         
+	                      ? ThisPoint.x : ThisPoly->UpperRightBnd.x ;              
+ ThisPoly->UpperRightBnd.y = ( ThisPoint.y > ThisPoly->UpperRightBnd.y)         
+                       ? ThisPoint.y : ThisPoly->UpperRightBnd.y;               
+                                                                                
+	 /* add this point to pnts array of 'ThisPoly' */                              
+                                                                                
+         if( (ThisPoly->Pnts = (Point *)realloc( ThisPoly->Pnts,                
+                        (ThisPoly->PntCnt + 1) * sizeof( Point )))==            
+                            (Point *)NULL )                                     
+         {                                                                      
+  fprintf( stderr,"??(%s??) error - realloc for point array failed\n",          
+                     argv??(0??) );                                             
+            exit( REALLOC_FAILED );                                             
+         }                                                                      
+                                                                                
+         /* fill in info for point just added */                                
+                                                                                
+        ThisPoly->Pnts??( ThisPoly->PntCnt ??) = ThisPoint;                     
+        ThisPoly->PntCnt++;                                                     
+                                                                                
+      }                                                                         
+                                                                                
+      /* add first point to end of pnts array to close the poly */              
+                                                                                
+      if( (ThisPoly->Pnts = (Point *)realloc( ThisPoly->Pnts,                   
+                      (ThisPoly->PntCnt + 1) * sizeof( Point )))==              
+                            (Point *)NULL )                                     
+      {                                                                         
+   fprintf( stderr, "??(%s??) error-realloc for point array failed\n",          
+                  argv??(0??) );                                                
+         exit( REALLOC_FAILED );                                                
+      }                                                                         
+   ThisPoly->Pnts??( ThisPoly->PntCnt ??)= ThisPoly->Pnts??( 0 ??);             
+   ThisPoly->PntCnt++;                                                          
+                                                                                
+      PolyNdx++;                                                                
+   }                                                                            
+                                                                                
+   /*                                                                           
+    * close geometry input files                                                
+    */                                                                          
+                                                                                
+   fclose( fgeo );                                                              
+   fclose( fxref );                                                             
+                                                                                
+   /*                                                                           
+    * if compiled with DEBUG defined, print the in-memory version of the        
+    * mma geometry to stdout                                                    
+    */                                                                          
+                                                                                
+#ifdef DEBUG1                                                                   
+   printf( "\n" );                                                              
+   printf( "Number of polys loaded: ??(%ld??)\n\n", PolyNdx );                  
+   printf( "Poly Data - \n" );                                                  
+   for( i = 0 ; i < PolyNdx ; i++ )                                             
+   {                                                                            
+      ThisPoly = MmaGeometry??( i ??);                                          
+      printf( "\n" );                                                           
+      printf( "PolyId: ??(%ld??)\n", ThisPoly->PolyId );                        
+      printf( "MmaCd : ??(%*.*s??)\n", MMACODE_LEN, MMACODE_LEN,                
+                                   ThisPoly->MmaCode );                         
+      printf( "MmaNm : ??(%*.*s??)\n", MMANAME_LEN, MMANAME_LEN,                
+                                   ThisPoly->MmaName );                         
+  printf( "MmaSt : ??(%*.*s??)\n",MMAST_LEN,MMAST_LEN,ThisPoly->MmaSt);         
+      printf( "Lower : (%lf,%lf)\n", ThisPoly->LowerLeftBnd.x,                  
+                                     ThisPoly->LowerLeftBnd.y );                
+      printf( "Upper : (%lf,%lf)\n", ThisPoly->UpperRightBnd.x,                 
+                                     ThisPoly->UpperRightBnd.y );               
+      printf( "Points (%ld) - \n", ThisPoly->PntCnt );                          
+      for( j = 0 ; j < ThisPoly->PntCnt ; j++ )                                 
+      {                                                                         
+      printf( "%d: (%lf,%lf)\n", j, ThisPoly->Pnts??(j??).x,                    
+                                       ThisPoly->Pnts??(j??).y );               
+      }                                                                         
+   }                                                                            
+#endif                                                                          
+                                                                                
+   /*                                                                           
+    * open switch input file and both output files                              
+    */                                                                          
+   if( (fswitch = fopen("DD:SWCLLI", "r" )) == (FILE *)NULL )                   
+   {                                                                            
+  fprintf( stderr, "??(%s??)error - can't open switch.clli input file\n",       
+               argv??(0??) );                                                   
+      exit( BAD_SWITCH_CLLI );                                                  
+   }                                                                            
+   if( (fout = fopen("DD:MMAOUT", "w" )) == (FILE *)NULL )                      
+   {                                                                            
+   fprintf( stderr, "??(%s??)error - can't open output file\n",                 
+            argv??(0??) );                                                      
+      exit( BAD_OUTPUT_FILE );                                                  
+   }                                                                            
+   if( (ferror = fopen("DD:VHERROR", "w" )) == (FILE *)NULL )                   
+   {                                                                            
+   fprintf( stderr, "??(%s??) error-can't open V & H error file\n",             
+               argv??(0??) );                                                   
+      exit( BAD_VH_FILE );                                                      
+   }                                                                            
+                                                                                
+   /*                                                                           
+    * now to process the records from SWITCH.CLLI                               
+    */                                                                          
+                                                                                
+   SwRecsRd = 0;                                                                
+   OutRecWr = 0;                                                                
+   ErrRecWr = 0;                                                                
+   MmaAssigned = 0;                                                             
+                                                                                
+   while( fgets( buff, BUFSIZ, fswitch ) != (char *)NULL )                      
+   {                                                                            
+      SwRecsRd++;                                                               
+      /* grab V coord */                                                        
+      strncpy( nbuff, &buff??( V_POS ??), V_LEN );                              
+      nbuff??( V_LEN ??) = '\0';                                                
+      v = 0;                                                                    
+      sscanf( nbuff, "%ld", &v );                                               
+                                                                                
+      /* grab H coord */                                                        
+      strncpy( nbuff, &buff??( H_POS ??), H_LEN );                              
+      nbuff??( H_LEN ??) = '\0';                                                
+      h = 0;                                                                    
+      sscanf( nbuff, "%ld", &h );                                               
+                                                                                
+      if( v == 0 || h == 0 )                                                    
+      {                                                                         
+         fprintf( ferror, "%s", buff );                                         
+         ErrRecWr++;                                                            
+         continue;                                                              
+      }                                                                         
+      vhll( v, h, &lat, &lon );                                                 
+                                                                                
+      /*                                                                        
+       * if requested point is outside a rectangle containing the               
+       * BellSouth region, output the switch record as an error                 
+       */                                                                       
+      if( MINLAT > lat || lat > MAXLAT ||                                       
+          MINLON > lon || lon > MAXLON )                                        
+      {                                                                         
+         fprintf( ferror, "%s", buff );                                         
+         ErrRecWr++;                                                            
+         continue;                                                              
+      }                                                                         
+                                                                                
+  DefMmaCode = 90 + index( "AFGKLMNST", buff??( CLLIST_POS ??) ) + 1;           
+      if( DefMmaCode < 91 || DefMmaCode > 99 )                                  
+      {                                                                         
+         fprintf( stderr, "??(%s??) error - bad state code\n",                  
+                  argv??(0??) );                                                
+         exit( BAD_STATE_CODE );                                                
+      }                                                                         
+      sprintf( OutRecMmaCode, "%03d", DefMmaCode );                             
+  sprintf(OutRecMmaName,"NON-METRO %2.2s%18.18s",&buff??(CLLIST_POS??),         
+               " " );                                                           
+      strncpy( OutRecMmaSt, &buff??( CLLIST_POS ??), MMAST_LEN );               
+      OutRecMmaSt??( MMAST_LEN ??) = (char)NULL;                                
+                                                                                
+#ifdef DEBUG2                                                                   
+      printf( "\nCLLI: %11.11s\n", &buff??( CLLI11_POS ??) );                   
+      printf( "Default Mma Code: ??(%3.3s??)\n", OutRecMmaCode );               
+      printf( "Default Mma Name: ??(%30.30s??)\n", OutRecMmaName );             
+      printf( "Possibilities:\n");                                              
+#endif                                                                          
+                                                                                
+      /* point-in-poly(s) operation... */                                       
+                                                                                
+      for( i = 0; i < PolyNdx; i++ )                                            
+      {                                                                         
+         ThisPoly = MmaGeometry??( i ??);                                       
+         if( ThisPoly->LowerLeftBnd.x < lon &&                                  
+             lon < ThisPoly->UpperRightBnd.x &&                                 
+             ThisPoly->LowerLeftBnd.y < lat &&                                  
+             lat < ThisPoly->UpperRightBnd.y )                                  
+         {                                                                      
+#ifdef DEBUG2                                                                   
+            printf( ">%3.3s< >%30.30s<\n", ThisPoly->MmaCode,                   
+                                           ThisPoly->MmaName);                  
+#endif                                                                          
+          SumOfAngles = 0.0;                                                    
+          BaseAngle = atan2( (ThisPoly->Pnts??( 0 ??).y - lat),                 
+                             (ThisPoly->Pnts??( 0 ??).x) - lon );               
+                                                                                
+            for( j = 1; j < ThisPoly->PntCnt; j++ )                             
+	    {                                                                          
+               Angle = atan2( (ThisPoly->Pnts??( j ??).y - lat),                
+                              (ThisPoly->Pnts??( j ??).x) - lon );              
+      /*                                                                        
+      * don't get lost -- the following code means that generally               
+      * the delta angle is simply the base angle less the new angle             
+      * unless the angles are more than pi apart (specifically, if              
+      * the line segment connecting the two poly points intersects              
+      * pi/-pi).  If they are, fix the magnitude and direction of               
+      * the delta (effect caused by atan2 behavior at pi/-pi...)                
+      */                                                                        
+             DeltaAngle = BaseAngle - Angle;                                    
+          if( ((BaseAngle < 0) ? -1 : 1) != (Angle < 0 ? -1 : 1) &&             
+              (fabs( BaseAngle ) + fabs( Angle )) > pi )                        
+          {                                                                     
+             DeltaAngle = ((Angle < 0 ) ? -1 : 1) * ( 2 * pi                    
+                         - fabs( BaseAngle ) - fabs( Angle ) );                 
+               }                                                                
+               SumOfAngles += DeltaAngle;                                       
+#ifdef DEBUG3                                                                   
+               printf( "b< = %lf\n", BaseAngle );                               
+               printf( "<  = %lf\n", Angle );                                   
+               printf( "+  = %lf\n", SumOfAngles );                             
+#endif                                                                          
+               BaseAngle = Angle;                                               
+            }                                                                   
+                                                                                
+#ifdef DEBUG2                                                                   
+            printf( "(%lf, %lf) - %lf\n", lon, lat, SumOfAngles );              
+#endif                                                                          
+            if( (long int)(SumOfAngles * 1000000.0) ==                          
+                (long int)(2.0 * pi * 1000000.0) )                              
+            {                                                                   
+               strncpy( OutRecMmaCode, ThisPoly->MmaCode, MMACODE_LEN );        
+               strncpy( OutRecMmaName, ThisPoly->MmaName, MMANAME_LEN );        
+               strncpy( OutRecMmaSt, ThisPoly->MmaSt, MMAST_LEN );              
+               MmaAssigned++;                                                   
+               break;                                                           
+            }                                                                   
+         }                                                                      
+      }                                                                         
+      fprintf( fout, "%*.*s%*.*s%*.*s%*.*s%*.*s%11.6lf%11.6lf\n",               
+               MMACODE_LEN, MMACODE_LEN, OutRecMmaCode,                         
+               MMANAME_LEN, MMANAME_LEN, OutRecMmaName,                         
+               MMAST_LEN, MMAST_LEN, OutRecMmaSt,                               
+               CLLI11_LEN, CLLI11_LEN, &buff??( CLLI11_POS ??),                 
+               CLLIST_LEN, CLLIST_LEN, &buff??( CLLIST_POS ??),                 
+               lat, lon );                                                      
+      OutRecWr++;                                                               
+   }                                                                            
+                                                                                
+   fclose( fswitch );                                                           
+   fclose( fout );                                                              
+   fclose( ferror );                                                            
+                                                                                
+   printf( "\n*** Run Statistics ***\n\n" );                                    
+   printf( "Number of input polys - %ld\n", PolyNdx );                          
+   printf( "Number of switch recs - %ld\n", SwRecsRd );                         
+   printf( "Number of V/H errors  - %ld\n", ErrRecWr );                         
+   printf( "Number of output recs - %ld\n", OutRecWr );                         
+   printf( "Number of MMA assigns - %ld\n", MmaAssigned );                      
+   printf( "\n" );                                                              
+                                                                                
+   exit( NO_ERRORS );                                                           
+}                                                                               
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+

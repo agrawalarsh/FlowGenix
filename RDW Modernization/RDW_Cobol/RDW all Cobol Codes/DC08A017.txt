@@ -1,0 +1,965 @@
+                                                                        04/26/02
+                                                                        DC08A017
+                                                                           LV001
+00001  IDENTIFICATION DIVISION.                                         04/26/02
+00002  PROGRAM-ID.    DC08A017                                          DC08A017
+00003  AUTHOR.        BRIAN CHRISTJOHN.                                    LV001
+00004  DATE-WRITTEN.  26 APR 02.                                        DC08A017
+00005 ************************************************************      DC08A017
+00006 *   PROGRAM DESCRIPTION:                                   *      DC08A017
+00007 *   INPUT FILES   :  INPUT-FILE                            *      DC08A017
+00008 *   I-O FILES     :                                        *      DC08A017
+00009 *   OUTPUT FILES  :  OUTPUT-FILE                           *      DC08A017
+00010 * CREATED BY                     DATE                      *      DC08A017
+00011 * --------------             -------------                 *      DC08A017
+00012 * CLONE OF DC08A011 - LOOK FOR SPECIFIC ORDER             *       DC08A017
+00013 * AUDIT TRAIL:                                             *      DC08A017
+00014 *  MODIFIED BY     DATE      MODIFICATION                  *      DC08A017
+00015 *  ------------   ------     ----------------------------- *      DC08A017
+00016 *  B. CHRISTJOHN  12/28/1999       13:45 OK FOR NOW        *      DC08A017
+00017 *  13:45          12/28/1999 CHANGE LITERAL SOCS FOR SOD,SOX      DC08A017
+00018 *                 12/30/1999 WORKING ON 16:55                     DC08A017
+00019 *                            ERRORS WRITE DETAILS                 DC08A017
+00020 *                            OPERATOR CHAR4 TO CHAR5              DC08A017
+00021 *                            POPULATE SALES-CD-SUFFIX             DC08A017
+00022 *                            POPULATE BUSN-UNIT-SUBSEG-CD         DC08A017
+00023 *                            POPULATE BUSN-UNIT-SUBSEG-TWO-CD     DC08A017
+00024 *                            DISCONNECT-REASON-CD CHAR1 TO CHAR2  DC08A017
+00025 *                            ADD TRACE DISPLAYS                   DC08A017
+00026 *                 01/03/2000 ADD 9200-FINAL-WRITE TO HEADER       DC08A017
+00027 *                 08:24      SO CAN CONCATENTATE FILES            DC08A017
+00028 *                 01/04/2000 ADD ISSUE DATE IN SOX AND SOD        DC08A017
+00029 *      1/7 12/17A 01/06/2000 ORDER-NBR    TO CHAR8                DC08A017
+00030 *      1/11 09:37 01/11/2000 WORK ON EXCLUSION CRITERIA           DC08A017
+00031 *      1/12 14:11 01/12/2000 INITIALIZE AFTER WRITES              DC08A017
+00032 *      1/13 15:40 01/13/2000 INITIALIZE AFTER WRITES              DC08A017
+00033 *      1/13 16:25 01/13/2000 OK EXCEPT WRITE BLANK SOD BEFORE     DC08A017
+00034 *      1/13 16:25 01/13/2000  A GOOD SOD RECORD.  SO,SOX OK       DC08A017
+00035 *      1/13 16:35 01/13/2000 RESET PREV INDICATORS TO N           DC08A017
+00036 *           17:35 01/13/2000 OK EXCEPT EXTRA ROWS. ADDED TEST     DC08A017
+00037 *           14:45 01/18/2000 SOC7 ON VERSION-NBR. CHANGE ERR CHECKDC08A017
+00038 *                            MAY WANT TO INIT HOLD-TELECOM-IND    DC08A017
+00039 *                            MAY WANT TO INIT PROD-QTY            DC08A017
+00040 *           13:15 01/19/2000 ERROR ON ORDER WITH '***'            DC08A017
+00041 *           16:00 02/20/2000 ERROR ON ORDER WITH '***'            DC08A017
+00042 *                            ERROR ON ORDER WITH '***'            DC08A017
+00043 *           09:00 03/06/2000 STILL NEED TO FIX ORDER='***' SUFFIX DC08A017
+00044 *                            REMAINING SOC7 IS CAUSED BY TELECOMIDDC08A017
+00045 * PB 06/12  09:00 06/12/2000 WRITE OUT ORDER-NBR SUFFIX           DC08A017
+00046 * PB 06/15  13:00 06/15/2000 FORMAT PARTIAL-DISCONT-REASON-CD     DC08A017
+00047 *                            SOD-SOCS-ORDER-DETAIL-FILE           DC08A017
+00048 ************************************************************      DC08A017
+00049  ENVIRONMENT DIVISION.                                            DC08A017
+00050  CONFIGURATION SECTION.                                           DC08A017
+00051  SPECIAL-NAMES.                                                   DC08A017
+00052      C01   IS TO-TOP-OF-PAGE.                                     DC08A017
+00053                                                                   DC08A017
+00054  INPUT-OUTPUT SECTION.                                            DC08A017
+00055  FILE-CONTROL.                                                    DC08A017
+00056      SELECT INPUT-FILE                  ASSIGN TO DA-S-INFILE.    DC08A017
+00057      SELECT SO-SOCS-ORDER-FILE          ASSIGN TO DA-S-SO.        DC08A017
+00058      SELECT SOD-SOCS-ORDER-DETAIL-FILE  ASSIGN TO DA-S-SOD.       DC08A017
+00059      SELECT SOX-SOCS-ORDER-XREF-FILE    ASSIGN TO DA-S-SOX.       DC08A017
+00060      SELECT OUT-ERROR-FILE              ASSIGN TO DA-S-OUTERROR.  DC08A017
+00061                                                                   DC08A017
+00062  DATA DIVISION.                                                   DC08A017
+00063  FILE SECTION.                                                    DC08A017
+00064  FD  INPUT-FILE                                                   DC08A017
+00065        LABEL RECORDS ARE STANDARD                                 DC08A017
+00066        BLOCK CONTAINS 0 RECORDS                                   DC08A017
+00067        RECORDING MODE V.                                          DC08A017
+00068  01  INPUT-FILE-RECORD.                                           DC08A017
+00069     05 DETAIL-REC.                                                DC08A017
+00070        10 EF-DATA-TYPE            PIC X.                          DC08A017
+00071           88 VALID-EF-DATA-TYPE   VALUE 'C', 'R', 'M', 'K', 'P'   DC08A017
+00072                                   'A', 'D', 'E', 'O', 'B', 'L'    DC08A017
+00073                                   'J', 'G'.                       DC08A017
+00074        10 EF-SECTION-NO           PIC X.                          DC08A017
+00075        10 EF-FID-USOC             PIC X.                          DC08A017
+00076        10 EF-LH-FL                PIC X.                          DC08A017
+00077        10 EF-ACTION               PIC X.                          DC08A017
+00078        10 EF-FID                  PIC X(4).                       DC08A017
+00079        10 EF-USOC                 PIC X(5).                       DC08A017
+00080        10 EF-DATA-LENGTH          PIC 9(2) COMP.                  DC08A017
+00081        10 EF-DATA                 PIC X(1084).                    DC08A017
+00082     05 HEADER-REC REDEFINES DETAIL-REC.                           DC08A017
+00083        10 EF-HDR-TYPE             PIC X(1).                       DC08A017
+00084        10 EF-SITE-CODE            PIC X(2).                       DC08A017
+00085        10 EF-HDR-GREG-DATE        PIC X(8).                       DC08A017
+00086        10 EF-HDR-JUL-DATE         PIC X(7).                       DC08A017
+00087        10 EF-HDR-CYCLE-NUMBER     PIC X(4).                       DC08A017
+00088        10 FILLER                  PIC X(1078).                    DC08A017
+00089     05 GROUP-HDR-PEC REDEFINES DETAIL-REC.                        DC08A017
+00090        10 EF-TYPE                 PIC X(1).                       DC08A017
+00091        10 EF-FIX-SECTION          PIC X(1).                       DC08A017
+00092        10 EF-SHAK                 PIC X(6).                       DC08A017
+00093        10 EF-CURRENT-VERSION-NUMBER PIC S9(2) COMP-3.             DC08A017
+00094        10 EF-FIRST-CYCLE-NUMBER   PIC X(4).                       DC08A017
+00095        10 EF-LAST-CYCLE-NUMBER    PIC X(4).                       DC08A017
+00096        10 EF-NOTIFIER-YEAR        PIC X(4).                       DC08A017
+00097        10 EF-CRIS-ERROR-IND       PIC X(1).                       DC08A017
+00098        10 EF-IN-SERVICE-CODE-3    PIC X(3).                       DC08A017
+00099        10 EF-OUT-SERVICE-CODE-3   PIC X(3).                       DC08A017
+00100        10 EF-ISSUANCE-FALL-OUT    PIC X(1).                       DC08A017
+00101        10 EF-ASSIGNMENT-FALL-OUT  PIC X(1).                       DC08A017
+00102        10 EF-ISSUANCE-FALLOUT-OCCUR  PIC S9(4) COMP.              DC08A017
+00103        10 EF-ASSIGNMENT-FALLOUT-OCCUR PIC 9(4) COMP.              DC08A017
+00104        10 EF-OIO-IND              PIC X(1).                       DC08A017
+00105        10 EF-RECORD-NUMBER        PIC 9(4).                       DC08A017
+00106        10 EF-FACS-IND             PIC X(1).                       DC08A017
+00107        10 EF-ASSIGNMENT-IND       PIC X(1).                       DC08A017
+00108        10 EF-SUB-SEC              PIC X(3).                       DC08A017
+00109        10 EF-ASI-IND              PIC X(1).                       DC08A017
+00110        10 EF-FIRST-TIME-EXTRACTED PIC X(1).                       DC08A017
+00111        10 EF-FIRST-TIME-CRIS      PIC X(1).                       DC08A017
+00112        10 EF-OPERATOR-NUMBER      PIC X(5).                       DC08A017
+00113        10 EF-RACF-ID              PIC X(1).                       DC08A017
+00114        10 EF-MEM-CALL-CID         PIC X(1).                       DC08A017
+00115        10 EF-LAST-OPERATOR-NUMBER PIC X(5).                       DC08A017
+00116        10 EF-INITIAL-COMMON-USERID PIC X(7).                      DC08A017
+00117        10 EF-COMPLETION-FALL-OUT  PIC X(1).                       DC08A017
+00118        10 EF-COMPLETTION-FALLOUT-OCCUR PIC S9(4) COMP.            DC08A017
+00119        10 EF-INITIAL-SYSTEM       PIC X(1).                       DC08A017
+00120        10 EF-CALL-WATINING-DELUXE-CID PIC X(1).                   DC08A017
+00121        10 EF-VISUAL-DIRECTOR-CID  PIC X(1).                       DC08A017
+00122        10 FILLER                  PIC X(8).                       DC08A017
+00123        10 EF-FULL-CURRENT-STATUS  PIC X(4).                       DC08A017
+00124        10 EF-SW-NPA-NXX           PIC X(6).                       DC08A017
+00125        10 EF-ROUTING-CODE         PIC X(3).                       DC08A017
+00126        10 EF-HN-PURGE-DATE        PIC X(8).                       DC08A017
+00127        10 FILLER                  PIC X(6).                       DC08A017
+00128        10 EF-SPECIAL-ORDER-IND    PIC X(1).                       DC08A017
+00129        10 EF-TI-IND               PIC X(1).                       DC08A017
+00130        10 EF-AC-IND               PIC X(1).                       DC08A017
+00131        10 EF-BYPASS-FACS-IND      PIC X(1).                       DC08A017
+00132        10 EF-SEG                  PIC X(1).                       DC08A017
+00133        10 EF-TELEPHONE-NUMBER     PIC X(12).                      DC08A017
+00134        10 EF-TN-NUMERIC REDEFINES EF-TELEPHONE-NUMBER.            DC08A017
+00135           15 EF-TN-NPA-NUMERIC    PIC 9(3).                       DC08A017
+00136           15 EF-TN-FILLER1        PIC X(1).                       DC08A017
+00137           15 EF-TN-NXX-NUMERIC    PIC 9(3).                       DC08A017
+00138           15 EF-TN-FILLER2        PIC X(1).                       DC08A017
+00139           15 EF-TN-LINE-NUMERIC  PIC 9(4).                        DC08A017
+00140        10 EF-TN-TEXT    REDEFINES EF-TELEPHONE-NUMBER.            DC08A017
+00141           15 EF-TN-NPA            PIC X(3).                       DC08A017
+00142           15 EF-TN-FILLER1        PIC X(1).                       DC08A017
+00143           15 EF-TN-NXX            PIC X(3).                       DC08A017
+00144           15 EF-TN-FILLER2        PIC X(1).                       DC08A017
+00145           15 EF-TN-LINE          PIC X(4).                        DC08A017
+00146        10 EF-SPECIAL-ACTION-IND   PIC X(1).                       DC08A017
+00147        10 EF-CUSTOMER-CODE        PIC X(3).                       DC08A017
+00148        10 EF-CUSTOMER-CODE-NUMERIC REDEFINES                      DC08A017
+00149           EF-CUSTOMER-CODE PIC 9(3).                              DC08A017
+00150        10 EF-COMPLETION-DATE      PIC X(8).                       DC08A017
+00151        10 EF-COMPLETION-DATE-NUMERIC  REDEFINES                   DC08A017
+00152           EF-COMPLETION-DATE      PIC 9(8).                       DC08A017
+00153        10 EF-EXCHANGE             PIC X(4).                       DC08A017
+00154        10 EF-APPLICATION-DATE     PIC X(8).                       DC08A017
+00155        10 EF-HANGUP-TIME          PIC X(4).                       DC08A017
+00156        10 EF-ISSUE-DATE           PIC X(8).                       DC08A017
+00157        10 EF-ORDER-NUMBER         PIC X(8).                       DC08A017
+00158        10 EF-CORRECTION-SUFFIX    PIC X(1).                       DC08A017
+00159        10 EF-ORDER-SUFFIX        PIC X(4).                        DC08A017
+00160        10 EF-CLASS-SERVICE        PIC X(5).                       DC08A017
+00161        10 EF-SALES-CODE           PIC X(7).                       DC08A017
+00162        10 EF-DUE-DATE             PIC X(8).                       DC08A017
+00163        10 EF-ACCESS-CODE          PIC X(1).                       DC08A017
+00164        10 EF-APPT-CODE            PIC X(1).                       DC08A017
+00165        10 EF-MISSED-APPT-CODE     PIC X(3).                       DC08A017
+00166        10 FILLER                  PIC X(42).                      DC08A017
+00167        10 FILLER                  PIC X(859).                     DC08A017
+00168                                                                   DC08A017
+00169                                                                   DC08A017
+00170  FD  SO-SOCS-ORDER-FILE                                           DC08A017
+00171        LABEL RECORDS ARE STANDARD                                 DC08A017
+00172        BLOCK CONTAINS 0 RECORDS                                   DC08A017
+00173        RECORDING MODE F.                                          DC08A017
+00174  01 SO-SOCS-ORDER-REC.                                            DC08A017
+00175        10 SO-SVC-ORDER-DATA-SRCE-CD     PIC X(5).                 DC08A017
+00176        10 SO-ORDER-TYPE-CD              PIC X(5).                 DC08A017
+00177        10 SO-ORDER-NBR                  PIC X(8).                 DC08A017
+00178        10 SO-TIME-PERIOD-DATE           PIC X(8).                 DC08A017
+00179        10 SO-EARNING-ACCT-ID            PIC S9(9) COMP.           DC08A017
+00180        10 SO-ORDER-STATUS-CD            PIC X(5).                 DC08A017
+00181        10 SO-BASIC-CLASS-SVC-ID         PIC X(5).                 DC08A017
+00182        10 SO-MISSED-APPT-CD             PIC X(5).                 DC08A017
+00183        10 SO-DISCONNECT-REASON-CD       PIC X(2).                 DC08A017
+00184        10 SO-BLS-BUSN-UNIT-CD           PIC X(1).                 DC08A017
+00185        10 SO-BLS-BUSN-UNIT-SUBSEG-CD    PIC X(1).                 DC08A017
+00186        10 SO-BLS-BUSN-UNIT-SUBSEG-TWO-CD   PIC X(1).              DC08A017
+00187        10 SO-COMPLETION-DATE               PIC X(8).              DC08A017
+00188        10 SO-ORIGINAL-DUE-DATE             PIC X(8).              DC08A017
+00189        10 SO-CENTRALIZED-OPR-GRP           PIC X(3).              DC08A017
+00190        10 SO-MAJOR-ACCOUNT-NBR             PIC X(5).              DC08A017
+00191        10 SO-SALES-CD-SUFFIX               PIC X(6).              DC08A017
+00192        10 SO-ISSUE-DATE                    PIC X(8).              DC08A017
+00193        10 SO-APPLICATION-DATE              PIC X(8).              DC08A017
+00194        10 SO-APPT-CD                       PIC X(1).              DC08A017
+00195        10 SO-AUTOMATIC-COMPLETION-IND      PIC X(1).              DC08A017
+00196        10 SO-CONFIRM-DSGN-LAYOUT-RPT-DT   PIC X(8).               DC08A017
+00197        10 SO-DESIGN-LAYOUT-RPT-DATE        PIC X(8).              DC08A017
+00198        10 SO-DESIGNED-VERIFIED-AND-ASSIG  PIC X(8).               DC08A017
+00199        10 SO-EFFECTIVE-BILL-DATE           PIC X(8).              DC08A017
+00200        10 SO-ENGINEERING-INFO-RPT-DATE     PIC X(8).              DC08A017
+00201        10 SO-EXCHANGE                      PIC X(4).              DC08A017
+00202        10 SO-FRAME-CONTINUITY-DATE         PIC X(8).              DC08A017
+00203        10 SO-LOOP-ASSGNMNT-AND-MAKEUP-DT  PIC X(8).               DC08A017
+00204        10 SO-OBJECTIVE-SVC-DATE            PIC X(8).              DC08A017
+00205        10 SO-CURRENT-DUE-DATE              PIC X(8).              DC08A017
+00206        10 SO-ORDER-VERSION                 PIC S9(4) COMP.        DC08A017
+00207        10 SO-PLANT-TESTED-DATE             PIC X(8).              DC08A017
+00208        10 SO-PROJECT-NBR                   PIC X(5).              DC08A017
+00209        10 SO-RECORDS-ISSUE-DATE            PIC X(8).              DC08A017
+00210        10 SO-ROUTING-CD                    PIC X(4).              DC08A017
+00211        10 SO-SALES-COMPENSATION-NBR        PIC X(4).              DC08A017
+00212        10 SO-SCHEDULED-ISSUE-DATE          PIC X(8).              DC08A017
+00213        10 SO-SITE-CD                       PIC X(2).              DC08A017
+00214        10 SO-SOCS-OPERATOR-ID              PIC X(5).              DC08A017
+00215        10 SO-LAST-SOCS-OPERATOR-ID         PIC X(5).              DC08A017
+00216        10 SO-SPECIAL-ORDERS-IND            PIC X(1).              DC08A017
+00217        10 SO-SWITCH-NPA-NXX-CD             PIC X(6).              DC08A017
+00218        10 SO-TRAFFIC-RECORD-ISSUE-DATE     PIC X(8).              DC08A017
+00219        10 SO-TRAFFIC-REPORTING-OFFICE      PIC X(3).              DC08A017
+00220        10 SO-WIRED-AND-OFFICE-TESTED-DT PIC X(8).                 DC08A017
+00221        10 SO-SOCS-BATCH-PROCESSING-DT   PIC X(8).                 DC08A017
+00222        10 SO-ACCT-NBR                   PIC X(30).                DC08A017
+00223        10 SO-EARNING-ACCT-INSERT-IND    PIC X(1).                 DC08A017
+00224        10 SO-ORDER-NBR-SUFFIX           PIC X(4).                 DC08A017
+00225        10 SO-TERMS-COND-ID              PIC X(4).                 DC08A017
+00226        10 SO-SVY-PREF-CD                PIC X(1).                 DC08A017
+00227        10 SO-AWD-PGM-ID                 PIC X(20).                DC08A017
+00228 *ADD 2/21 INSERT-IND                                              DC08A017
+00229 *ADD 7/2/01 ADDED TERMS-COND-ID, SVY-PREF-CD AND AWD-PGM.         DC08A017
+00230                                                                   DC08A017
+00231  FD  SOD-SOCS-ORDER-DETAIL-FILE                                   DC08A017
+00232        LABEL RECORDS ARE STANDARD                                 DC08A017
+00233        BLOCK CONTAINS 0 RECORDS                                   DC08A017
+00234        RECORDING MODE F.                                          DC08A017
+00235  01 SOD-SOCS-ORDER-DETAIL-REC.                                    DC08A017
+00236        10 SOD-SVC-ORDER-DATA-SRCE-CD         PIC X(5).            DC08A017
+00237        10 SOD-ORDER-TYPE-CD                  PIC X(5).            DC08A017
+00238        10 SOD-ORDER-NBR                      PIC X(8).            DC08A017
+00239        10 SOD-PROD-ID                        PIC X(15).           DC08A017
+00240        10 SOD-TIME-PERIOD-DATE               PIC X(8).            DC08A017
+00241        10 SOD-PROD-ACTIVITY-CD               PIC X(1).            DC08A017
+00242        10 SOD-PROD-QTY                       PIC S9(9) COMP.      DC08A017
+00243        10 SOD-SALES-CD                       PIC X(7).            DC08A017
+00244        10 SOD-TELECOM-IDENTIFIER            PIC S9(9) COMP.       DC08A017
+00245        10 SOD-ISSUE-DATE                    PIC  X(8).            DC08A017
+00246        10 SOD-PARTIAL-DISC-REAS-CD          PIC X(1).             DC08A017
+00247                                                                   DC08A017
+00248  FD  SOX-SOCS-ORDER-XREF-FILE                                     DC08A017
+00249        LABEL RECORDS ARE STANDARD                                 DC08A017
+00250        BLOCK CONTAINS 0 RECORDS                                   DC08A017
+00251        RECORDING MODE F.                                          DC08A017
+00252  01 SOX-SOCS-ORDER-XREF-REC.                                      DC08A017
+00253        10 SOX-SVC-ORDER-DATA-SRCE-CD         PIC X(5).            DC08A017
+00254        10 SOX-ORDER-TYPE-CD                  PIC X(5).            DC08A017
+00255        10 SOX-ORDER-NBR                      PIC X(8).            DC08A017
+00256        10 SOX-TIME-PERIOD-DATE               PIC X(8).            DC08A017
+00257        10 SOX-SALES-CD                       PIC X(7).            DC08A017
+00258        10 SOX-ISSUE-DATE                     PIC X(8).            DC08A017
+00259                                                                   DC08A017
+00260  FD  OUT-ERROR-FILE                                               DC08A017
+00261        LABEL RECORDS ARE STANDARD                                 DC08A017
+00262        BLOCK CONTAINS 0 RECORDS                                   DC08A017
+00263        RECORDING MODE F.                                          DC08A017
+00264  01 OUT-ERROR-REC                 PIC X(1100).                    DC08A017
+00265                                                                   DC08A017
+00266                                                                   DC08A017
+00267 ************************************************************      DC08A017
+00268 *                                                          *      DC08A017
+00269 *          WORKING STORAGE SECTION                         *      DC08A017
+00270 *                                                          *      DC08A017
+00271 ************************************************************      DC08A017
+00272  WORKING-STORAGE SECTION.                                         DC08A017
+00273                                                                   DC08A017
+00274  01  WS-SWITCHES.                                                 DC08A017
+00275      05 FILE-STATUS                PIC X    VALUE 'Y'.            DC08A017
+00276          88  THERE-ARE-NO-MORE-RECORDS       VALUE 'N'.           DC08A017
+00277          88  THERE-ARE-MORE-RECORDS          VALUE 'Y'.           DC08A017
+00278          88  NO-RECORDS-IN-FILE              VALUE 'E'.           DC08A017
+00279      05  RECORD-READ                PIC X    VALUE 'I'.           DC08A017
+00280          88  INITIAL-READ                    VALUE 'I'.           DC08A017
+00281      05  ORDER-VALID-TO-PROCESS-IND PIC X    VALUE 'N'.           DC08A017
+00282          88  ORDER-VALID-TO-PROCESS          VALUE 'Y'.           DC08A017
+00283          88  ORDER-NOT-VALID-TO-PROCESS      VALUE 'N'.           DC08A017
+00284      05  WS-RECORDS-READ-CNT        PIC 999999999   VALUE 0.      DC08A017
+00285      05  WS-ORDER-RECORDS-READ-CNT        PIC 999999999   VALUE 0.DC08A017
+00286      05  WS-ORDER-FID-RECORDS-READ-CNT  PIC 999999999   VALUE 0.  DC08A017
+00287      05  WS-USOC-RECORDS-READ-CNT        PIC 999999999   VALUE 0. DC08A017
+00288      05  WS-USOC-FID-RECORDS-READ-CNT   PIC 999999999   VALUE 0.  DC08A017
+00289      05  WS-RECORDS-WRITTEN-CNT        PIC 999999999   VALUE 0.   DC08A017
+00290      05  WS-ORDER-RECORDS-WRITTEN-CNT PIC 999999999   VALUE 0.    DC08A017
+00291      05  WS-USOC-RECORDS-WRITTEN-CNT PIC 999999999   VALUE 0.     DC08A017
+00292      05  WS-XREF-RECORDS-WRITTEN-CNT PIC 999999999   VALUE 0.     DC08A017
+00293      05  HOLD-EF-ISSUE-DATE            PIC X(8) VALUE SPACES.     DC08A017
+00294      05  HOLD-EF-ORDER-NUMBER          PIC X(8) VALUE SPACES.     DC08A017
+00295      05  HOLD-EF-USOC                  PIC X(5) VALUE SPACES.     DC08A017
+00296      05  HOLD-EF-HDR-GREG-DATE         PIC X(8) VALUE SPACES.     DC08A017
+00297      05  HOLD-EF-HDR-SITE-CODE         PIC X(2) VALUE SPACES.     DC08A017
+00298      05  SYNTH-EARNING-ACCT-ID         PIC S9(9) COMP.            DC08A017
+00299      05  HOLD-EF-ACTION                PIC X(1).                  DC08A017
+00300      05  HOLD-EF-QTY                   PIC 9(4) .                 DC08A017
+00301      05  WS-CNTR                       PIC S9(4) COMP.            DC08A017
+00302      05  PREV-SO-REC-IND            PIC X    VALUE 'N'.           DC08A017
+00303          88  PREV-SO-REC-PRESENT             VALUE 'Y'.           DC08A017
+00304          88  PREV-SO-REC-NOT-PRESENT         VALUE 'N'.           DC08A017
+00305      05  PREV-SOD-REC-IND            PIC X    VALUE 'N'.          DC08A017
+00306          88  PREV-SOD-REC-PRESENT             VALUE 'Y'.          DC08A017
+00307          88  PREV-SOD-REC-NOT-PRESENT         VALUE 'N'.          DC08A017
+00308      05  CURR-GROUP-TYPE-IND         PIC X(7) VALUE 'UNKNOWN'.    DC08A017
+00309          88  CURR-GROUP-TYPE-ORDER            VALUE 'ORDER  '.    DC08A017
+00310          88  CURR-GROUP-TYPE-USOC             VALUE 'USOC   '.    DC08A017
+00311          88  CURR-GROUP-TYPE-HEADER           VALUE 'HEADER '.    DC08A017
+00312          88  CURR-GROUP-TYPE-UNKNOWN          VALUE 'UNKNOWN'.    DC08A017
+00313      05  ORDER-CENT-IND        PIC X    VALUE 'N'.                DC08A017
+00314          88  VALID-ORDER-CENT-IND             VALUE 'Y'.          DC08A017
+00315          88  INVALID-ORDER-CENT-IND           VALUE 'N'.          DC08A017
+00316      05  SALES-CODE-IND        PIC X VALUE 'N'.                   DC08A017
+00317          88  INVALID-SALES-CODE-IND           VALUE 'N'.          DC08A017
+00318          88  VALID-SALES-CODE-IND             VALUE 'Y'.          DC08A017
+00319      05  HOLD-TELECOM-IDENTIFIER       PIC  9(10).                DC08A017
+00320 * ADD 2/20 THE ORDER-NBR-STAR-IND                                 DC08A017
+00321      05  ORDER-NBR-STAR-IND    PIC X VALUE 'Y'.                   DC08A017
+00322          88  INVALID-ORDER-NBR-STAR-IND       VALUE 'N'.          DC08A017
+00323          88  VALID-ORDER-NBR-STAR-IND         VALUE 'Y'.          DC08A017
+00324                                                                   DC08A017
+00325  01 SOX-SOCS-ORDER-XREF-REC-1.                                    DC08A017
+00326        10 SOX-SVC-ORDER-DATA-SRCE-CD-1       PIC X(5).            DC08A017
+00327        10 SOX-ORDER-TYPE-CD-1                PIC X(5).            DC08A017
+00328        10 SOX-ORDER-NBR-1                    PIC X(8).            DC08A017
+00329        10 SOX-TIME-PERIOD-DATE-1             PIC X(8).            DC08A017
+00330        10 SOX-SALES-CD-1                     PIC X(7).            DC08A017
+00331        10 SOX-ISSUE-DATE-1                   PIC X(8).            DC08A017
+00332  01 SOX-SOCS-ORDER-XREF-REC-2.                                    DC08A017
+00333        10 SOX-SVC-ORDER-DATA-SRCE-CD-2       PIC X(5).            DC08A017
+00334        10 SOX-ORDER-TYPE-CD-2                PIC X(5).            DC08A017
+00335        10 SOX-ORDER-NBR-2                    PIC X(8).            DC08A017
+00336        10 SOX-TIME-PERIOD-DATE-2             PIC X(8).            DC08A017
+00337        10 SOX-SALES-CD-2                     PIC X(7).            DC08A017
+00338        10 SOX-ISSUE-DATE-2                   PIC X(8).            DC08A017
+00339  01 SOX-SOCS-ORDER-XREF-REC-3.                                    DC08A017
+00340        10 SOX-SVC-ORDER-DATA-SRCE-CD-3       PIC X(5).            DC08A017
+00341        10 SOX-ORDER-TYPE-CD-3                PIC X(5).            DC08A017
+00342        10 SOX-ORDER-NBR-3                    PIC X(8).            DC08A017
+00343        10 SOX-TIME-PERIOD-DATE-3             PIC X(8).            DC08A017
+00344        10 SOX-SALES-CD-3                     PIC X(7).            DC08A017
+00345        10 SOX-ISSUE-DATE-3                   PIC X(8).            DC08A017
+00346  01 SOX-SOCS-ORDER-XREF-REC-4.                                    DC08A017
+00347        10 SOX-SVC-ORDER-DATA-SRCE-CD-4       PIC X(5).            DC08A017
+00348        10 SOX-ORDER-TYPE-CD-4                PIC X(5).            DC08A017
+00349        10 SOX-ORDER-NBR-4                    PIC X(8).            DC08A017
+00350        10 SOX-TIME-PERIOD-DATE-4             PIC X(8).            DC08A017
+00351        10 SOX-SALES-CD-4                     PIC X(7).            DC08A017
+00352        10 SOX-ISSUE-DATE-4                   PIC X(8).            DC08A017
+00353                                                                   DC08A017
+00354                                                                   DC08A017
+00355 ************************************************************      DC08A017
+00356 *                                                          *      DC08A017
+00357 *          BEGIN MAIN PROGRAM                              *      DC08A017
+00358 *                                                          *      DC08A017
+00359 ************************************************************      DC08A017
+00360  PROCEDURE DIVISION.                                              DC08A017
+00361  0000-MAIN.                                                       DC08A017
+00362      PERFORM 0100-INITIALIZATION.                                 DC08A017
+00363      PERFORM 1000-PROCESS-RECORDS                                 DC08A017
+00364          UNTIL (THERE-ARE-NO-MORE-RECORDS OR NO-RECORDS-IN-FILE)  DC08A017
+00365      PERFORM 10000-CLEANUP.                                       DC08A017
+00366                                                                   DC08A017
+00367      STOP RUN.                                                    DC08A017
+00368                                                                   DC08A017
+00369 ************************************************************      DC08A017
+00370 * 0100-INITIALIZE.                                         *      DC08A017
+00371 *    THIS PARAGRAPH INITIALIZES ALL NEEDED COUNTERS,       *      DC08A017
+00372 *    ACCUMULATORS AND VARIABLES TO BE USED IN PROGRAM.     *      DC08A017
+00373 ************************************************************      DC08A017
+00374  0100-INITIALIZATION.                                             DC08A017
+00375      OPEN INPUT  INPUT-FILE                                       DC08A017
+00376           OUTPUT SO-SOCS-ORDER-FILE                               DC08A017
+00377                  SOD-SOCS-ORDER-DETAIL-FILE                       DC08A017
+00378                  SOX-SOCS-ORDER-XREF-FILE                         DC08A017
+00379                  OUT-ERROR-FILE.                                  DC08A017
+00380      PERFORM 4000-READ-A-RECORD.                                  DC08A017
+00381      MOVE 'Y'    TO RECORD-READ.                                  DC08A017
+00382      INITIALIZE SO-SOCS-ORDER-REC.                                DC08A017
+00383      INITIALIZE SOD-SOCS-ORDER-DETAIL-REC.                        DC08A017
+00384      INITIALIZE SOX-SOCS-ORDER-XREF-REC.                          DC08A017
+00385      INITIALIZE SOX-SOCS-ORDER-XREF-REC-1.                        DC08A017
+00386      INITIALIZE SOX-SOCS-ORDER-XREF-REC-2.                        DC08A017
+00387      INITIALIZE SOX-SOCS-ORDER-XREF-REC-3.                        DC08A017
+00388      INITIALIZE SOX-SOCS-ORDER-XREF-REC-4.                        DC08A017
+00389                                                                   DC08A017
+00390 ************************************************************      DC08A017
+00391 * 1000-PROCESS-RECORDS.                                    *      DC08A017
+00392 *    THIS PARAGRAPH CONTROLS PROCESSING OF ALL INPUT       *      DC08A017
+00393 *    RECORDS READ AND BRANCHES TO CLEANUP UPON             *      DC08A017
+00394 *    ENCOUNTERING END OF FILE MARKER.                      *      DC08A017
+00395 ************************************************************      DC08A017
+00396  1000-PROCESS-RECORDS.                                            DC08A017
+00397      PERFORM 5000-WRITE-A-RECORD.                                 DC08A017
+00398      PERFORM 4000-READ-A-RECORD.                                  DC08A017
+00399                                                                   DC08A017
+00400 ************************************************************      DC08A017
+00401 * 4000-READ-A-RECORD.                                      *      DC08A017
+00402 *    THIS PARAGRAPH CONTROLS PROCESSING OF ALL INPUT       *      DC08A017
+00403 *    RECORDS READ AND BRANCHES TO CLEANUP UPON             *      DC08A017
+00404 *    ENCOUNTERING END OF FILE MARKER.                      *      DC08A017
+00405 ************************************************************      DC08A017
+00406  4000-READ-A-RECORD.                                              DC08A017
+00407      INITIALIZE INPUT-FILE-RECORD.                                DC08A017
+00408      READ INPUT-FILE                                              DC08A017
+00409           AT END MOVE 'N' TO FILE-STATUS.                         DC08A017
+00410      IF THERE-ARE-NO-MORE-RECORDS AND INITIAL-READ                DC08A017
+00411           MOVE 'E' TO FILE-STATUS                                 DC08A017
+00412      END-IF.                                                      DC08A017
+00413      IF THERE-ARE-MORE-RECORDS                                    DC08A017
+00414        ADD 1 TO WS-RECORDS-READ-CNT.                              DC08A017
+00415                                                                   DC08A017
+00416                                                                   DC08A017
+00417 ************************************************************      DC08A017
+00418 * 5000-WRITE-RECORD.                                       *      DC08A017
+00419 ************************************************************      DC08A017
+00420  5000-WRITE-A-RECORD.                                             DC08A017
+00421      INITIALIZE OUT-ERROR-REC.                                    DC08A017
+00422      IF EF-HDR-TYPE = 'H'                                         DC08A017
+00423        PERFORM 9200-FINAL-WRITE                                   DC08A017
+00424        MOVE 'HEADER' TO CURR-GROUP-TYPE-IND                       DC08A017
+00425        MOVE EF-HDR-GREG-DATE TO HOLD-EF-HDR-GREG-DATE             DC08A017
+00426        MOVE EF-SITE-CODE TO HOLD-EF-HDR-SITE-CODE                 DC08A017
+00427      ELSE                                                         DC08A017
+00428 *        1/18/2000                                                DC08A017
+00429 *        SPECIAL ERROR CHECK FOR RECORD-TYPE=UNKNOWN, BUT         DC08A017
+00430 *        IS STILL ILLEGALLY USING EF-FIX-SECTION = 'F'            DC08A017
+00431        IF EF-FIX-SECTION = 'F'                                    DC08A017
+00432           AND  DETAIL-REC(8:34) NOT = SPACES                      DC08A017
+00433          PERFORM 9200-FINAL-WRITE                                 DC08A017
+00434 * ADD 1/19 EDIT TO EXLUDE EF-ORDER-NUMBER  = '***     '           DC08A017
+00435 * DEL 2/20 EDIT TO EXLUDE EF-ORDER-NUMBER  = '***     '           DC08A017
+00436 *           AND (EF-ORDER-NUMBER NOT = '***     ')                DC08A017
+00437 *        IF (EF-FULL-CURRENT-STATUS = ' CPX'                      DC08A017
+00438 *            OR EF-FULL-CURRENT-STATUS = ' CAX')                  DC08A017
+00439          IF EF-ORDER-NUMBER = 'C51603H6'                          DC08A017
+00440            MOVE 'Y' TO ORDER-VALID-TO-PROCESS-IND                 DC08A017
+00441          ELSE                                                     DC08A017
+00442            MOVE 'N' TO ORDER-VALID-TO-PROCESS-IND                 DC08A017
+00443          END-IF                                                   DC08A017
+00444          MOVE 'N' TO ORDER-CENT-IND                               DC08A017
+00445          MOVE 'N' TO SALES-CODE-IND                               DC08A017
+00446 * ADD 2/20 THE ORDER-NBR-STAR-IND                                 DC08A017
+00447          MOVE 'Y' TO ORDER-NBR-STAR-IND                           DC08A017
+00448          INITIALIZE SO-SOCS-ORDER-REC                             DC08A017
+00449          INITIALIZE SOD-SOCS-ORDER-DETAIL-REC                     DC08A017
+00450          INITIALIZE SOX-SOCS-ORDER-XREF-REC                       DC08A017
+00451          INITIALIZE SOX-SOCS-ORDER-XREF-REC-1                     DC08A017
+00452          INITIALIZE SOX-SOCS-ORDER-XREF-REC-2                     DC08A017
+00453          INITIALIZE SOX-SOCS-ORDER-XREF-REC-3                     DC08A017
+00454          INITIALIZE SOX-SOCS-ORDER-XREF-REC-4                     DC08A017
+00455          IF   EF-SALES-CODE(1:1) = '0'                            DC08A017
+00456            OR EF-SALES-CODE(1:1) = '1'                            DC08A017
+00457            OR EF-SALES-CODE(1:1) = '2'                            DC08A017
+00458            OR EF-SALES-CODE(1:1) = '3'                            DC08A017
+00459            OR EF-SALES-CODE(1:1) = '4'                            DC08A017
+00460            OR EF-SALES-CODE(1:1) = '5'                            DC08A017
+00461            OR EF-SALES-CODE(1:1) = '6'                            DC08A017
+00462            OR EF-SALES-CODE(1:1) = '7'                            DC08A017
+00463            OR EF-SALES-CODE(1:1) = '8'                            DC08A017
+00464            OR EF-SALES-CODE(1:1) = '9'                            DC08A017
+00465            THEN MOVE 'Y' TO SALES-CODE-IND                        DC08A017
+00466          END-IF                                                   DC08A017
+00467          MOVE 'Y' TO PREV-SO-REC-IND                              DC08A017
+00468          MOVE 'N' TO PREV-SOD-REC-IND                             DC08A017
+00469          MOVE 'ORDER  ' TO CURR-GROUP-TYPE-IND                    DC08A017
+00470          MOVE EF-ISSUE-DATE TO HOLD-EF-ISSUE-DATE                 DC08A017
+00471          MOVE EF-ORDER-NUMBER TO HOLD-EF-ORDER-NUMBER             DC08A017
+00472 * 2/20 ADD THE ORDER-NBR-STAR-IND                                 DC08A017
+00473          IF EF-ORDER-NUMBER = '***     '                          DC08A017
+00474            MOVE 'N' TO ORDER-NBR-STAR-IND                         DC08A017
+00475          END-IF                                                   DC08A017
+00476          MOVE SPACES          TO HOLD-EF-USOC                     DC08A017
+00477          PERFORM  8100-PROCESS-ORDER                              DC08A017
+00478        ELSE                                                       DC08A017
+00479          IF VALID-EF-DATA-TYPE                                    DC08A017
+00480            IF EF-FID-USOC = 'F' AND CURR-GROUP-TYPE-ORDER         DC08A017
+00481              PERFORM 8200-PROCESS-ORDER-FID                       DC08A017
+00482            ELSE                                                   DC08A017
+00483              IF EF-FID-USOC = 'U' THEN                            DC08A017
+00484                PERFORM 9200-FINAL-WRITE                           DC08A017
+00485                MOVE 'N' TO PREV-SO-REC-IND                        DC08A017
+00486                MOVE 'Y' TO PREV-SOD-REC-IND                       DC08A017
+00487                MOVE 'USOC   ' TO CURR-GROUP-TYPE-IND              DC08A017
+00488                MOVE EF-USOC TO HOLD-EF-USOC                       DC08A017
+00489                MOVE EF-ACTION TO HOLD-EF-ACTION                   DC08A017
+00490                MOVE EF-FID  TO HOLD-EF-QTY                        DC08A017
+00491                PERFORM 8300-PROCESS-ORDER-DETAIL                  DC08A017
+00492              ELSE                                                 DC08A017
+00493                IF CURR-GROUP-TYPE-USOC AND EF-FID-USOC = 'F'      DC08A017
+00494                  PERFORM 8400-PROCESS-ORDER-DETAIL-FID            DC08A017
+00495                END-IF                                             DC08A017
+00496              END-IF                                               DC08A017
+00497            END-IF                                                 DC08A017
+00498          ELSE                                                     DC08A017
+00499            PERFORM 11000-WRITE-ERROR                              DC08A017
+00500          END-IF                                                   DC08A017
+00501        END-IF                                                     DC08A017
+00502      END-IF.                                                      DC08A017
+00503                                                                   DC08A017
+00504 ************************************************************      DC08A017
+00505 * 8100-PROCESS-ORDER.                                      *      DC08A017
+00506 ************************************************************      DC08A017
+00507  8100-PROCESS-ORDER.                                              DC08A017
+00508            COMPUTE SYNTH-EARNING-ACCT-ID =                        DC08A017
+00509                    (EF-TN-NPA-NUMERIC                             DC08A017
+00510                   + EF-TN-LINE-NUMERIC                            DC08A017
+00511                   + EF-CUSTOMER-CODE-NUMERIC                      DC08A017
+00512                   + EF-COMPLETION-DATE-NUMERIC).                  DC08A017
+00513            MOVE EF-TN-NPA TO SO-ACCT-NBR(1:3).                    DC08A017
+00514            MOVE EF-TN-NXX TO SO-ACCT-NBR(4:6).                    DC08A017
+00515            MOVE EF-TN-LINE TO SO-ACCT-NBR(7:10).                  DC08A017
+00516            MOVE EF-CUSTOMER-CODE TO SO-ACCT-NBR(11:13).           DC08A017
+00517            MOVE 'SOCS'               TO SO-SVC-ORDER-DATA-SRCE-CD.DC08A017
+00518            MOVE EF-ORDER-NUMBER(1:1) TO SO-ORDER-TYPE-CD.         DC08A017
+00519            MOVE EF-ORDER-NUMBER      TO SO-ORDER-NBR.             DC08A017
+00520            IF EF-CORRECTION-SUFFIX = '-'                          DC08A017
+00521               MOVE EF-ORDER-SUFFIX TO SO-ORDER-NBR-SUFFIX         DC08A017
+00522            ELSE                                                   DC08A017
+00523               MOVE SPACES TO SO-ORDER-NBR-SUFFIX                  DC08A017
+00524            END-IF.                                                DC08A017
+00525            MOVE HOLD-EF-HDR-GREG-DATE(1:6)                        DC08A017
+00526              TO SO-TIME-PERIOD-DATE(1:6).                         DC08A017
+00527            MOVE '01'                 TO SO-TIME-PERIOD-DATE(7:2). DC08A017
+00528            MOVE HOLD-EF-HDR-GREG-DATE                             DC08A017
+00529              TO SO-SOCS-BATCH-PROCESSING-DT.                      DC08A017
+00530            MOVE SYNTH-EARNING-ACCT-ID TO SO-EARNING-ACCT-ID.      DC08A017
+00531            MOVE EF-FULL-CURRENT-STATUS TO SO-ORDER-STATUS-CD.     DC08A017
+00532            MOVE EF-CLASS-SERVICE     TO SO-BASIC-CLASS-SVC-ID.    DC08A017
+00533            MOVE EF-MISSED-APPT-CODE  TO SO-MISSED-APPT-CD.        DC08A017
+00534            MOVE EF-COMPLETION-DATE   TO SO-COMPLETION-DATE.       DC08A017
+00535            MOVE EF-DUE-DATE          TO SO-ORIGINAL-DUE-DATE.     DC08A017
+00536            MOVE EF-ISSUE-DATE        TO SO-ISSUE-DATE.            DC08A017
+00537            MOVE EF-APPLICATION-DATE  TO SO-APPLICATION-DATE.      DC08A017
+00538            MOVE EF-APPT-CODE         TO SO-APPT-CD.               DC08A017
+00539            MOVE EF-AC-IND          TO SO-AUTOMATIC-COMPLETION-IND.DC08A017
+00540            MOVE EF-EXCHANGE          TO SO-EXCHANGE.              DC08A017
+00541            MOVE EF-CURRENT-VERSION-NUMBER TO SO-ORDER-VERSION.    DC08A017
+00542 * 2/22     IF EF-CURRENT-VERSION-NUMBER IS NUMERIC                DC08A017
+00543 * 2/22       MOVE EF-CURRENT-VERSION-NUMBER TO SO-ORDER-VERSION   DC08A017
+00544 * 2/22     END-IF.                                                DC08A017
+00545            MOVE EF-ROUTING-CODE        TO SO-ROUTING-CD.          DC08A017
+00546            MOVE SPACES               TO SO-SALES-COMPENSATION-NBR.DC08A017
+00547            MOVE HOLD-EF-HDR-SITE-CODE     TO SO-SITE-CD.          DC08A017
+00548            MOVE EF-OPERATOR-NUMBER   TO SO-SOCS-OPERATOR-ID.      DC08A017
+00549            MOVE EF-LAST-OPERATOR-NUMBER                           DC08A017
+00550              TO SO-LAST-SOCS-OPERATOR-ID.                         DC08A017
+00551            MOVE EF-SPECIAL-ORDER-IND TO SO-SPECIAL-ORDERS-IND.    DC08A017
+00552            MOVE EF-SW-NPA-NXX        TO SO-SWITCH-NPA-NXX-CD.     DC08A017
+00553                IF EF-SALES-CODE NOT = '       '                   DC08A017
+00554                  MOVE 'SOCS'      TO SOX-SVC-ORDER-DATA-SRCE-CD-1 DC08A017
+00555                  MOVE HOLD-EF-ORDER-NUMBER(1:1)                   DC08A017
+00556                    TO SOX-ORDER-TYPE-CD-1                         DC08A017
+00557                  MOVE HOLD-EF-ORDER-NUMBER    TO SOX-ORDER-NBR-1  DC08A017
+00558                  MOVE HOLD-EF-HDR-GREG-DATE(1:6)                  DC08A017
+00559                    TO SOX-TIME-PERIOD-DATE-1(1:6)                 DC08A017
+00560                  MOVE '01'         TO SOX-TIME-PERIOD-DATE-1(7:2) DC08A017
+00561                  MOVE EF-SALES-CODE            TO SOX-SALES-CD-1  DC08A017
+00562                  MOVE HOLD-EF-ISSUE-DATE    TO SOX-ISSUE-DATE-1   DC08A017
+00563                END-IF.                                            DC08A017
+00564                                                                   DC08A017
+00565                                                                   DC08A017
+00566 ************************************************************      DC08A017
+00567 * 8200-PROCESS-ORDER-FID                               *          DC08A017
+00568 ************************************************************      DC08A017
+00569  8200-PROCESS-ORDER-FID.                                          DC08A017
+00570        EVALUATE EF-FID                                            DC08A017
+00571        WHEN 'CENT'                                                DC08A017
+00572          IF   EF-DATA(1:1) = 'C'                                  DC08A017
+00573            OR EF-DATA(1:1) = 'S'                                  DC08A017
+00574            OR EF-DATA(1:1) = 'I'                                  DC08A017
+00575               MOVE 'Y'  TO ORDER-CENT-IND                         DC08A017
+00576          END-IF                                                   DC08A017
+00577          MOVE EF-DATA(1:1)  TO SO-BLS-BUSN-UNIT-CD                DC08A017
+00578          MOVE EF-DATA(2:1)    TO SO-BLS-BUSN-UNIT-SUBSEG-CD       DC08A017
+00579          MOVE EF-DATA(3:1)    TO SO-BLS-BUSN-UNIT-SUBSEG-TWO-CD   DC08A017
+00580        WHEN 'DCR ' MOVE EF-DATA  TO SO-DISCONNECT-REASON-CD       DC08A017
+00581        WHEN 'COG ' MOVE EF-DATA  TO SO-CENTRALIZED-OPR-GRP        DC08A017
+00582        WHEN 'MAN ' MOVE EF-DATA  TO SO-MAJOR-ACCOUNT-NBR          DC08A017
+00583        WHEN 'TAC ' MOVE EF-DATA  TO SO-TERMS-COND-ID              DC08A017
+00584        WHEN 'SPC ' MOVE EF-DATA  TO SO-SVY-PREF-CD                DC08A017
+00585        WHEN 'AWD ' MOVE EF-DATA  TO SO-AWD-PGM-ID                 DC08A017
+00586        WHEN 'CDLR'                                                DC08A017
+00587          IF EF-DATA(7:2)> '50'                                    DC08A017
+00588            MOVE '19'         TO SO-CONFIRM-DSGN-LAYOUT-RPT-DT(1:2)DC08A017
+00589          ELSE                                                     DC08A017
+00590            MOVE '20'         TO SO-CONFIRM-DSGN-LAYOUT-RPT-DT(1:2)DC08A017
+00591          END-IF                                                   DC08A017
+00592            MOVE EF-DATA(7:2) TO SO-CONFIRM-DSGN-LAYOUT-RPT-DT(3:2)DC08A017
+00593            MOVE EF-DATA(1:2) TO SO-CONFIRM-DSGN-LAYOUT-RPT-DT(5:2)DC08A017
+00594            MOVE EF-DATA(4:2) TO SO-CONFIRM-DSGN-LAYOUT-RPT-DT(7:2)DC08A017
+00595        WHEN 'DLRD'                                                DC08A017
+00596          IF EF-DATA(7:2)> '50'                                    DC08A017
+00597            MOVE '19'         TO SO-DESIGN-LAYOUT-RPT-DATE(1:2)    DC08A017
+00598          ELSE                                                     DC08A017
+00599            MOVE '20'         TO SO-DESIGN-LAYOUT-RPT-DATE(1:2)    DC08A017
+00600          END-IF                                                   DC08A017
+00601            MOVE EF-DATA(7:2) TO SO-DESIGN-LAYOUT-RPT-DATE(3:2)    DC08A017
+00602            MOVE EF-DATA(1:2) TO SO-DESIGN-LAYOUT-RPT-DATE(5:2)    DC08A017
+00603            MOVE EF-DATA(4:2) TO SO-DESIGN-LAYOUT-RPT-DATE(7:2)    DC08A017
+00604        WHEN 'DVA '                                                DC08A017
+00605          IF EF-DATA(7:2)> '50'                                    DC08A017
+00606            MOVE '19'        TO SO-DESIGNED-VERIFIED-AND-ASSIG(1:2)DC08A017
+00607          ELSE                                                     DC08A017
+00608            MOVE '20'        TO SO-DESIGNED-VERIFIED-AND-ASSIG(1:2)DC08A017
+00609          END-IF                                                   DC08A017
+00610           MOVE EF-DATA(7:2) TO SO-DESIGNED-VERIFIED-AND-ASSIG(3:2)DC08A017
+00611           MOVE EF-DATA(1:2) TO SO-DESIGNED-VERIFIED-AND-ASSIG(5:2)DC08A017
+00612           MOVE EF-DATA(4:2) TO SO-DESIGNED-VERIFIED-AND-ASSIG(7:2)DC08A017
+00613        WHEN 'EBD '                                                DC08A017
+00614          IF EF-DATA(7:2)> '50'                                    DC08A017
+00615            MOVE '19'         TO SO-EFFECTIVE-BILL-DATE(1:2)       DC08A017
+00616          ELSE                                                     DC08A017
+00617            MOVE '20'         TO SO-EFFECTIVE-BILL-DATE(1:2)       DC08A017
+00618          END-IF                                                   DC08A017
+00619            MOVE EF-DATA(7:2) TO SO-EFFECTIVE-BILL-DATE(3:2)       DC08A017
+00620            MOVE EF-DATA(1:2) TO SO-EFFECTIVE-BILL-DATE(5:2)       DC08A017
+00621            MOVE EF-DATA(4:2) TO SO-EFFECTIVE-BILL-DATE(7:2)       DC08A017
+00622        WHEN 'EIPD'                                                DC08A017
+00623          IF EF-DATA(7:2)> '50'                                    DC08A017
+00624            MOVE '19'         TO SO-ENGINEERING-INFO-RPT-DATE(1:2) DC08A017
+00625          ELSE                                                     DC08A017
+00626            MOVE '20'         TO SO-ENGINEERING-INFO-RPT-DATE(1:2) DC08A017
+00627          END-IF                                                   DC08A017
+00628            MOVE EF-DATA(7:2) TO SO-ENGINEERING-INFO-RPT-DATE(3:2) DC08A017
+00629            MOVE EF-DATA(1:2) TO SO-ENGINEERING-INFO-RPT-DATE(5:2) DC08A017
+00630            MOVE EF-DATA(4:2) TO SO-ENGINEERING-INFO-RPT-DATE(7:2) DC08A017
+00631        WHEN 'FCD '                                                DC08A017
+00632          IF EF-DATA(7:2)> '50'                                    DC08A017
+00633            MOVE '19'         TO SO-FRAME-CONTINUITY-DATE(1:2)     DC08A017
+00634          ELSE                                                     DC08A017
+00635            MOVE '20'         TO SO-FRAME-CONTINUITY-DATE(1:2)     DC08A017
+00636          END-IF                                                   DC08A017
+00637            MOVE EF-DATA(7:2) TO SO-FRAME-CONTINUITY-DATE(3:2)     DC08A017
+00638            MOVE EF-DATA(1:2) TO SO-FRAME-CONTINUITY-DATE(5:2)     DC08A017
+00639            MOVE EF-DATA(4:2) TO SO-FRAME-CONTINUITY-DATE(7:2)     DC08A017
+00640        WHEN 'LAMD'                                                DC08A017
+00641          IF EF-DATA(7:2)> '50'                                    DC08A017
+00642           MOVE '19'         TO SO-LOOP-ASSGNMNT-AND-MAKEUP-DT(1:2)DC08A017
+00643          ELSE                                                     DC08A017
+00644           MOVE '20'         TO SO-LOOP-ASSGNMNT-AND-MAKEUP-DT(1:2)DC08A017
+00645          END-IF                                                   DC08A017
+00646           MOVE EF-DATA(7:2) TO SO-LOOP-ASSGNMNT-AND-MAKEUP-DT(3:2)DC08A017
+00647           MOVE EF-DATA(1:2) TO SO-LOOP-ASSGNMNT-AND-MAKEUP-DT(5:2)DC08A017
+00648           MOVE EF-DATA(4:2) TO SO-LOOP-ASSGNMNT-AND-MAKEUP-DT(7:2)DC08A017
+00649        WHEN 'ZOSD'                                                DC08A017
+00650          IF EF-DATA(11:2)> '50'                                   DC08A017
+00651            MOVE '19'         TO SO-OBJECTIVE-SVC-DATE(1:2)        DC08A017
+00652          ELSE                                                     DC08A017
+00653            MOVE '20'         TO SO-OBJECTIVE-SVC-DATE(1:2)        DC08A017
+00654          END-IF                                                   DC08A017
+00655            MOVE EF-DATA(11:2) TO SO-OBJECTIVE-SVC-DATE(3:2)       DC08A017
+00656            MOVE EF-DATA(5:2) TO SO-OBJECTIVE-SVC-DATE(5:2)        DC08A017
+00657            MOVE EF-DATA(8:2) TO SO-OBJECTIVE-SVC-DATE(7:2)        DC08A017
+00658        WHEN 'SD  '                                                DC08A017
+00659          IF EF-DATA(7:2)> '50'                                    DC08A017
+00660            MOVE '19'         TO SO-CURRENT-DUE-DATE(1:2)          DC08A017
+00661          ELSE                                                     DC08A017
+00662            MOVE '20'         TO SO-CURRENT-DUE-DATE(1:2)          DC08A017
+00663          END-IF                                                   DC08A017
+00664            MOVE EF-DATA(7:2) TO SO-CURRENT-DUE-DATE(3:2)          DC08A017
+00665            MOVE EF-DATA(1:2) TO SO-CURRENT-DUE-DATE(5:2)          DC08A017
+00666            MOVE EF-DATA(4:2) TO SO-CURRENT-DUE-DATE(7:2)          DC08A017
+00667        WHEN 'PTD '                                                DC08A017
+00668          IF EF-DATA(7:2)> '50'                                    DC08A017
+00669            MOVE '19'         TO SO-PLANT-TESTED-DATE(1:2)         DC08A017
+00670          ELSE                                                     DC08A017
+00671            MOVE '20'         TO SO-PLANT-TESTED-DATE(1:2)         DC08A017
+00672          END-IF                                                   DC08A017
+00673            MOVE EF-DATA(7:2) TO SO-PLANT-TESTED-DATE(3:2)         DC08A017
+00674            MOVE EF-DATA(1:2) TO SO-PLANT-TESTED-DATE(5:2)         DC08A017
+00675            MOVE EF-DATA(4:2) TO SO-PLANT-TESTED-DATE(7:2)         DC08A017
+00676        WHEN 'PN  ' MOVE EF-DATA  TO SO-PROJECT-NBR                DC08A017
+00677        WHEN 'RID '                                                DC08A017
+00678          IF EF-DATA(7:2)> '50'                                    DC08A017
+00679            MOVE '19'         TO SO-RECORDS-ISSUE-DATE(1:2)        DC08A017
+00680          ELSE                                                     DC08A017
+00681            MOVE '20'         TO SO-RECORDS-ISSUE-DATE(1:2)        DC08A017
+00682          END-IF                                                   DC08A017
+00683            MOVE EF-DATA(7:2) TO SO-RECORDS-ISSUE-DATE(3:2)        DC08A017
+00684            MOVE EF-DATA(1:2) TO SO-RECORDS-ISSUE-DATE(5:2)        DC08A017
+00685            MOVE EF-DATA(4:2) TO SO-RECORDS-ISSUE-DATE(7:2)        DC08A017
+00686        WHEN 'SID '                                                DC08A017
+00687          IF EF-DATA(7:2)> '50'                                    DC08A017
+00688            MOVE '19'         TO SO-SCHEDULED-ISSUE-DATE(1:2)      DC08A017
+00689          ELSE                                                     DC08A017
+00690            MOVE '20'         TO SO-SCHEDULED-ISSUE-DATE(1:2)      DC08A017
+00691          END-IF                                                   DC08A017
+00692            MOVE EF-DATA(7:2) TO SO-SCHEDULED-ISSUE-DATE(3:2)      DC08A017
+00693            MOVE EF-DATA(1:2) TO SO-SCHEDULED-ISSUE-DATE(5:2)      DC08A017
+00694            MOVE EF-DATA(4:2) TO SO-SCHEDULED-ISSUE-DATE(7:2)      DC08A017
+00695        WHEN 'TRID'                                                DC08A017
+00696          IF EF-DATA(7:2)> '50'                                    DC08A017
+00697            MOVE '19'         TO SO-TRAFFIC-RECORD-ISSUE-DATE(1:2) DC08A017
+00698          ELSE                                                     DC08A017
+00699            MOVE '20'         TO SO-TRAFFIC-RECORD-ISSUE-DATE(1:2) DC08A017
+00700          END-IF                                                   DC08A017
+00701            MOVE EF-DATA(7:2) TO SO-TRAFFIC-RECORD-ISSUE-DATE(3:2) DC08A017
+00702            MOVE EF-DATA(1:2) TO SO-TRAFFIC-RECORD-ISSUE-DATE(5:2) DC08A017
+00703            MOVE EF-DATA(4:2) TO SO-TRAFFIC-RECORD-ISSUE-DATE(7:2) DC08A017
+00704        WHEN 'TRO ' MOVE EF-DATA  TO SO-TRAFFIC-REPORTING-OFFICE   DC08A017
+00705        WHEN 'WOT '                                                DC08A017
+00706          IF EF-DATA(7:2)> '50'                                    DC08A017
+00707            MOVE '19'         TO SO-WIRED-AND-OFFICE-TESTED-DT(1:2)DC08A017
+00708          ELSE                                                     DC08A017
+00709            MOVE '20'         TO SO-WIRED-AND-OFFICE-TESTED-DT(1:2)DC08A017
+00710          END-IF                                                   DC08A017
+00711            MOVE EF-DATA(7:2) TO SO-WIRED-AND-OFFICE-TESTED-DT(3:2)DC08A017
+00712            MOVE EF-DATA(1:2) TO SO-WIRED-AND-OFFICE-TESTED-DT(5:2)DC08A017
+00713            MOVE EF-DATA(4:2) TO SO-WIRED-AND-OFFICE-TESTED-DT(7:2)DC08A017
+00714        WHEN 'SLSS'                                                DC08A017
+00715          MOVE EF-DATA(1:6) TO SO-SALES-CD-SUFFIX                  DC08A017
+00716          IF EF-DATA(8:7) NOT = '       '                          DC08A017
+00717            IF   EF-DATA(8:1) = '0'                                DC08A017
+00718              OR EF-DATA(8:1) = '1'                                DC08A017
+00719              OR EF-DATA(8:1) = '2'                                DC08A017
+00720              OR EF-DATA(8:1) = '3'                                DC08A017
+00721              OR EF-DATA(8:1) = '4'                                DC08A017
+00722              OR EF-DATA(8:1) = '5'                                DC08A017
+00723              OR EF-DATA(8:1) = '6'                                DC08A017
+00724              OR EF-DATA(8:1) = '7'                                DC08A017
+00725              OR EF-DATA(8:1) = '8'                                DC08A017
+00726              OR EF-DATA(8:1) = '9'                                DC08A017
+00727              THEN MOVE 'Y' TO SALES-CODE-IND                      DC08A017
+00728            END-IF                                                 DC08A017
+00729            MOVE 'SOCS'   TO SOX-SVC-ORDER-DATA-SRCE-CD-2          DC08A017
+00730            MOVE HOLD-EF-ORDER-NUMBER(1:1)                         DC08A017
+00731              TO SOX-ORDER-TYPE-CD-2                               DC08A017
+00732            MOVE HOLD-EF-ORDER-NUMBER  TO SOX-ORDER-NBR-2          DC08A017
+00733            MOVE HOLD-EF-HDR-GREG-DATE(1:6)                        DC08A017
+00734              TO SOX-TIME-PERIOD-DATE-2(1:6)                       DC08A017
+00735            MOVE '01'       TO SOX-TIME-PERIOD-DATE-2(7:2)         DC08A017
+00736            MOVE EF-DATA(8:7)         TO SOX-SALES-CD-2            DC08A017
+00737            MOVE HOLD-EF-ISSUE-DATE    TO SOX-ISSUE-DATE-2         DC08A017
+00738          END-IF                                                   DC08A017
+00739          IF EF-DATA(16:7) NOT = '       '                         DC08A017
+00740            IF   EF-DATA(16:1) = '0'                               DC08A017
+00741              OR EF-DATA(16:1) = '1'                               DC08A017
+00742              OR EF-DATA(16:1) = '2'                               DC08A017
+00743              OR EF-DATA(16:1) = '3'                               DC08A017
+00744              OR EF-DATA(16:1) = '4'                               DC08A017
+00745              OR EF-DATA(16:1) = '5'                               DC08A017
+00746              OR EF-DATA(16:1) = '6'                               DC08A017
+00747              OR EF-DATA(16:1) = '7'                               DC08A017
+00748              OR EF-DATA(16:1) = '8'                               DC08A017
+00749              OR EF-DATA(16:1) = '9'                               DC08A017
+00750              THEN MOVE 'Y' TO SALES-CODE-IND                      DC08A017
+00751            END-IF                                                 DC08A017
+00752            MOVE 'SOCS'  TO SOX-SVC-ORDER-DATA-SRCE-CD-3           DC08A017
+00753            MOVE HOLD-EF-ORDER-NUMBER(1:1)                         DC08A017
+00754              TO SOX-ORDER-TYPE-CD-3                               DC08A017
+00755            MOVE HOLD-EF-ORDER-NUMBER TO SOX-ORDER-NBR-3           DC08A017
+00756            MOVE HOLD-EF-HDR-GREG-DATE(1:6)                        DC08A017
+00757              TO SOX-TIME-PERIOD-DATE-3(1:6)                       DC08A017
+00758            MOVE '01'     TO SOX-TIME-PERIOD-DATE-3(7:2)           DC08A017
+00759            MOVE EF-DATA(16:7)         TO SOX-SALES-CD-3           DC08A017
+00760            MOVE HOLD-EF-ISSUE-DATE  TO SOX-ISSUE-DATE-3           DC08A017
+00761          END-IF                                                   DC08A017
+00762          IF EF-DATA(24:7) NOT = '       '                         DC08A017
+00763            IF   EF-DATA(24:1) = '0'                               DC08A017
+00764              OR EF-DATA(24:1) = '1'                               DC08A017
+00765              OR EF-DATA(24:1) = '2'                               DC08A017
+00766              OR EF-DATA(24:1) = '3'                               DC08A017
+00767              OR EF-DATA(24:1) = '4'                               DC08A017
+00768              OR EF-DATA(24:1) = '5'                               DC08A017
+00769              OR EF-DATA(24:1) = '6'                               DC08A017
+00770              OR EF-DATA(24:1) = '7'                               DC08A017
+00771              OR EF-DATA(24:1) = '8'                               DC08A017
+00772              OR EF-DATA(24:1) = '9'                               DC08A017
+00773              THEN MOVE 'Y' TO SALES-CODE-IND                      DC08A017
+00774            END-IF                                                 DC08A017
+00775            MOVE 'SOCS'      TO SOX-SVC-ORDER-DATA-SRCE-CD-4       DC08A017
+00776            MOVE HOLD-EF-ORDER-NUMBER(1:1)                         DC08A017
+00777               TO SOX-ORDER-TYPE-CD-4                              DC08A017
+00778            MOVE HOLD-EF-ORDER-NUMBER   TO SOX-ORDER-NBR-4         DC08A017
+00779            MOVE HOLD-EF-HDR-GREG-DATE(1:6)                        DC08A017
+00780              TO SOX-TIME-PERIOD-DATE-4(1:6)                       DC08A017
+00781            MOVE '01'         TO SOX-TIME-PERIOD-DATE-4(7:2)       DC08A017
+00782            MOVE EF-DATA(24:7)         TO SOX-SALES-CD-4           DC08A017
+00783            MOVE HOLD-EF-ISSUE-DATE    TO SOX-ISSUE-DATE-4         DC08A017
+00784          END-IF                                                   DC08A017
+00785 * ADD 2/20 *** ERROR FIX                                          DC08A017
+00786        WHEN 'ORD'                                                 DC08A017
+00787          IF HOLD-EF-ORDER-NUMBER = '***     '                     DC08A017
+00788            MOVE EF-DATA(1:1)         TO SO-ORDER-TYPE-CD          DC08A017
+00789            MOVE EF-DATA(1:8)         TO SO-ORDER-NBR              DC08A017
+00790            IF EF-DATA(1:9) = '-'                                  DC08A017
+00791               MOVE EF-DATA(10:4) TO SO-ORDER-NBR-SUFFIX           DC08A017
+00792            ELSE                                                   DC08A017
+00793               MOVE SPACES TO SO-ORDER-NBR-SUFFIX                  DC08A017
+00794            END-IF                                                 DC08A017
+00795 *3/6       MOVE EF-DATA(10:3)        TO SO-????????????           DC08A017
+00796            MOVE EF-DATA(1:8)         TO HOLD-EF-ORDER-NUMBER      DC08A017
+00797            MOVE 'Y' TO ORDER-NBR-STAR-IND                         DC08A017
+00798 *2/20 WASNOT SURE OF THIS LINE                                    DC08A017
+00799          END-IF                                                   DC08A017
+00800        END-EVALUATE.                                              DC08A017
+00801                                                                   DC08A017
+00802 ************************************************************      DC08A017
+00803 * 8300-PROCESS-ORDER-DETAIL                          *            DC08A017
+00804 ************************************************************      DC08A017
+00805   8300-PROCESS-ORDER-DETAIL.                                      DC08A017
+00806                  MOVE 'SOCS'    TO SOD-SVC-ORDER-DATA-SRCE-CD.    DC08A017
+00807                  MOVE HOLD-EF-ORDER-NUMBER(1:1)                   DC08A017
+00808                     TO SOD-ORDER-TYPE-CD.                         DC08A017
+00809                  MOVE HOLD-EF-ORDER-NUMBER   TO SOD-ORDER-NBR.    DC08A017
+00810                  MOVE HOLD-EF-USOC           TO SOD-PROD-ID.      DC08A017
+00811                  MOVE HOLD-EF-HDR-GREG-DATE(1:6)                  DC08A017
+00812                    TO SOD-TIME-PERIOD-DATE(1:6).                  DC08A017
+00813                  MOVE '01'        TO SOD-TIME-PERIOD-DATE(7:2).   DC08A017
+00814                  MOVE HOLD-EF-ACTION   TO SOD-PROD-ACTIVITY-CD.   DC08A017
+00815                  MOVE HOLD-EF-QTY        TO SOD-PROD-QTY.         DC08A017
+00816 ******* THIS IS FOR A TELECOM-IDENTIFIER NUMERIC DEFAULT          DC08A017
+00817                  MOVE 1             TO SOD-TELECOM-IDENTIFIER.    DC08A017
+00818                  MOVE HOLD-EF-ISSUE-DATE TO SOD-ISSUE-DATE.       DC08A017
+00819                                                                   DC08A017
+00820 ************************************************************      DC08A017
+00821 * 8400-PROCESS-ORDER-DETAIL-FID.                        *         DC08A017
+00822 ************************************************************      DC08A017
+00823   8400-PROCESS-ORDER-DETAIL-FID.                                  DC08A017
+00824                  EVALUATE EF-FID                                  DC08A017
+00825                  WHEN 'SLS '                                      DC08A017
+00826 *** THIS IS THE XREF WRITE BLOCK - ONLY ONE WITH INDIC CHECK      DC08A017
+00827                    IF ORDER-VALID-TO-PROCESS                      DC08A017
+00828 **                    AND (VALID-ORDER-CENT-IND                   DC08A017
+00829 **                     OR (INVALID-ORDER-CENT-IND                 DC08A017
+00830 **                     AND VALID-SALES-CODE-IND))                 DC08A017
+00831 **                    AND VALID-ORDER-NBR-STAR-IND                DC08A017
+00832 * ADD 2/20 THE ORDER-NBR-STAR-IND                                 DC08A017
+00833                      MOVE EF-DATA TO SOD-SALES-CD                 DC08A017
+00834                      MOVE 'SOCS' TO SOX-SVC-ORDER-DATA-SRCE-CD    DC08A017
+00835                      MOVE HOLD-EF-ORDER-NUMBER(1:1)               DC08A017
+00836                        TO SOX-ORDER-TYPE-CD                       DC08A017
+00837                      MOVE HOLD-EF-ORDER-NUMBER TO SOX-ORDER-NBR   DC08A017
+00838                      MOVE HOLD-EF-HDR-GREG-DATE(1:6)              DC08A017
+00839                        TO SOX-TIME-PERIOD-DATE(1:6)               DC08A017
+00840                      MOVE '01'     TO SOX-TIME-PERIOD-DATE(7:2)   DC08A017
+00841                      MOVE EF-DATA               TO SOX-SALES-CD   DC08A017
+00842                      MOVE HOLD-EF-ISSUE-DATE  TO SOX-ISSUE-DATE   DC08A017
+00843                      WRITE SOX-SOCS-ORDER-XREF-REC                DC08A017
+00844                      ADD 1 TO WS-RECORDS-WRITTEN-CNT              DC08A017
+00845                      INITIALIZE SOX-SOCS-ORDER-XREF-REC           DC08A017
+00846                    END-IF                                         DC08A017
+00847 ************************************************************      DC08A017
+00848 ***** ADDED CODE TO WRITE OUT PARTIAL DISCONNECT REASON CD        DC08A017
+00849                  WHEN 'PDCR'                                      DC08A017
+00850 *** THIS IS THE XREF WRITE BLOCK - ONLY ONE WITH INDIC CHECK      DC08A017
+00851                    IF ORDER-VALID-TO-PROCESS                      DC08A017
+00852 *                     AND (VALID-ORDER-CENT-IND                   DC08A017
+00853 *                      OR (INVALID-ORDER-CENT-IND                 DC08A017
+00854 *                      AND VALID-SALES-CODE-IND))                 DC08A017
+00855 *                     AND VALID-ORDER-NBR-STAR-IND                DC08A017
+00856 * ADD 2/20 THE ORDER-NBR-STAR-IND                                 DC08A017
+00857                      MOVE EF-DATA TO SOD-PARTIAL-DISC-REAS-CD     DC08A017
+00858                      MOVE 'SOCS' TO SOX-SVC-ORDER-DATA-SRCE-CD    DC08A017
+00859                      MOVE HOLD-EF-ORDER-NUMBER(1:1)               DC08A017
+00860                        TO SOX-ORDER-TYPE-CD                       DC08A017
+00861                      MOVE HOLD-EF-ORDER-NUMBER TO SOX-ORDER-NBR   DC08A017
+00862                      MOVE HOLD-EF-HDR-GREG-DATE(1:6)              DC08A017
+00863                        TO SOX-TIME-PERIOD-DATE(1:6)               DC08A017
+00864                      MOVE '01'     TO SOX-TIME-PERIOD-DATE(7:2)   DC08A017
+00865                      MOVE EF-DATA               TO SOX-SALES-CD   DC08A017
+00866                      MOVE HOLD-EF-ISSUE-DATE  TO SOX-ISSUE-DATE   DC08A017
+00867                      WRITE SOX-SOCS-ORDER-XREF-REC                DC08A017
+00868                      ADD 1 TO WS-RECORDS-WRITTEN-CNT              DC08A017
+00869                      INITIALIZE SOX-SOCS-ORDER-XREF-REC           DC08A017
+00870                    END-IF                                         DC08A017
+00871 *** THIS IS THE XREF WRITE BLOCK                                  DC08A017
+00872 * 2/22           WHEN 'TN  '                                      DC08A017
+00873 * 2/22             MOVE EF-DATA(1:3)                              DC08A017
+00874 * 2/22               TO HOLD-TELECOM-IDENTIFIER(1:3)              DC08A017
+00875 * 2/22             MOVE EF-DATA(5:3)                              DC08A017
+00876 * 2/22               TO HOLD-TELECOM-IDENTIFIER(4:3)              DC08A017
+00877 * 2/22             MOVE EF-DATA(9:4)                              DC08A017
+00878 * 2/22               TO HOLD-TELECOM-IDENTIFIER(7:4)              DC08A017
+00879 * 2/22             MOVE HOLD-TELECOM-IDENTIFIER                   DC08A017
+00880 * 2/22                TO SOD-TELECOM-IDENTIFIER                   DC08A017
+00881                   END-EVALUATE.                                   DC08A017
+00882                                                                   DC08A017
+00883 ************************************************************      DC08A017
+00884 * 9200-FINAL-WRITE.                                        *      DC08A017
+00885 ************************************************************      DC08A017
+00886  9200-FINAL-WRITE.                                                DC08A017
+00887      IF PREV-SOD-REC-PRESENT                                      DC08A017
+00888         AND ORDER-VALID-TO-PROCESS                                DC08A017
+00889 *       AND (VALID-ORDER-CENT-IND                                 DC08A017
+00890 *        OR (INVALID-ORDER-CENT-IND AND VALID-SALES-CODE-IND))    DC08A017
+00891 *       AND VALID-ORDER-NBR-STAR-IND                              DC08A017
+00892 * ADD 2/20 THE ORDER-NBR-STAR-IND                                 DC08A017
+00893        WRITE SOD-SOCS-ORDER-DETAIL-REC                            DC08A017
+00894        MOVE 'N' TO PREV-SOD-REC-IND                               DC08A017
+00895        ADD 1 TO WS-RECORDS-WRITTEN-CNT                            DC08A017
+00896        INITIALIZE SOD-SOCS-ORDER-DETAIL-REC                       DC08A017
+00897      END-IF.                                                      DC08A017
+00898      IF PREV-SO-REC-PRESENT                                       DC08A017
+00899         AND ORDER-VALID-TO-PROCESS                                DC08A017
+00900 *       AND (VALID-ORDER-CENT-IND                                 DC08A017
+00901 *        OR (INVALID-ORDER-CENT-IND AND VALID-SALES-CODE-IND))    DC08A017
+00902 *       AND VALID-ORDER-NBR-STAR-IND                              DC08A017
+00903 * ADD 2/20 THE ORDER-NBR-STAR-IND                                 DC08A017
+00904        WRITE SO-SOCS-ORDER-REC                                    DC08A017
+00905        MOVE 'N' TO PREV-SO-REC-IND                                DC08A017
+00906        ADD 1 TO WS-RECORDS-WRITTEN-CNT                            DC08A017
+00907        INITIALIZE SO-SOCS-ORDER-REC                               DC08A017
+00908        IF SOX-SOCS-ORDER-XREF-REC-1 NOT = SPACES                  DC08A017
+00909                  MOVE SOX-SOCS-ORDER-XREF-REC-1                   DC08A017
+00910                    TO SOX-SOCS-ORDER-XREF-REC                     DC08A017
+00911                  WRITE SOX-SOCS-ORDER-XREF-REC                    DC08A017
+00912                  ADD 1 TO WS-RECORDS-WRITTEN-CNT                  DC08A017
+00913                  INITIALIZE SOX-SOCS-ORDER-XREF-REC               DC08A017
+00914        END-IF                                                     DC08A017
+00915        IF SOX-SOCS-ORDER-XREF-REC-2 NOT = SPACES                  DC08A017
+00916                  MOVE SOX-SOCS-ORDER-XREF-REC-2                   DC08A017
+00917                    TO SOX-SOCS-ORDER-XREF-REC                     DC08A017
+00918                  WRITE SOX-SOCS-ORDER-XREF-REC                    DC08A017
+00919                  ADD 1 TO WS-RECORDS-WRITTEN-CNT                  DC08A017
+00920                  INITIALIZE SOX-SOCS-ORDER-XREF-REC               DC08A017
+00921        END-IF                                                     DC08A017
+00922        IF SOX-SOCS-ORDER-XREF-REC-3 NOT = SPACES                  DC08A017
+00923                  MOVE SOX-SOCS-ORDER-XREF-REC-3                   DC08A017
+00924                    TO SOX-SOCS-ORDER-XREF-REC                     DC08A017
+00925                  WRITE SOX-SOCS-ORDER-XREF-REC                    DC08A017
+00926                  ADD 1 TO WS-RECORDS-WRITTEN-CNT                  DC08A017
+00927                  INITIALIZE SOX-SOCS-ORDER-XREF-REC               DC08A017
+00928        END-IF                                                     DC08A017
+00929        IF SOX-SOCS-ORDER-XREF-REC-4 NOT = SPACES                  DC08A017
+00930                  MOVE SOX-SOCS-ORDER-XREF-REC-4                   DC08A017
+00931                    TO SOX-SOCS-ORDER-XREF-REC                     DC08A017
+00932                  WRITE SOX-SOCS-ORDER-XREF-REC                    DC08A017
+00933                  ADD 1 TO WS-RECORDS-WRITTEN-CNT                  DC08A017
+00934                  INITIALIZE SOX-SOCS-ORDER-XREF-REC               DC08A017
+00935        END-IF                                                     DC08A017
+00936        INITIALIZE SOX-SOCS-ORDER-XREF-REC                         DC08A017
+00937        INITIALIZE SOX-SOCS-ORDER-XREF-REC-1                       DC08A017
+00938        INITIALIZE SOX-SOCS-ORDER-XREF-REC-2                       DC08A017
+00939        INITIALIZE SOX-SOCS-ORDER-XREF-REC-3                       DC08A017
+00940        INITIALIZE SOX-SOCS-ORDER-XREF-REC-4                       DC08A017
+00941      END-IF.                                                      DC08A017
+00942                                                                   DC08A017
+00943 ************************************************************      DC08A017
+00944 * 10000-CLEANUP.                                           *      DC08A017
+00945 ************************************************************      DC08A017
+00946  10000-CLEANUP.                                                   DC08A017
+00947      PERFORM 9200-FINAL-WRITE.                                    DC08A017
+00948      DISPLAY 'RECORDS READ:' WS-RECORDS-READ-CNT.                 DC08A017
+00949      DISPLAY 'RECORDS WRITTEN:' WS-RECORDS-WRITTEN-CNT.           DC08A017
+00950      CLOSE  INPUT-FILE                                            DC08A017
+00951             SO-SOCS-ORDER-FILE                                    DC08A017
+00952             SOD-SOCS-ORDER-DETAIL-FILE                            DC08A017
+00953             SOX-SOCS-ORDER-XREF-FILE                              DC08A017
+00954             OUT-ERROR-FILE.                                       DC08A017
+00955                                                                   DC08A017
+00956 ************************************************************      DC08A017
+00957 * 11000-WRITE-ERROR.                                       *      DC08A017
+00958 ************************************************************      DC08A017
+00959  11000-WRITE-ERROR.                                               DC08A017
+00960            MOVE INPUT-FILE-RECORD TO OUT-ERROR-REC.               DC08A017
+00961            WRITE OUT-ERROR-REC.                                   DC08A017
+

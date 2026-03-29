@@ -1,0 +1,1677 @@
+                                                                        09/18/12
+                                                                        DC08R106
+                                                                           LV003
+000100 IDENTIFICATION DIVISION.                                         06/01/12
+000200 PROGRAM-ID. DC08R106.                                            DC08R106
+000300 AUTHOR.        KEVIN GREIF.                                         LV040
+000400 INSTALLATION.  AT&T SE.                                          DC08R106
+000500 DATE-WRITTEN.  FEB, 2009.                                        DC08R106
+000600 DATE-COMPILED. DATE-WILL-BE-SUPPLIED-BY-OS.                      DC08R106
+000700                                                                  DC08R106
+000800*********************  N O T I C E  ***************************** DC08R106
+000900*   NOT FOR DISCLOSURE OUTSIDE THE BELLSOUTH COMPANIES          * DC08R106
+001000***************************************************************** DC08R106
+001100*                                                               * DC08R106
+001200*  OBJECTIVES: PROCESS THE CRIS DAILY BILLED ACTIVITY FILE AND  * DC08R106
+001300*              CREATE OUTPUT FILES FOR ECDW.                    * DC08R106
+001400*                                                               * DC08R106
+001500*  INPUT:      DAILY BILLED ACTIVITY FILE                       * DC08R106
+001600*              INTERNAL CYCLE CONTROL FILE                      * DC08R106
+001700*              CRIS CYCLE MASTER FILE                           * DC08R106
+001800*              NPA STATE FILE                                   * DC08R106
+001900*                                                               * DC08R106
+002000*  OUTPUT:     ECDW BILL TOTALS FEED                            * DC08R106
+002100*              ECDW TREATMENT HISTORY FEED                      * DC08R106
+002200*              ECDW BILL PERIOD NAME AND ADDRESS FEED           * DC08R106
+002300*              UPDATED CYCLE CONTROL FILE                       * DC08R106
+002400*                                                               * DC08R106
+002500*  CALLED                                                       * DC08R106
+002600*  PROGRAMS:   SN01ADT                                          * DC08R106
+002700*              SN01APD                                          * DC08R106
+002800*                                                               * DC08R106
+002900*+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++* DC08R106
+003000*                  HISTORY OF PROGRAM                           * DC08R106
+003100*    DATE    CHANGES                                            * DC08R106
+003200*  02/13/09  ORIGINAL CODE                             KG4655   * DC08R106
+003300*  09/21/10  C:D HOTLINE FILE TO NEW IMDM SERVER       KG4655   * DC08R106
+003400*  06/09/12  ADDED BNA-LIFE-LINE INDICATOR             FB0249   * DC08R106
+003410*  06/12/12  245610A - IDL SOURCING RDW RETIREMENT     NB0438   * DC08R106
+003420*            ADD FIELDS AND MODIFY BILL PERIOD DATE             *         
+003430*  06/25/12  240771 - MODIFIED FOR UCS. REMOVED LOGIC  NB0438   * DC08R106
+003440*            ASSOCIATED WITH STRATA INPUT FILE                  *         
+003450*  09/18/12  CR75569 - THIS IS A CR FOR THE 245610A    NB0438   * DC08R106
+003460*            PROJECT; ADD THE NONDENY-BAL-AMT TO THE            *         
+003470*            AUDIT FILE AS REQUIRED BY QDM AUDIT                *         
+003500***************************************************************** DC08R106
+003600                                                                  DC08R106
+003700 ENVIRONMENT DIVISION.                                            DC08R106
+003800                                                                  DC08R106
+003900 CONFIGURATION SECTION.                                           DC08R106
+004000                                                                  DC08R106
+004100 SOURCE-COMPUTER. IBM-370.                                        DC08R106
+004200 OBJECT-COMPUTER. IBM-370.                                        DC08R106
+004300                                                                  DC08R106
+004400 SPECIAL-NAMES.                                                   DC08R106
+004500     C01 IS TOP-OF-PAGE.                                          DC08R106
+004600                                                                  DC08R106
+004700 INPUT-OUTPUT SECTION.                                            DC08R106
+004800                                                                  DC08R106
+004900 EJECT                                                            DC08R106
+005000 FILE-CONTROL.                                                    DC08R106
+005100                                                                  DC08R106
+005200     SELECT I-BILL-FILE          ASSIGN TO BILLIN.                DC08R106
+005300                                                                  DC08R106
+005400     SELECT I-OCC-FILE           ASSIGN TO OCCIN.                 DC08R106
+005500                                                                  DC08R106
+005800     SELECT I-CYCLE-CONTROL-FILE ASSIGN TO CYCIN.                 DC08R106
+005900                                                                  DC08R106
+006000     SELECT I-NPA-STATE-FILE     ASSIGN TO NPAFILE.               DC08R106
+006100                                                                  DC08R106
+006200     SELECT I-CYCLE-MASTER       ASSIGN TO CYCMAST.               DC08R106
+006300                                                                  DC08R106
+006400     SELECT O-CYCLE-CONTROL-FILE ASSIGN TO CYCOUT.                DC08R106
+006500                                                                  DC08R106
+006600     SELECT O-CDPARM-FILE        ASSIGN TO CDPARM.                DC08R106
+006700                                                                  DC08R106
+006800     SELECT O-BILL-TOT-FILE      ASSIGN TO BILLTOT.               DC08R106
+006900                                                                  DC08R106
+007000     SELECT O-BP-BNA-FILE        ASSIGN TO NAMEADDR.              DC08R106
+007100                                                                  DC08R106
+007200     SELECT O-THIST-FILE         ASSIGN TO TREATMNT.              DC08R106
+007300                                                                  DC08R106
+007600     SELECT O-BILL-TOT-AUDIT     ASSIGN TO BILLAUD.               DC08R106
+007700                                                                  DC08R106
+007800     SELECT O-BP-BNA-AUDIT       ASSIGN TO BNAAUD.                DC08R106
+007900                                                                  DC08R106
+008000     SELECT O-THIST-AUDIT        ASSIGN TO THISTAUD.              DC08R106
+008300                                                                  DC08R106
+008400 DATA DIVISION.                                                   DC08R106
+008500                                                                  DC08R106
+008600 FILE SECTION.                                                    DC08R106
+008700                                                                  DC08R106
+008800 FD  I-BILL-FILE                                                  DC08R106
+008900     LABEL RECORDS ARE STANDARD                                   DC08R106
+009000     RECORDING MODE V                                             DC08R106
+009100     RECORD IS VARYING IN SIZE FROM 1 TO 3100                     DC08R106
+009200     DEPENDING ON BILLACT-REC-LENGTH                              DC08R106
+009300     BLOCK CONTAINS 0 CHARACTERS                                  DC08R106
+009400     DATA RECORDS ARE IN-BILL-HDR-REC, IN-BILL-720-REC.           DC08R106
+009500                                                                  DC08R106
+009600 01  IN-BILL-HDR-REC.                                             DC08R106
+009700     COPY RK06A000 REPLACING 'ZZZ' BY 000.                        DC08R106
+009800                                                                  DC08R106
+009900 01  IN-BILL-720-REC.                                             DC08R106
+010000     COPY RK06A720 REPLACING 'ZZZ' BY 720.                        DC08R106
+010100                                                                  DC08R106
+010200 FD  I-OCC-FILE                                                   DC08R106
+010300     LABEL RECORDS ARE STANDARD                                   DC08R106
+010400     RECORDING F                                                  DC08R106
+010500     BLOCK CONTAINS 0 CHARACTERS.                                 DC08R106
+010600                                                                  DC08R106
+010700 01  IN-OCC-REC             PIC X(350).                           DC08R106
+012100                                                                  DC08R106
+012200 FD  I-CYCLE-MASTER                                               DC08R106
+012300     LABEL RECORDS ARE STANDARD                                   DC08R106
+012400     RECORDING F                                                  DC08R106
+012500     BLOCK CONTAINS 0 CHARACTERS.                                 DC08R106
+012600                                                                  DC08R106
+012700 01  IN-CYCLE-MASTER.                                             DC08R106
+012800     05  FILLER             PIC X(2).                             DC08R106
+012900     05  CYCLE-MASTER-CYCLE PIC X(4).                             DC08R106
+013000     05  FILLER             PIC X(65).                            DC08R106
+013100     05  CYCLE-MASTER-MM    PIC X(2).                             DC08R106
+013200     05  FILLER             PIC X(1).                             DC08R106
+013300     05  CYCLE-MASTER-DD    PIC X(2).                             DC08R106
+013400     05  FILLER             PIC X(1).                             DC08R106
+013500     05  CYCLE-MASTER-YY    PIC X(2).                             DC08R106
+013600     05  FILLER             PIC X(1).                             DC08R106
+013700                                                                  DC08R106
+013800 FD  I-CYCLE-CONTROL-FILE                                         DC08R106
+013900     LABEL RECORDS ARE STANDARD                                   DC08R106
+014000     RECORDING MODE F                                             DC08R106
+014100     BLOCK CONTAINS 0 CHARACTERS                                  DC08R106
+014200     DATA RECORD IS IN-CYCLE-REC.                                 DC08R106
+014300                                                                  DC08R106
+014400 01  IN-CYCLE-REC.                                                DC08R106
+014500     COPY RK06A000 REPLACING 'ZZZ' BY IN.                         DC08R106
+014600                                                                  DC08R106
+014700 FD  I-NPA-STATE-FILE                                             DC08R106
+014800     LABEL RECORDS ARE STANDARD                                   DC08R106
+014900     RECORDING F                                                  DC08R106
+015000     BLOCK CONTAINS 0 RECORDS.                                    DC08R106
+015100                                                                  DC08R106
+015200 01  NPA-STATE-REC.                                               DC08R106
+015300     05  NPA-STATE-NPA        PIC X(3).                           DC08R106
+015400     05  NPA-STATE-STATE      PIC X(2).                           DC08R106
+015500                                                                  DC08R106
+015600 FD  O-CYCLE-CONTROL-FILE                                         DC08R106
+015700     LABEL RECORDS ARE STANDARD                                   DC08R106
+015800     RECORDING MODE F                                             DC08R106
+015900     BLOCK CONTAINS 0 CHARACTERS                                  DC08R106
+016000     DATA RECORD IS OUT-CYCLE-REC.                                DC08R106
+016100                                                                  DC08R106
+016200 01  OUT-CYCLE-REC.                                               DC08R106
+016300     COPY RK06A000 REPLACING 'ZZZ' BY OUT.                        DC08R106
+016400                                                                  DC08R106
+016500 FD  O-BILL-TOT-FILE                                              DC08R106
+016600     LABEL RECORDS ARE STANDARD                                   DC08R106
+016700     RECORDING MODE F                                             DC08R106
+016800     BLOCK CONTAINS 0 CHARACTERS                                  DC08R106
+016900     DATA RECORD IS OUT-BILL-TOT-REC.                             DC08R106
+017000                                                                  DC08R106
+017100 01  OUT-BILL-TOT-REC.                                            DC08R106
+017200     COPY DC08R106 REPLACING 'ZZZZZ' BY BTOT.                     DC08R106
+017300                                                                  DC08R106
+017400 FD  O-BP-BNA-FILE                                                DC08R106
+017500     LABEL RECORDS ARE STANDARD                                   DC08R106
+017600     RECORDING MODE F                                             DC08R106
+017700     BLOCK CONTAINS 0 CHARACTERS                                  DC08R106
+017800     DATA RECORD IS OUT-BP-BNA-REC.                               DC08R106
+017900                                                                  DC08R106
+018000 01  OUT-BP-BNA-REC.                                              DC08R106
+018100     COPY DC08R107 REPLACING 'ZZZZZ' BY BNA.                      DC08R106
+018200                                                                  DC08R106
+018300 FD  O-THIST-FILE                                                 DC08R106
+018400     LABEL RECORDS ARE STANDARD                                   DC08R106
+018500     RECORDING MODE F                                             DC08R106
+018600     BLOCK CONTAINS 0 CHARACTERS                                  DC08R106
+018700     DATA RECORD IS OUT-THIST-REC.                                DC08R106
+018800                                                                  DC08R106
+018900 01  OUT-THIST-REC.                                               DC08R106
+019000     COPY DC08R108 REPLACING 'ZZZZZ' BY THIST.                    DC08R106
+019100                                                                  DC08R106
+020100 FD  O-BILL-TOT-AUDIT                                             DC08R106
+020200     LABEL RECORDS ARE STANDARD                                   DC08R106
+020300     RECORDING MODE F                                             DC08R106
+020400     BLOCK CONTAINS 0 CHARACTERS                                  DC08R106
+020500     DATA RECORD IS OUT-BILLTOT-AUD-REC.                          DC08R106
+020600                                                                  DC08R106
+020700 01  OUT-BILLTOT-AUD-REC.                                         DC08R106
+020800     COPY DC08R01B REPLACING 'ZZZZZ' BY BTAUD.                    DC08R106
+020900                                                                  DC08R106
+021000 FD  O-BP-BNA-AUDIT                                               DC08R106
+021100     LABEL RECORDS ARE STANDARD                                   DC08R106
+021200     RECORDING MODE F                                             DC08R106
+021300     BLOCK CONTAINS 0 CHARACTERS                                  DC08R106
+021400     DATA RECORD IS OUT-BPBNA-AUD-REC.                            DC08R106
+021500                                                                  DC08R106
+021600 01  OUT-BPBNA-AUD-REC.                                           DC08R106
+021700     COPY DC08R01B REPLACING 'ZZZZZ' BY BNAUD.                    DC08R106
+021800                                                                  DC08R106
+021900 FD  O-THIST-AUDIT                                                DC08R106
+022000     LABEL RECORDS ARE STANDARD                                   DC08R106
+022100     RECORDING MODE F                                             DC08R106
+022200     BLOCK CONTAINS 0 CHARACTERS                                  DC08R106
+022300     DATA RECORD IS OUT-THIST-AUD-REC.                            DC08R106
+022400                                                                  DC08R106
+022500 01  OUT-THIST-AUD-REC.                                           DC08R106
+022600     COPY DC08R01B REPLACING 'ZZZZZ' BY THAUD.                    DC08R106
+022700                                                                  DC08R106
+023700 FD  O-CDPARM-FILE                                                DC08R106
+023800     LABEL RECORDS ARE STANDARD                                   DC08R106
+023900     RECORDING F                                                  DC08R106
+024000     BLOCK CONTAINS 0 RECORDS.                                    DC08R106
+024100 01  OUT-CDPARM-REC           PIC X(80).                          DC08R106
+024200 EJECT                                                            DC08R106
+024300                                                                  DC08R106
+024400 WORKING-STORAGE SECTION.                                         DC08R106
+024500 01  FILLER                                  PIC X(32)            DC08R106
+024600                         VALUE 'WORKING-STORAGE BEGINS HERE'.     DC08R106
+024700                                                                  DC08R106
+024800 01  BILLACT-REC-LENGTH     PIC  9(4) COMP.                       DC08R106
+024900                                                                  DC08R106
+025000 01  CALL-ABEND-FIELDS.                                           DC08R106
+025100     05  SN01AAB            PIC X(8) VALUE 'SN01AAB '.            DC08R106
+025200     05  ABEND-CODE-901     PIC S9(9) COMP SYNC VALUE +901.       DC08R106
+025300     05  ABEND-CODE-902     PIC S9(9) COMP SYNC VALUE +902.       DC08R106
+025400     05  ABEND-CODE-903     PIC S9(9) COMP SYNC VALUE +903.       DC08R106
+025500     05  ABEND-CODE-904     PIC S9(9) COMP SYNC VALUE +904.       DC08R106
+025600     05  ABEND-CODE-905     PIC S9(9) COMP SYNC VALUE +905.       DC08R106
+025700     05  ABEND-CODE-906     PIC S9(9) COMP SYNC VALUE +906.       DC08R106
+025800     05  ABEND-CODE-907     PIC S9(9) COMP SYNC VALUE +907.       DC08R106
+025900     05  ABEND-CODE-908     PIC S9(9) COMP SYNC VALUE +908.       DC08R106
+026000     05  ABEND-CODE-909     PIC S9(9) COMP SYNC VALUE +909.       DC08R106
+026100     05  ABEND-CODE-910     PIC S9(9) COMP SYNC VALUE +910.       DC08R106
+026200     05  ABEND-CODE-911     PIC S9(9) COMP SYNC VALUE +911.       DC08R106
+026300     05  ABEND-CODE-912     PIC S9(9) COMP SYNC VALUE +912.       DC08R106
+026400     05  ABEND-CODE-913     PIC S9(9) COMP SYNC VALUE +913.       DC08R106
+026500     05  ABEND-CODE-914     PIC S9(9) COMP SYNC VALUE +914.       DC08R106
+026600     05  ABEND-CODE-915     PIC S9(9) COMP SYNC VALUE +915.       DC08R106
+026700                                                                  DC08R106
+026800************************************************************      DC08R106
+026900*                  COUNTERS                                       DC08R106
+027000************************************************************      DC08R106
+027100 01  720-RECS-READ                           PIC 9(9)             DC08R106
+027200                                             VALUE ZERO.          DC08R106
+027300                                                                  DC08R106
+027400 01  720-RECS-PROCESSED                      PIC 9(9)             DC08R106
+027500                                             VALUE ZERO.          DC08R106
+027600                                                                  DC08R106
+028300 01  BILL-TOT-RECS-WRITTEN                   PIC S9(14) COMP-3    DC08R106
+028400                                             VALUE ZERO.          DC08R106
+028500                                                                  DC08R106
+028600 01  BP-BNA-RECS-WRITTEN                     PIC S9(14) COMP-3    DC08R106
+028700                                             VALUE ZERO.          DC08R106
+028800                                                                  DC08R106
+028900 01  THIST-RECS-WRITTEN                      PIC S9(14) COMP-3    DC08R106
+029000                                             VALUE ZERO.          DC08R106
+029100                                                                  DC08R106
+029200 01  720-RECS-DROPPED                        PIC 9(9)             DC08R106
+029300                                             VALUE ZERO.          DC08R106
+029400                                                                  DC08R106
+029800 01  WS-TOTAL-CURRENT-AMT                    PIC S9(12)V99 COMP-3 DC08R106
+029900                                             VALUE ZERO.          DC08R106
+030000                                                                  DC08R106
+030100 01  WS-TOTAL-ADJ-AMT                        PIC S9(12)V99 COMP-3 DC08R106
+030200                                             VALUE ZERO.          DC08R106
+030300                                                                  DC08R106
+030310 01  WS-NONDENY-BAL-AMT                      PIC S9(12)V99 COMP-3 DC08R106
+030320                                             VALUE ZERO.          DC08R106
+030330                                                                  DC08R106
+030400************************************************************      DC08R106
+030500*                  WORK AREAS                                     DC08R106
+030600************************************************************      DC08R106
+030700     COPY RM01A50H REPLACING 'ZZZZZ-XX' BY  OCCHDR.               DC08R106
+030800 01  HOLD-OCC-REC.                                                DC08R106
+030900     COPY RK06A922.                                               DC08R106
+031000 01  WS-FDB-ENTIRE-ACCT.                                          DC08R106
+031100     05  WS-FDB-ENTIRE-ACCT-ACCT    PIC X(10).                    DC08R106
+031200     05  WS-FDB-ENTIRE-ACCT-CUST-CD PIC X(3).                     DC08R106
+031300 01  WS-FDB-PHRASE-CD            PIC X(3).                        DC08R106
+031400     88  EBF-PHRASE-CD           VALUE '001'                      DC08R106
+031500                                       '003'                      DC08R106
+031600                                       '004'                      DC08R106
+031700                                       '005'                      DC08R106
+031800                                       '009'                      DC08R106
+031900                                       '095'                      DC08R106
+032000                                       '107'                      DC08R106
+032100                                       '116'                      DC08R106
+032200                                       '117'                      DC08R106
+032300                                       '137'                      DC08R106
+032400                                       '144'                      DC08R106
+032500                                       '168'                      DC08R106
+032600                                       '201'                      DC08R106
+032700                                       '213'                      DC08R106
+032800                                       '214'                      DC08R106
+032900                                       '216'                      DC08R106
+033000                                       '217'                      DC08R106
+033100                                       '221'                      DC08R106
+033200                                       '225'                      DC08R106
+033300                                       '226'                      DC08R106
+033400                                       '235'                      DC08R106
+033500                                       '247'                      DC08R106
+033600                                       '249'                      DC08R106
+033700                                       '255'                      DC08R106
+033800                                       '257'                      DC08R106
+033900                                       '434'                      DC08R106
+034000                                       '435'                      DC08R106
+034100                                       '486'                      DC08R106
+034200                                       '487'                      DC08R106
+034300                                       '491'                      DC08R106
+034400                                       '493'                      DC08R106
+034500                                       '534'                      DC08R106
+034600                                       '708'                      DC08R106
+034700                                       '736'                      DC08R106
+034800                                       '748'                      DC08R106
+034900                                       '749'                      DC08R106
+035000                                       '752'                      DC08R106
+035100                                       '760'                      DC08R106
+035200                                       '765'                      DC08R106
+035300                                       '819'                      DC08R106
+035400                                       '820'                      DC08R106
+035500                                       '821'                      DC08R106
+035600                                       '834'                      DC08R106
+035700                                       '835'                      DC08R106
+035800                                       '836'                      DC08R106
+035900                                       '837'                      DC08R106
+036000                                       '877'                      DC08R106
+036100                                       '878'                      DC08R106
+036200                                       '886'                      DC08R106
+036300                                       '887'                      DC08R106
+036400                                       '888'                      DC08R106
+036500                                       '889'                      DC08R106
+036600                                       '890'                      DC08R106
+036700                                       '894'                      DC08R106
+036800                                       '970'.                     DC08R106
+036900 01  WS-OCC-EBF-AMT        PIC S9(8)V99 COMP-3 VALUE ZERO.        DC08R106
+037000 01  HOLD-FULL-BILL-DATE       PIC X(8).                          DC08R106
+037100 01  HOLD-BILL-DATE.                                              DC08R106
+037200     05  HOLD-BILL-DATE-YY      PIC X(2).                         DC08R106
+037300     05  HOLD-BILL-DATE-MM      PIC X(2).                         DC08R106
+037400     05  HOLD-BILL-DATE-DD      PIC X(2).                         DC08R106
+037500 01  HOLD-DATA-DATE-YYYYMM.                                       DC08R106
+037600     05  HOLD-DATA-DATE-YYYY    PIC X(4).                         DC08R106
+037700     05  HOLD-DATA-DATE-MM      PIC X(2).                         DC08R106
+037800 01  HOLD-DUE-DATE.                                               DC08R106
+037900     05  HOLD-DUE-DATE-MONTH          PIC X(1)  VALUE SPACES.     DC08R106
+038000         88  JAN-DUE-DATE                       VALUE '1'.        DC08R106
+038100         88  FEB-DUE-DATE                       VALUE '2'.        DC08R106
+038200         88  MAR-DUE-DATE                       VALUE '3'.        DC08R106
+038300         88  APR-DUE-DATE                       VALUE '4'.        DC08R106
+038400         88  MAY-DUE-DATE                       VALUE '5'.        DC08R106
+038500         88  JUN-DUE-DATE                       VALUE '6'.        DC08R106
+038600         88  JUL-DUE-DATE                       VALUE '7'.        DC08R106
+038700         88  AUG-DUE-DATE                       VALUE '8'.        DC08R106
+038800         88  SEP-DUE-DATE                       VALUE '9'.        DC08R106
+038900         88  OCT-DUE-DATE                       VALUE 'O'.        DC08R106
+039000         88  NOV-DUE-DATE                       VALUE 'N'.        DC08R106
+039100         88  DEC-DUE-DATE                       VALUE 'D' 'Y'.    DC08R106
+039200     05  HOLD-DUE-DATE-DAY            PIC X(2)  VALUE SPACES.     DC08R106
+039300 01  HOLD-FULL-DUE-DATE.                                          DC08R106
+039400     05  HOLD-FULL-DUE-DATE-YYYY      PIC 9(4)  VALUE ZERO.       DC08R106
+039500     05  HOLD-FULL-DUE-DATE-MM        PIC 9(2)  VALUE ZERO.       DC08R106
+039600     05  HOLD-FULL-DUE-DATE-DD        PIC 9(2)  VALUE ZERO.       DC08R106
+039700                                                                  DC08R106
+039800 01  SN01APD                     PIC X(8) VALUE 'SN01APD '.       DC08R106
+039900 01  SN01APD-AREA.                                                DC08R106
+040000     COPY SN01APD.                                                DC08R106
+040100                                                                  DC08R106
+040200 01  SN01ADT                     PIC X(8) VALUE 'SN01ADT '.       DC08R106
+040300 01  SN01ADT-AREA.                                                DC08R106
+040400     COPY SN01ADT.                                                DC08R106
+040500                                                                  DC08R106
+040600 01  HOLD-PD-SITE-CODE                  PIC X(2) VALUE SPACES.    DC08R106
+040700     88  SB-SITE                                 VALUE 'X' 'W'    DC08R106
+040800                                                       'O' 'P'    DC08R106
+040900                                                       'Y' 'Q'    DC08R106
+041000                                                       'R'.       DC08R106
+041100     88  SCB-SITE                                VALUE 'A' 'K'    DC08R106
+041200                                                       'L' 'M'    DC08R106
+041300                                                       'T'.       DC08R106
+041400     88  DUAL-BILL-SITE                          VALUE 'L' 'T'.   DC08R106
+041500                                                                  DC08R106
+041600 01  HOLD-RAO-STATE-CODE        PIC X(2) VALUE SPACES.            DC08R106
+041700 01  RAO-3DIGIT                 PIC X(3) VALUE SPACES.            DC08R106
+041800 01  WS-STATE-CODE                      PIC X(2) VALUE SPACES.    DC08R106
+041900                                                                  DC08R106
+042000 01  WS-000-CYCLE-IN                    PIC X(4) VALUE SPACES.    DC08R106
+042100                                                                  DC08R106
+042200 01  WS-BP-1-CCYYMM.                                              DC08R106
+042300     05  WS-000-BP-1-CC                 PIC X(2) VALUE '20'.      DC08R106
+042400     05  WS-000-BP-1-TODAY.                                       DC08R106
+042500         10  WS-000-BP-1-TODAY-YY       PIC X(2) VALUE SPACES.    DC08R106
+042600         10  WS-000-BP-1-TODAY-MM       PIC X(2) VALUE SPACES.    DC08R106
+042700         10  WS-000-BP-1-TODAY-DD       PIC X(2) VALUE SPACES.    DC08R106
+042800                                                                  DC08R106
+042900 01  WS-CURR-DATE-CCYYMMDD.                                       DC08R106
+043000     05  WS-CURR-DATE-CC                PIC X(2)  VALUE '20'.     DC08R106
+043100     05  WS-000-CURR-DATE.                                        DC08R106
+043200         10  WS-000-CURR-YR             PIC X(2)  VALUE SPACES.   DC08R106
+043300         10  WS-000-CURR-MON            PIC X(2)  VALUE SPACES.   DC08R106
+043400         10  WS-000-CURR-DAY            PIC X(2)  VALUE SPACES.   DC08R106
+043500                                                                  DC08R106
+043600 01  WS-CYCLE-MASTER-DATE.                                        DC08R106
+043700     05  WS-CYCLE-MASTER-CC             PIC X(2)  VALUE '20'.     DC08R106
+043800     05  WS-CYCLE-MASTER-YYMMDD.                                  DC08R106
+043900         10  WS-CYCLE-MASTER-YY         PIC X(2)  VALUE SPACES.   DC08R106
+044000         10  WS-CYCLE-MASTER-MM         PIC X(2)  VALUE SPACES.   DC08R106
+044100         10  WS-CYCLE-MASTER-DD         PIC X(2)  VALUE SPACES.   DC08R106
+044200                                                                  DC08R106
+044300                                                                  DC08R106
+044400 01  WS-DOI-ENTRIES.                                              DC08R106
+044500     05  WS-DOI-IN                 PIC 9(6) VALUE ZERO.           DC08R106
+044600     05  WS-DOI-IN-YYMMDD REDEFINES WS-DOI-IN.                    DC08R106
+044700         10  WS-DOI-IN-YY          PIC 9(2).                      DC08R106
+044800         10  WS-DOI-IN-MM          PIC 9(2).                      DC08R106
+044900             88  DOI-MONTH31              VALUE 01 03 05 07       DC08R106
+045000                                                08 10 12.         DC08R106
+045100             88  DOI-MONTH30              VALUE 04 06 09 11.      DC08R106
+045200             88  DOI-MONTH28              VALUE 02.               DC08R106
+045300         10  WS-DOI-IN-DD          PIC 9(2).                      DC08R106
+045400     05  WS-DOI-OUT.                                              DC08R106
+045500         10  WS-DOI-OUT-CCYY.                                     DC08R106
+045600             15  WS-DOI-OUT-CC     PIC 9(2).                      DC08R106
+045700             15  WS-DOI-OUT-YY     PIC 9(2).                      DC08R106
+045800         10  WS-DOI-OUT-YYYY REDEFINES WS-DOI-OUT-CCYY PIC 9(4).  DC08R106
+045900         10  WS-DOI-OUT-MM         PIC 9(2).                      DC08R106
+046000         10  WS-DOI-OUT-DD         PIC 9(2).                      DC08R106
+046100                                                                  DC08R106
+046200 01  WS-DOI-QUOTIENT               PIC 9(4).                      DC08R106
+046300                                                                  DC08R106
+046400 01  WS-DOI-REMAINDER              PIC 9(4).                      DC08R106
+046500                                                                  DC08R106
+046600 01  WS-PREV-BP-1-CCYYMMDD.                                       DC08R106
+046700     05  WS-PREV-BP-1-CC                  PIC X(2) VALUE '20'.    DC08R106
+046800     05  WS-PREV-BP-1-TODAY.                                      DC08R106
+046900         10  WS-PREV-BP-1-TODAY-YY        PIC X(2) VALUE SPACES.  DC08R106
+047000         10  WS-PREV-BP-1-TODAY-MM        PIC X(2) VALUE SPACES.  DC08R106
+047100         10  WS-PREV-BP-1-TODAY-DD        PIC X(2) VALUE SPACES.  DC08R106
+047200                                                                  DC08R106
+047300 01  BILL-TOT-FILE-NAME.                                          DC08R106
+047400     05  BILL-TOT-FILE-NAME-1ST PIC X(22)                         DC08R106
+047500                                VALUE 'CRIS_BILL_BILL_TOTALS_'.   DC08R106
+047600     05  BILL-TOT-FILE-NAME-DIV PIC X(1) VALUE SPACES.            DC08R106
+047700     05  BILL-TOT-FILE-NAME-2ND PIC X(1) VALUE '_'.               DC08R106
+047800     05  BILL-TOT-FILE-NAME-DT  PIC X(8) VALUE SPACES.            DC08R106
+047900     05  BILL-TOT-FILE-NAME-EXT PIC X(10) VALUE SPACES.           DC08R106
+048000 01  BP-BNA-FILE-NAME.                                            DC08R106
+048100     05  BP-BNA-FILE-NAME-1ST PIC X(20)                           DC08R106
+048200                                VALUE 'CRIS_BILL_NAME_ADDR_'.     DC08R106
+048300     05  BP-BNA-FILE-NAME-DIV PIC X(1) VALUE SPACES.              DC08R106
+048400     05  BP-BNA-FILE-NAME-2ND PIC X(1) VALUE '_'.                 DC08R106
+048500     05  BP-BNA-FILE-NAME-DT    PIC X(8) VALUE SPACES.            DC08R106
+048600     05  BP-BNA-FILE-NAME-EXT PIC X(10) VALUE SPACES.             DC08R106
+048700 01  THIST-FILE-NAME.                                             DC08R106
+048800     05  THIST-FILE-NAME-1ST PIC X(22)                            DC08R106
+048900                                VALUE 'CRIS_BILL_TRTMNT_HIST_'.   DC08R106
+049000     05  THIST-FILE-NAME-DIV PIC X(1) VALUE SPACES.               DC08R106
+049100     05  THIST-FILE-NAME-2ND PIC X(1) VALUE '_'.                  DC08R106
+049200     05  THIST-FILE-NAME-DT     PIC X(8) VALUE SPACES.            DC08R106
+049300     05  THIST-FILE-NAME-EXT PIC X(10) VALUE SPACES.              DC08R106
+050100 01  CD-PARM-SIGNON             PIC X(80) VALUE ' SIGNON'.        DC08R106
+050200 01  CD-PARM-SUBMIT             PIC X(80)                         DC08R106
+050300                                VALUE ' SUBMIT PROC=DC08R10B -'.  DC08R106
+050600 01  CD-PARM-HOLD               PIC X(80)                         DC08R106
+050700                                VALUE '        HOLD=NO -'.        DC08R106
+050800 01  CD-PARM-CASE               PIC X(80)                         DC08R106
+050900                                VALUE '        CASE=YES -'.       DC08R106
+051000 01  CD-PARM-FROM-DSN.                                            DC08R106
+051100     05  CD-PARM-FROM-DSN1      PIC X(20)                         DC08R106
+051200                                VALUE '        &FRMDSN=DC08'.     DC08R106
+051300     05  CD-PARM-FROM-DSN-SITE  PIC X(1) VALUE SPACES.            DC08R106
+051400     05  CD-PARM-FROM-DSN-REST  PIC X(59)                         DC08R106
+051500                                VALUE '.PFR10.BILLTOT(0) -'.      DC08R106
+051600 01  CD-PARM-TO-DSN.                                              DC08R106
+051700     05  CD-PARM-TO-DSN1        PIC X(15)                         DC08R106
+051800                                VALUE '        &TODSN='.          DC08R106
+051900     05  CD-PARM-TO-DSN-REST    PIC X(65) VALUE SPACES.           DC08R106
+052000 01  CD-PARM-FROM-AUDIT-DSN.                                      DC08R106
+052100     05  CD-PARM-FROM-AUDIT1    PIC X(20)                         DC08R106
+052200                                VALUE '        &FRMAUD=DC08'.     DC08R106
+052300     05  CD-PARM-FROM-AUDIT-SITE PIC X(1) VALUE SPACES.           DC08R106
+052400     05  CD-PARM-FROM-AUDIT-REST  PIC X(59)                       DC08R106
+052500                                VALUE '.PFR10.BILLTOT.AUDIT(0) -'.DC08R106
+052600 01  CD-PARM-TO-AUDIT-DSN.                                        DC08R106
+052700     05  CD-PARM-TO-AUDIT1      PIC X(15)                         DC08R106
+052800                                VALUE '        &TOAUD='.          DC08R106
+052900     05  CD-PARM-TO-AUDIT-REST  PIC X(65) VALUE SPACES.           DC08R106
+053000 01  FILLER                            PIC X(50) VALUE            DC08R106
+053100                                      'NPA STATE TABLE BEGINS'.   DC08R106
+053200 01  NPA-STATE-TABLE.                                             DC08R106
+053300     05  NPA-STATE-ENTRY OCCURS 75 TIMES                          DC08R106
+053400                         ASCENDING KEY IS TBL-NPA                 DC08R106
+053500                         INDEXED BY NPA-STATE-INDEX.              DC08R106
+053600         10  TBL-NPA                   PIC X(3).                  DC08R106
+053700         10  TBL-STATE                 PIC X(2).                  DC08R106
+053800 01  FILLER                            PIC X(50) VALUE            DC08R106
+053900                                      'NPA STATE TABLE ENDS'.     DC08R106
+054000************************************************************      DC08R106
+054100*                  INDICATORS                                     DC08R106
+054200************************************************************      DC08R106
+054300                                                                  DC08R106
+054400 01  BILL-FILE-EOF-IND                       PIC X  VALUE 'N'.    DC08R106
+054500     88  BILL-FILE-EOF                              VALUE 'Y'.    DC08R106
+054600                                                                  DC08R106
+054700 01  OCC-FILE-EOF-IND                        PIC X  VALUE 'N'.    DC08R106
+054800     88  OCC-FILE-EOF                               VALUE 'Y'.    DC08R106
+054900                                                                  DC08R106
+055300 01  CYCLE-FILE-EOF-IND                      PIC X  VALUE 'N'.    DC08R106
+055400     88  CYCLE-FILE-EOF                             VALUE 'Y'.    DC08R106
+055500                                                                  DC08R106
+055600 01  CYCLE-MASTER-EOF-IND                    PIC X  VALUE 'N'.    DC08R106
+055700     88  CYCLE-MASTER-EOF                           VALUE 'Y'.    DC08R106
+055800                                                                  DC08R106
+055900 01  END-OF-NPA-STATE-FILE-IND    PIC X(1)       VALUE 'N'.       DC08R106
+056000     88  END-OF-NPA-STATE-FILE                   VALUE 'Y'.       DC08R106
+056100                                                                  DC08R106
+056200 01  NPA-STATE-FOUND-IND          PIC X(1)       VALUE 'N'.       DC08R106
+056300     88  NPA-STATE-FOUND                         VALUE 'Y'.       DC08R106
+056400                                                                  DC08R106
+056500 01  DONE-WITH-720-REC-IND                   PIC X  VALUE 'N'.    DC08R106
+056600     88  DONE-WITH-720-REC                          VALUE 'Y'.    DC08R106
+056700 01  ECDW-CRITERIA-MET-IND                   PIC X  VALUE 'N'.    DC08R106
+056800     88  ECDW-CRITERIA-MET                          VALUE 'Y'.    DC08R106
+057100 EJECT                                                            DC08R106
+057200                                                                  DC08R106
+057300 PROCEDURE DIVISION.                                              DC08R106
+057400                                                                  DC08R106
+057500************************************************************      DC08R106
+057600*                                                          *      DC08R106
+057700*                  0000-MAINLINE                           *      DC08R106
+057800*                                                          *      DC08R106
+057900* PURPOSE:   CONTROLS THE FLOW OF THE LOGIC                *      DC08R106
+058000*                                                          *      DC08R106
+058100* CALLS:     1000-INITIALIZATION                           *      DC08R106
+058200*            2000-PROCESS-DBA-FILE                         *      DC08R106
+058300*            3000-END-OF-JOB                               *      DC08R106
+058400*            4000-CREATE-CD-PARMS                          *      DC08R106
+058500*            5000-END-OF-JOB                               *      DC08R106
+058600*                                                          *      DC08R106
+058700* CALLED BY: NONE                                          *      DC08R106
+058800*                                                          *      DC08R106
+058900************************************************************      DC08R106
+059000                                                                  DC08R106
+059100 0000-MAINLINE.                                                   DC08R106
+059200                                                                  DC08R106
+059300     PERFORM 1000-INITIALIZATION.                                 DC08R106
+059400                                                                  DC08R106
+059500     PERFORM 2000-PROCESS-DBA-FILE                                DC08R106
+059600       UNTIL BILL-FILE-EOF.                                       DC08R106
+059700                                                                  DC08R106
+059800     PERFORM 3000-CREATE-AUDIT-RECS.                              DC08R106
+059900                                                                  DC08R106
+060000     PERFORM 4000-CREATE-CD-PARMS.                                DC08R106
+060100                                                                  DC08R106
+060200     PERFORM 5000-END-OF-JOB.                                     DC08R106
+060300                                                                  DC08R106
+060400     GOBACK.                                                      DC08R106
+060500                                                                  DC08R106
+060600 EJECT                                                            DC08R106
+060700                                                                  DC08R106
+060800************************************************************      DC08R106
+060900*                                                          *      DC08R106
+061000*                     1000-INITIALIZATION                  *      DC08R106
+061100*                                                          *      DC08R106
+061200* PURPOSE:   PREPARE FOR PROCESSING                        *      DC08R106
+061300*                                                          *      DC08R106
+061400* LOGIC:     GET RUN DATE, OPEN THE FILES, THEN READ THE   *      DC08R106
+061500*            FIRST RECORD FROM EACH INPUT FILE             *      DC08R106
+061600*                                                          *      DC08R106
+061700* CALLS:     SN01APD                                       *      DC08R106
+061800*            1100-READ-CYCLE-FILE                          *      DC08R106
+061900*            1200-READ-BILL-FILE                           *      DC08R106
+062000*            1400-PROCESS-HDR                              *      DC08R106
+062100*                                                          *      DC08R106
+062200* CALLED BY: 0000-MAINLINE                                 *      DC08R106
+062300*                                                          *      DC08R106
+062400************************************************************      DC08R106
+062500                                                                  DC08R106
+062600 1000-INITIALIZATION.                                             DC08R106
+062700                                                                  DC08R106
+062800     OPEN     INPUT   I-BILL-FILE                                 DC08R106
+062900                      I-OCC-FILE                                  DC08R106
+063100                      I-CYCLE-CONTROL-FILE                        DC08R106
+063200                      I-CYCLE-MASTER                              DC08R106
+063300                      I-NPA-STATE-FILE                            DC08R106
+063400              OUTPUT  O-CYCLE-CONTROL-FILE                        DC08R106
+063500                      O-BILL-TOT-FILE                             DC08R106
+063600                      O-BP-BNA-FILE                               DC08R106
+063700                      O-THIST-FILE                                DC08R106
+063900                      O-BILL-TOT-AUDIT                            DC08R106
+064000                      O-BP-BNA-AUDIT                              DC08R106
+064100                      O-THIST-AUDIT                               DC08R106
+064300                      O-CDPARM-FILE.                              DC08R106
+064400                                                                  DC08R106
+064500     MOVE SPACES TO SN01ADT-AREA.                                 DC08R106
+064600     MOVE 640 TO DT-AREA-LENGTH.                                  DC08R106
+064700     MOVE 6 TO DT-FUNCTION.                                       DC08R106
+064800     MOVE 'Y' TO DT-YEAR-FIRST.                                   DC08R106
+064900                                                                  DC08R106
+065000     CALL SN01APD USING SN01APD-AREA.                             DC08R106
+065100     MOVE PD-SITE-CODE TO HOLD-PD-SITE-CODE                       DC08R106
+065200                          BILL-TOT-FILE-NAME-DIV                  DC08R106
+065300                          BP-BNA-FILE-NAME-DIV                    DC08R106
+065400                          THIST-FILE-NAME-DIV                     DC08R106
+065600                          CD-PARM-FROM-DSN-SITE                   DC08R106
+065700                          CD-PARM-FROM-AUDIT-SITE.                DC08R106
+065800                                                                  DC08R106
+065900     EVALUATE TRUE                                                DC08R106
+066000         WHEN PD-SITE-CODE = 'A'                                  DC08R106
+066100             MOVE '054' TO RAO-3DIGIT                             DC08R106
+066200             MOVE 'AL' TO HOLD-RAO-STATE-CODE                     DC08R106
+066300         WHEN PD-SITE-CODE = 'K'                                  DC08R106
+066400             MOVE '048' TO RAO-3DIGIT                             DC08R106
+066500             MOVE 'KY'  TO HOLD-RAO-STATE-CODE                    DC08R106
+066600         WHEN PD-SITE-CODE = 'L'                                  DC08R106
+066700             MOVE '046' TO RAO-3DIGIT                             DC08R106
+066800             MOVE 'LA'  TO HOLD-RAO-STATE-CODE                    DC08R106
+066900         WHEN PD-SITE-CODE = 'M'                                  DC08R106
+067000             MOVE '059' TO RAO-3DIGIT                             DC08R106
+067100             MOVE 'MS'  TO HOLD-RAO-STATE-CODE                    DC08R106
+067200         WHEN PD-SITE-CODE = 'O'                                  DC08R106
+067300             MOVE '035' TO RAO-3DIGIT                             DC08R106
+067400             MOVE 'GA'  TO HOLD-RAO-STATE-CODE                    DC08R106
+067500         WHEN PD-SITE-CODE = 'P'                                  DC08R106
+067600             MOVE '063' TO RAO-3DIGIT                             DC08R106
+067700             MOVE 'GA'  TO HOLD-RAO-STATE-CODE                    DC08R106
+067800         WHEN PD-SITE-CODE = 'Q'                                  DC08R106
+067900             MOVE '044' TO RAO-3DIGIT                             DC08R106
+068000             MOVE 'FL'  TO HOLD-RAO-STATE-CODE                    DC08R106
+068100         WHEN PD-SITE-CODE = 'R'                                  DC08R106
+068200             MOVE '180' TO RAO-3DIGIT                             DC08R106
+068300             MOVE 'FL'  TO HOLD-RAO-STATE-CODE                    DC08R106
+068400         WHEN PD-SITE-CODE = 'T'                                  DC08R106
+068500             MOVE '047' TO RAO-3DIGIT                             DC08R106
+068600             MOVE 'TN'  TO HOLD-RAO-STATE-CODE                    DC08R106
+068700         WHEN PD-SITE-CODE = 'W'                                  DC08R106
+068800             MOVE '189' TO RAO-3DIGIT                             DC08R106
+068900             MOVE 'SC'  TO HOLD-RAO-STATE-CODE                    DC08R106
+069000         WHEN PD-SITE-CODE = 'X'                                  DC08R106
+069100             MOVE '036' TO RAO-3DIGIT                             DC08R106
+069200             MOVE 'NC' TO HOLD-RAO-STATE-CODE                     DC08R106
+069300         WHEN PD-SITE-CODE = 'Y'                                  DC08R106
+069400             MOVE '056' TO RAO-3DIGIT                             DC08R106
+069500             MOVE 'FL'  TO HOLD-RAO-STATE-CODE                    DC08R106
+069600         WHEN OTHER                                               DC08R106
+069700             MOVE ZERO TO RAO-3DIGIT                              DC08R106
+069800             MOVE SPACES TO HOLD-RAO-STATE-CODE                   DC08R106
+069900     END-EVALUATE.                                                DC08R106
+070000                                                                  DC08R106
+070100                                                                  DC08R106
+070200     PERFORM 1100-READ-CYCLE-FILE.                                DC08R106
+070300                                                                  DC08R106
+070400     IF CYCLE-FILE-EOF                                            DC08R106
+070500         DISPLAY '!**************************!'                   DC08R106
+070600         DISPLAY '! NO RECORDS ON CYCLE CTRL !'                   DC08R106
+070700         DISPLAY '! FILE.  THIS RESULTS IN   !'                   DC08R106
+070800         DISPLAY '! USER ABEND 901           !'                   DC08R106
+070900         DISPLAY '!**************************!'                   DC08R106
+071000         CALL SN01AAB USING ABEND-CODE-901                        DC08R106
+071100     END-IF.                                                      DC08R106
+071200                                                                  DC08R106
+071300     PERFORM 1200-READ-BILL-FILE.                                 DC08R106
+071400                                                                  DC08R106
+071500     IF BILL-FILE-EOF                                             DC08R106
+071600         DISPLAY '!**************************!'                   DC08R106
+071700         DISPLAY '! NO RECORDS ON DAILY BILL !'                   DC08R106
+071800         DISPLAY '! FILE.  THIS RESULTS IN   !'                   DC08R106
+071900         DISPLAY '! USER ABEND 902           !'                   DC08R106
+072000         DISPLAY '!**************************!'                   DC08R106
+072100         CALL SN01AAB USING ABEND-CODE-902                        DC08R106
+072200     ELSE                                                         DC08R106
+072300         IF 000-RCD-TYPE = '000'                                  DC08R106
+072400             MOVE 000-CYCLE-IN    TO WS-000-CYCLE-IN              DC08R106
+072500             MOVE 000-BP-1-TODAY  TO WS-000-BP-1-TODAY            DC08R106
+072600             MOVE 000-CURR-YR     TO WS-000-CURR-YR               DC08R106
+072700             MOVE 000-CURR-MON    TO WS-000-CURR-MON              DC08R106
+072800             MOVE 000-CURR-DAY    TO WS-000-CURR-DAY              DC08R106
+072900         ELSE                                                     DC08R106
+073000             DISPLAY '!**************************!'               DC08R106
+073100             DISPLAY '! 1ST RECORD ON DAILY BILL !'               DC08R106
+073200             DISPLAY '! FILE IS NOT A HEADER.    !'               DC08R106
+073300             DISPLAY '! THIS RESULTS IN USER     !'               DC08R106
+073400             DISPLAY '! ABEND 903                !'               DC08R106
+073500             DISPLAY '!**************************!'               DC08R106
+073600             CALL SN01AAB USING ABEND-CODE-903                    DC08R106
+073700         END-IF                                                   DC08R106
+073800     END-IF.                                                      DC08R106
+073900                                                                  DC08R106
+074000     PERFORM 1300-READ-OCC-FILE.                                  DC08R106
+074100                                                                  DC08R106
+074200     IF OCC-FILE-EOF                                              DC08R106
+074300         DISPLAY '!**************************!'                   DC08R106
+074400         DISPLAY '! NO RECORDS ON DAILY OCC  !'                   DC08R106
+074500         DISPLAY '! FILE.  THIS RESULTS IN   !'                   DC08R106
+074600         DISPLAY '! USER ABEND 910           !'                   DC08R106
+074700         DISPLAY '!**************************!'                   DC08R106
+074800         CALL SN01AAB USING ABEND-CODE-910                        DC08R106
+074900     ELSE                                                         DC08R106
+075000         IF OCCHDR-FHDR-RECORD-ID = 'FHDR'                        DC08R106
+075100             PERFORM 1320-PROCESS-OCC-HDR                         DC08R106
+075200         ELSE                                                     DC08R106
+075300             DISPLAY '!**************************!'               DC08R106
+075400             DISPLAY '! 1ST RECORD ON DAILY OCC  !'               DC08R106
+075500             DISPLAY '! FILE IS NOT A HEADER.    !'               DC08R106
+075600             DISPLAY '! THIS RESULTS IN USER     !'               DC08R106
+075700             DISPLAY '! ABEND 911                !'               DC08R106
+075800             DISPLAY '!**************************!'               DC08R106
+075900             CALL SN01AAB USING ABEND-CODE-911                    DC08R106
+076000         END-IF                                                   DC08R106
+076100     END-IF.                                                      DC08R106
+077400                                                                  DC08R106
+077500     PERFORM 1330-READ-CYCLE-MASTER.                              DC08R106
+077600                                                                  DC08R106
+077700     IF CYCLE-MASTER-EOF                                          DC08R106
+077800         DISPLAY '!**************************!'                   DC08R106
+077900         DISPLAY '! NO RECORDS ON CRIS CYCLE !'                   DC08R106
+078000         DISPLAY '! MASTER.  THIS RESULTS IN !'                   DC08R106
+078100         DISPLAY '! USER ABEND 913           !'                   DC08R106
+078200         DISPLAY '!**************************!'                   DC08R106
+078300         CALL SN01AAB USING ABEND-CODE-913                        DC08R106
+078400     ELSE                                                         DC08R106
+078500         PERFORM UNTIL CYCLE-MASTER-EOF OR                        DC08R106
+078600                       CYCLE-MASTER-CYCLE = 000-CYCLE-IN          DC08R106
+078700             PERFORM 1330-READ-CYCLE-MASTER                       DC08R106
+078800         END-PERFORM                                              DC08R106
+078900         IF CYCLE-MASTER-EOF                                      DC08R106
+079000             DISPLAY '!**************************!'               DC08R106
+079100             DISPLAY '! CURRENT CYCLE NOT FOUND  !'               DC08R106
+079200             DISPLAY '! ON CYCLE MASTER FILE.    !'               DC08R106
+079300             DISPLAY '! THIS RESULTS IN USER     !'               DC08R106
+079400             DISPLAY '! ABEND 914                !'               DC08R106
+079500             DISPLAY '!**************************!'               DC08R106
+079600             CALL SN01AAB USING ABEND-CODE-914                    DC08R106
+079700         ELSE                                                     DC08R106
+079800             MOVE CYCLE-MASTER-YY TO WS-CYCLE-MASTER-YY           DC08R106
+079900             MOVE CYCLE-MASTER-MM TO WS-CYCLE-MASTER-MM           DC08R106
+080000             MOVE CYCLE-MASTER-DD TO WS-CYCLE-MASTER-DD           DC08R106
+080100             DISPLAY 'CYCLE MASTER DATE '  WS-CYCLE-MASTER-DATE   DC08R106
+080200         END-IF                                                   DC08R106
+080300     END-IF.                                                      DC08R106
+080400                                                                  DC08R106
+080500     PERFORM 1400-PROCESS-HDR.                                    DC08R106
+080600     IF HOLD-FULL-BILL-DATE EQUAL SPACES                          DC08R106
+080700         MOVE WS-CYCLE-MASTER-DATE TO HOLD-FULL-BILL-DATE         DC08R106
+080800     END-IF.                                                      DC08R106
+080900     PERFORM 1500-LOAD-NPA-STATE-TABLE.                           DC08R106
+081000                                                                  DC08R106
+081100                                                                  DC08R106
+081200     INITIALIZE OUT-BILL-TOT-REC.                                 DC08R106
+081300     INITIALIZE OUT-BP-BNA-REC.                                   DC08R106
+081400     INITIALIZE OUT-THIST-REC.                                    DC08R106
+081600     INITIALIZE OUT-BILLTOT-AUD-REC.                              DC08R106
+081700     INITIALIZE OUT-BPBNA-AUD-REC.                                DC08R106
+081800     INITIALIZE OUT-THIST-AUD-REC.                                DC08R106
+082000                                                                  DC08R106
+082100     PERFORM 1200-READ-BILL-FILE.                                 DC08R106
+082200     PERFORM 1300-READ-OCC-FILE.                                  DC08R106
+082300                                                                  DC08R106
+082400 EJECT                                                            DC08R106
+082500                                                                  DC08R106
+082600************************************************************      DC08R106
+082700*                                                          *      DC08R106
+082800*                     1100-READ-CYCLE-FILE                 *      DC08R106
+082900*                                                          *      DC08R106
+083000* PURPOSE:   HANDLE READING THE CYCLE CONTROL FILE         *      DC08R106
+083100*                                                          *      DC08R106
+083200* CALLS:     NONE                                          *      DC08R106
+083300*                                                          *      DC08R106
+083400* CALLED BY: 1000-INITIALIZATION                           *      DC08R106
+083500*                                                          *      DC08R106
+083600************************************************************      DC08R106
+083700                                                                  DC08R106
+083800 1100-READ-CYCLE-FILE.                                            DC08R106
+083900                                                                  DC08R106
+084000     READ I-CYCLE-CONTROL-FILE                                    DC08R106
+084100         AT END                                                   DC08R106
+084200             MOVE 'Y' TO CYCLE-FILE-EOF-IND.                      DC08R106
+084300                                                                  DC08R106
+084400                                                                  DC08R106
+084500************************************************************      DC08R106
+084600*                                                          *      DC08R106
+084700*                     1200-READ-BILL-FILE                  *      DC08R106
+084800*                                                          *      DC08R106
+084900* PURPOSE:   HANDLE READING THE DAILY BILLED ACTIVITY FILE *      DC08R106
+085000*                                                          *      DC08R106
+085100* CALLS:     NONE                                          *      DC08R106
+085200*                                                          *      DC08R106
+085300* CALLED BY: 1000-INITIALIZATION                           *      DC08R106
+085400*                                                          *      DC08R106
+085500************************************************************      DC08R106
+085600                                                                  DC08R106
+085700 1200-READ-BILL-FILE.                                             DC08R106
+085800                                                                  DC08R106
+085900     READ I-BILL-FILE                                             DC08R106
+086000         AT END                                                   DC08R106
+086100             MOVE 'Y' TO BILL-FILE-EOF-IND.                       DC08R106
+086200                                                                  DC08R106
+086300                                                                  DC08R106
+086400************************************************************      DC08R106
+086500*                                                          *      DC08R106
+086600*                     1300-READ-OCC-FILE                   *      DC08R106
+086700*                                                          *      DC08R106
+086800* PURPOSE:   HANDLE READING THE DAILY OCC FILE             *      DC08R106
+086900*                                                          *      DC08R106
+087000* CALLS:     NONE                                          *      DC08R106
+087100*                                                          *      DC08R106
+087200* CALLED BY: 1000-INITIALIZATION                           *      DC08R106
+087300*                                                          *      DC08R106
+087400************************************************************      DC08R106
+087500                                                                  DC08R106
+087600 1300-READ-OCC-FILE.                                              DC08R106
+087700                                                                  DC08R106
+087800     READ I-OCC-FILE INTO HOLD-OCC-REC                            DC08R106
+087900         AT END                                                   DC08R106
+088000             MOVE 'Y' TO OCC-FILE-EOF-IND.                        DC08R106
+088100     IF NOT OCC-FILE-EOF                                          DC08R106
+088200         IF FDB-CREC-RECORD-TYPE = 'FHDR'                         DC08R106
+088300             MOVE HOLD-OCC-REC TO OCCHDR-FHDR-FILE-HEADER         DC08R106
+088400         END-IF                                                   DC08R106
+088500     END-IF.                                                      DC08R106
+088600                                                                  DC08R106
+088700************************************************************      DC08R106
+088800*                                                          *      DC08R106
+088900*                     1320-PROCESS-OCC-HDR                 *      DC08R106
+089000*                                                          *      DC08R106
+089100* PURPOSE:   HANDLE CHECKING THE DAILY OCC FILE HEADER     *      DC08R106
+089200*            TO THE INTERNAL CYCLE CONTROL FILE            *      DC08R106
+089300*                                                          *      DC08R106
+089400* CALLS:     NONE                                          *      DC08R106
+089500*                                                          *      DC08R106
+089600* CALLED BY: 1000-INITIALIZATION                           *      DC08R106
+089700*                                                          *      DC08R106
+089800************************************************************      DC08R106
+089900                                                                  DC08R106
+090000 1320-PROCESS-OCC-HDR.                                            DC08R106
+090100                                                                  DC08R106
+090200     IF OCCHDR-FHDR-CYCLE-IN = WS-000-CYCLE-IN                    DC08R106
+090300         DISPLAY '!***********************************!'          DC08R106
+090400         DISPLAY '!DAILY OCC FILE AND DAILY BILLED    !'          DC08R106
+090500         DISPLAY '!ACTIVITY FILE HEADER SUCCESSFULLY  !'          DC08R106
+090600         DISPLAY '!PROCESSED.  CYCLE INFO FOLLOWS     !'          DC08R106
+090700         DISPLAY '!***********************************!'          DC08R106
+090800         DISPLAY 'CYCLE            : ' WS-000-CYCLE-IN            DC08R106
+090900     ELSE                                                         DC08R106
+091000         DISPLAY '!***********************************!'          DC08R106
+091100         DISPLAY '!DAILY OCC FILE AND DAILY BILLED    !'          DC08R106
+091200         DISPLAY '!ACTIVITY FILE HEADER MISMATCH.     !'          DC08R106
+091300         DISPLAY '!CYCLE INFO FOLLOWS.  THIS RESULTS  !'          DC08R106
+091400         DISPLAY '!IN USER ABEND 912                  !'          DC08R106
+091500         DISPLAY '!***********************************!'          DC08R106
+091600         DISPLAY 'DBA CYCLE        : ' WS-000-CYCLE-IN            DC08R106
+091700         DISPLAY 'OCC CYCLE        : ' OCCHDR-FHDR-CYCLE-IN       DC08R106
+091800         CALL SN01AAB USING ABEND-CODE-912                        DC08R106
+091900     END-IF.                                                      DC08R106
+092000                                                                  DC08R106
+092100 EJECT                                                            DC08R106
+092200                                                                  DC08R106
+092300************************************************************      DC08R106
+092400*                                                          *      DC08R106
+092500*                     1300-READ-CYCLE-MASTER               *      DC08R106
+092600*                                                          *      DC08R106
+092700* PURPOSE:   HANDLE READING THE CRIS CYCLE MASTER FILE     *      DC08R106
+092800*                                                          *      DC08R106
+092900* CALLS:     NONE                                          *      DC08R106
+093000*                                                          *      DC08R106
+093100* CALLED BY: 1000-INITIALIZATION                           *      DC08R106
+093200*                                                          *      DC08R106
+093300************************************************************      DC08R106
+093400                                                                  DC08R106
+093500 1330-READ-CYCLE-MASTER.                                          DC08R106
+093600                                                                  DC08R106
+093700     READ I-CYCLE-MASTER                                          DC08R106
+093800         AT END                                                   DC08R106
+093900             MOVE 'Y' TO CYCLE-MASTER-EOF-IND.                    DC08R106
+095900                                                                  DC08R106
+096000************************************************************      DC08R106
+096100*                                                          *      DC08R106
+096200*                     1400-PROCESS-HDR                     *      DC08R106
+096300*                                                          *      DC08R106
+096400* PURPOSE:   HANDLE CHECKING THE DAILY BILLED ACTIVITY     *      DC08R106
+096500*            FILE HEADER TO THE INTERNAL CYCLE CONTROL     *      DC08R106
+096600*            FILE                                          *      DC08R106
+096700*                                                          *      DC08R106
+096800* CALLS:     1410-GENERATE-ARMS-HDR-REC                    *      DC08R106
+096900*            1420-GENERATE-ICORE-HDR-RECS                  *      DC08R106
+097000*                                                          *      DC08R106
+097100* CALLED BY: 1000-INITIALIZATION                           *      DC08R106
+097200*            2000-MATCH-TYPE1-RECORDS                      *      DC08R106
+097300*                                                          *      DC08R106
+097400************************************************************      DC08R106
+097500                                                                  DC08R106
+097600 1400-PROCESS-HDR.                                                DC08R106
+097700                                                                  DC08R106
+097800     IF 000-CYCLE-IN = IN-CYCLE-IN + 1                            DC08R106
+097900         MOVE IN-BILL-HDR-REC TO OUT-CYCLE-REC                    DC08R106
+098000         MOVE IN-BP-1-TODAY   TO WS-PREV-BP-1-TODAY               DC08R106
+098100         DISPLAY '!***********************************!'          DC08R106
+098200         DISPLAY '!CYCLE CONTROL FILE AND DAILY BILLED!'          DC08R106
+098300         DISPLAY '!ACTIVITY FILE HEADER SUCCESSFULLY  !'          DC08R106
+098400         DISPLAY '!PROCESSED.  CYCLE INFO FOLLOWS     !'          DC08R106
+098500         DISPLAY '!***********************************!'          DC08R106
+098600         DISPLAY 'CYCLE            : ' 000-CYCLE-IN               DC08R106
+098700         DISPLAY 'BP-1             : ' 000-BP-1-TODAY             DC08R106
+098800         DISPLAY 'BP-2             : ' 000-BP-2-TODAY             DC08R106
+098900         DISPLAY 'BILL CURRENT DATE: ' 000-CURRENT-DATE           DC08R106
+099000         WRITE OUT-CYCLE-REC                                      DC08R106
+099100         IF 000-BP-1-TODAY = SPACES                               DC08R106
+099200             MOVE 000-CURR-YR  TO HOLD-BILL-DATE-YY               DC08R106
+099300             MOVE 000-CURR-MON TO HOLD-BILL-DATE-MM               DC08R106
+099400             MOVE 000-CURR-DAY TO HOLD-BILL-DATE-DD               DC08R106
+099500         ELSE                                                     DC08R106
+099600             MOVE 000-BP-1-YR  TO HOLD-BILL-DATE-YY               DC08R106
+099700             MOVE 000-BP-1-MON TO HOLD-BILL-DATE-MM               DC08R106
+099800             MOVE 000-BP-1-DAY TO HOLD-BILL-DATE-DD               DC08R106
+099900         END-IF                                                   DC08R106
+100000         MOVE HOLD-BILL-DATE   TO DT-PRIMARY-DATE                 DC08R106
+100100         DISPLAY 'IN PRIMARY DATE' DT-PRIMARY-DATE                DC08R106
+100200         PERFORM 1600-CONVERT-DATE                                DC08R106
+100300         DISPLAY 'OUT PRIMARY DATE' DT-OUTPUT-DATE                DC08R106
+100400         IF DT-OUTPUT-DATE = SPACES                               DC08R106
+100500             IF HOLD-BILL-DATE-MM = '02' AND                      DC08R106
+100600                HOLD-BILL-DATE-DD = '29'                          DC08R106
+100700                    MOVE '03' TO HOLD-BILL-DATE-MM                DC08R106
+100800                    MOVE '01' TO HOLD-BILL-DATE-DD                DC08R106
+100900                    MOVE HOLD-BILL-DATE TO DT-PRIMARY-DATE        DC08R106
+101000                    PERFORM 1600-CONVERT-DATE                     DC08R106
+101100             END-IF                                               DC08R106
+101200         END-IF                                                   DC08R106
+101300         MOVE DT-OUTPUT-DATE  TO HOLD-FULL-BILL-DATE              DC08R106
+101400         MOVE DT-OUTPUT-DATE  TO HOLD-DATA-DATE-YYYYMM            DC08R106
+101500         IF WS-000-BP-1-TODAY-MM = '02' AND                       DC08R106
+101600            HOLD-BILL-DATE-MM = '03'                              DC08R106
+101700                MOVE '02' TO HOLD-DATA-DATE-MM                    DC08R106
+101800         END-IF                                                   DC08R106
+101900     ELSE                                                         DC08R106
+102000         DISPLAY '!***********************************!'          DC08R106
+102100         DISPLAY '!CYCLE CONTROL FILE AND DAILY BILLED!'          DC08R106
+102200         DISPLAY '!ACTIVITY FILE HEADER MISMATCH.     !'          DC08R106
+102300         DISPLAY '!CYCLE INFO FOLLOWS.  THIS RESULTS  !'          DC08R106
+102400         DISPLAY '!IN USER ABEND 904                  !'          DC08R106
+102500         DISPLAY '!***********************************!'          DC08R106
+102600         DISPLAY 'CYCLE            : ' 000-CYCLE-IN               DC08R106
+102700         DISPLAY 'BP-1             : ' 000-BP-1-TODAY             DC08R106
+102800         DISPLAY 'BP-2             : ' 000-BP-2-TODAY             DC08R106
+102900         DISPLAY 'BILL CURRENT DATE: ' 000-CURRENT-DATE           DC08R106
+103000         DISPLAY 'CONTROL CYCLE    : ' IN-CYCLE-IN                DC08R106
+103100         DISPLAY 'CONTROL BP1      : ' IN-BP-1-TODAY              DC08R106
+103200         DISPLAY 'CONTROL BP2      : ' IN-BP-2-TODAY              DC08R106
+103300         DISPLAY 'CONTROL CURR DATE: ' IN-CURRENT-DATE            DC08R106
+103400         CALL SN01AAB USING ABEND-CODE-904                        DC08R106
+103500     END-IF.                                                      DC08R106
+103600                                                                  DC08R106
+103700 EJECT                                                            DC08R106
+103800***************************************************************** DC08R106
+103900***                      1500-LOAD-NPA-STATE-TABLE            *** DC08R106
+104000***************************************************************** DC08R106
+104100 1500-LOAD-NPA-STATE-TABLE.                                       DC08R106
+104200     MOVE HIGH-VALUES TO NPA-STATE-TABLE.                         DC08R106
+104300     PERFORM 1520-READ-NPA-STATE-FILE.                            DC08R106
+104400     IF END-OF-NPA-STATE-FILE                                     DC08R106
+104500         DISPLAY '!---------------------------------------!'      DC08R106
+104600         DISPLAY '! NPA STATE FILE HAS NO RECORDS.        !'      DC08R106
+104700         DISPLAY '! THIS ERROR GENERATES USER ABEND 907   !'      DC08R106
+104800         DISPLAY '!---------------------------------------!'      DC08R106
+104900         CALL SN01AAB USING ABEND-CODE-907                        DC08R106
+105000     END-IF.                                                      DC08R106
+105100     PERFORM 1540-BUILD-NPA-STATE-TABLE                           DC08R106
+105200         VARYING NPA-STATE-INDEX FROM 1 BY 1                      DC08R106
+105300             UNTIL NPA-STATE-INDEX > 75                           DC08R106
+105400             OR END-OF-NPA-STATE-FILE.                            DC08R106
+105500     IF NPA-STATE-INDEX > 75                                      DC08R106
+105600         DISPLAY '!---------------------------------------!'      DC08R106
+105700         DISPLAY '! NPA STATE FILE HAS MORE THAN 75       !'      DC08R106
+105800         DISPLAY '! RECORDS.  TABLE SIZE IS MAX OF 75.    !'      DC08R106
+105900         DISPLAY '! THIS ERROR GENERATES USER ABEND 908   !'      DC08R106
+106000         DISPLAY '!---------------------------------------!'      DC08R106
+106100         CALL SN01AAB USING ABEND-CODE-908                        DC08R106
+106200     END-IF.                                                      DC08R106
+106300***************************************************************** DC08R106
+106400***                      1520-READ-NPA-STATE-FILE             *** DC08R106
+106500***************************************************************** DC08R106
+106600 1520-READ-NPA-STATE-FILE.                                        DC08R106
+106700     READ I-NPA-STATE-FILE                                        DC08R106
+106800         AT END MOVE 'Y' TO END-OF-NPA-STATE-FILE-IND.            DC08R106
+106900                                                                  DC08R106
+107000***************************************************************** DC08R106
+107100***                      1540-BUILD-NPA-STATE-TABLE           *** DC08R106
+107200***************************************************************** DC08R106
+107300 1540-BUILD-NPA-STATE-TABLE.                                      DC08R106
+107400     MOVE NPA-STATE-REC TO NPA-STATE-ENTRY(NPA-STATE-INDEX).      DC08R106
+107500     PERFORM 1520-READ-NPA-STATE-FILE.                            DC08R106
+107600***************************************************************** DC08R106
+107700***                      1560-LOOKUP-NPA-STATE                *** DC08R106
+107800***************************************************************** DC08R106
+107900 1560-LOOKUP-NPA-STATE.                                           DC08R106
+108000     SEARCH ALL NPA-STATE-ENTRY                                   DC08R106
+108100         AT END MOVE 'N' TO NPA-STATE-FOUND-IND                   DC08R106
+108200         WHEN TBL-NPA (NPA-STATE-INDEX) = BNA-BTN-NPA             DC08R106
+108300             MOVE 'Y' TO NPA-STATE-FOUND-IND                      DC08R106
+108400     END-SEARCH.                                                  DC08R106
+108500     IF NPA-STATE-FOUND                                           DC08R106
+108600         MOVE TBL-STATE (NPA-STATE-INDEX) TO BNA-NPA-STATE-CD     DC08R106
+108700     ELSE                                                         DC08R106
+108800         DISPLAY '!---------------------------------------!'      DC08R106
+108900         DISPLAY '! A NPA WAS NOT FOUND ON THE NPA STATE  !'      DC08R106
+109000         DISPLAY '! TABLE.                                !'      DC08R106
+109100         DISPLAY '! THIS ERROR GENERATES USER ABEND 909   !'      DC08R106
+109200         DISPLAY '! NPA NOT FOUND IS: ' BNA-BTN-NPA               DC08R106
+109300         DISPLAY '!---------------------------------------!'      DC08R106
+109400         CALL SN01AAB USING ABEND-CODE-909                        DC08R106
+109500     END-IF.                                                      DC08R106
+109600                                                                  DC08R106
+109700 EJECT                                                            DC08R106
+109800***************************************************************** DC08R106
+109900***                      1600-CONVERT-DATE                    *** DC08R106
+110000***************************************************************** DC08R106
+110100 1600-CONVERT-DATE.                                               DC08R106
+110200*    DISPLAY ' 1600-CONVERT-DATE'.                                DC08R106
+110300     CALL SN01ADT USING SN01ADT-AREA.                             DC08R106
+110400     IF RETURN-CODE = 0                                           DC08R106
+110500        CONTINUE                                                  DC08R106
+110600     ELSE                                                         DC08R106
+110700        MOVE SPACES TO DT-OUTPUT-DATE                             DC08R106
+110800     END-IF.                                                      DC08R106
+110900************************************************************      DC08R106
+111000*                                                          *      DC08R106
+111100*                     2000-PROCESS-DBA-FILE                *      DC08R106
+111200*                                                          *      DC08R106
+111300* PURPOSE:   CONTROLS PROCESSING OF THE DAILY BILLED       *      DC08R106
+111400*            ACTIVITY FILE 720 RECORDS. IT WILL ALSO       *      DC08R106
+111500*            HANDLE PROCESSING FOR THE 2ND 000 HEADER      *      DC08R106
+111600*            THAT WILL BE ENCOUNTERED IN DUAL PROCCESSING  *      DC08R106
+111700*            SITES -- L & T.                               *      DC08R106
+111800*                                                          *      DC08R106
+111900* CALLS:                                                   *      DC08R106
+112000*                                                          *      DC08R106
+112100*                                                          *      DC08R106
+112200*            2100-PROCESS-DUEL-HEADER                      *      DC08R106
+112300*            1200-READ-BILL-FILE                           *      DC08R106
+112400*                                                          *      DC08R106
+112500* CALLED BY: 0000-MAINLINE                                 *      DC08R106
+112600*                                                          *      DC08R106
+112700************************************************************      DC08R106
+112800                                                                  DC08R106
+112900 2000-PROCESS-DBA-FILE.                                           DC08R106
+113000                                                                  DC08R106
+113100     EVALUATE TRUE                                                DC08R106
+113200         WHEN 720-RCD-TYPE = '720'                                DC08R106
+113300             ADD 1 TO 720-RECS-READ                               DC08R106
+113400             PERFORM 2600-MATCH-TO-OCC                            DC08R106
+113600             PERFORM 2200-CHECK-ECDW-CRITERIA                     DC08R106
+113700         WHEN 000-RCD-TYPE = '000'                                DC08R106
+113800             PERFORM 2100-PROCESS-DUAL-HEADER                     DC08R106
+113900     END-EVALUATE.                                                DC08R106
+114000                                                                  DC08R106
+114100     PERFORM 1200-READ-BILL-FILE.                                 DC08R106
+114200                                                                  DC08R106
+114300 EJECT                                                            DC08R106
+114400                                                                  DC08R106
+114500************************************************************      DC08R106
+114600*                                                          *      DC08R106
+114700*                     2100-PROCESS-DUAL-HEADER             *      DC08R106
+114800*                                                          *      DC08R106
+114900* PURPOSE:   VALIDATE THE CRIS CYCLE FOR "C" SIDE IN       *      DC08R106
+115000*            DUAL PROCESSING SITES L & T                   *      DC08R106
+115100*                                                          *      DC08R106
+115200*                                                          *      DC08R106
+115300* CALLS:     NONE                                          *      DC08R106
+115400*                                                          *      DC08R106
+115500* CALLED BY: 2000-PROCESS-DBA-FILE                         *      DC08R106
+115600*                                                          *      DC08R106
+115700************************************************************      DC08R106
+115800                                                                  DC08R106
+115900 2100-PROCESS-DUAL-HEADER.                                        DC08R106
+116000                                                                  DC08R106
+116100     IF 000-CYCLE-IN = WS-000-CYCLE-IN                            DC08R106
+116200         CONTINUE                                                 DC08R106
+116300     ELSE                                                         DC08R106
+116400         DISPLAY '!***********************************!'          DC08R106
+116500         DISPLAY '!C SIDE BILLING CYCLE IS NOT EQUAL  !'          DC08R106
+116600         DISPLAY '!TO B SIDE BILLING CYCLE.  THIS     !'          DC08R106
+116700         DISPLAY '!RESULTS IN USER ABEND 905          !'          DC08R106
+116800         DISPLAY '!***********************************!'          DC08R106
+116900         DISPLAY 'B SIDE CYCLE     : ' WS-000-CYCLE-IN            DC08R106
+117000         DISPLAY 'C SIDE CYCLE     : ' 000-CYCLE-IN               DC08R106
+117100         CALL SN01AAB USING ABEND-CODE-905                        DC08R106
+117200     END-IF.                                                      DC08R106
+117300                                                                  DC08R106
+117400 EJECT                                                            DC08R106
+117500                                                                  DC08R106
+117600************************************************************      DC08R106
+117700*                                                          *      DC08R106
+117800*                     2200-CHECK-ECDW-CRITERIA             *      DC08R106
+117900*                                                          *      DC08R106
+118000* PURPOSE:   GENERATE OUTPUT RECORDS FOR EACH 720 RECORD   *      DC08R106
+118100*            THAT MEETS THE ECDW SELECTION CRITERIA        *      DC08R106
+118200*                                                          *      DC08R106
+118300* CALLS:     2300-FORMAT-BILL-TOT-REC                      *      DC08R106
+118400*            2400-FORMAT-BP-BNA-REC                        *      DC08R106
+118500*            2500-FORMAT-THIST-REC                         *      DC08R106
+118600*                                                          *      DC08R106
+118700* CALLED BY: 2000-PROCESS-DBA-FILE                         *      DC08R106
+118800*                                                          *      DC08R106
+118900************************************************************      DC08R106
+119000                                                                  DC08R106
+119100 2200-CHECK-ECDW-CRITERIA.                                        DC08R106
+119200                                                                  DC08R106
+119300     MOVE 'Y' TO ECDW-CRITERIA-MET-IND.                           DC08R106
+119400                                                                  DC08R106
+119500     IF 720-TCL-BILL OR 720-BILL-IGNORED OR 720-TCL-IGNORED OR    DC08R106
+119600        720-UBT-BILL                                              DC08R106
+119700        MOVE 'N' TO ECDW-CRITERIA-MET-IND                         DC08R106
+119800     END-IF.                                                      DC08R106
+119900                                                                  DC08R106
+120000     IF 720-CLS-SVC(1:2) = 'UE' AND                               DC08R106
+120100        720-UNE-AECN-CIC NOT EQUAL ' ' AND                        DC08R106
+120200        720-ACCT-NXX-1 = 'Q'                                      DC08R106
+120300            MOVE 'N' TO ECDW-CRITERIA-MET-IND                     DC08R106
+120400     END-IF.                                                      DC08R106
+120500                                                                  DC08R106
+120600     IF ECDW-CRITERIA-MET                                         DC08R106
+120700        ADD 1 TO 720-RECS-PROCESSED                               DC08R106
+120800        PERFORM 2300-FORMAT-OUTPUT-RECS                           DC08R106
+120900     ELSE                                                         DC08R106
+121000        ADD 1 TO 720-RECS-DROPPED                                 DC08R106
+121100     END-IF.                                                      DC08R106
+121200                                                                  DC08R106
+121300 EJECT                                                            DC08R106
+121400                                                                  DC08R106
+121500************************************************************      DC08R106
+121600*                                                          *      DC08R106
+121700*                     2300-FORMAT-OUTPUT-RECS              *      DC08R106
+121800*                                                          *      DC08R106
+121900* PURPOSE:   GENERATE ICORE RECORD FOR EACH 720 RECORD     *      DC08R106
+122000*            THAT MEETS THE ICORE CRITERIA                 *      DC08R106
+122100*                                                          *      DC08R106
+122200* CALLS:     1510-WRITE-BILL-TOT-REC                       *      DC08R106
+122300*                                                          *      DC08R106
+122400* CALLED BY: 2400-CHECK-ECDW-CRITERIA                      *      DC08R106
+122500*                                                          *      DC08R106
+122600************************************************************      DC08R106
+122700                                                                  DC08R106
+122800 2300-FORMAT-OUTPUT-RECS.                                         DC08R106
+122900                                                                  DC08R106
+123000     INITIALIZE                     OUT-BILL-TOT-REC              DC08R106
+123100                                    OUT-BP-BNA-REC                DC08R106
+123200                                    OUT-THIST-REC.                DC08R106
+123400                                                                  DC08R106
+123500     MOVE 720-ACCT-NUM           TO BTOT-BTN                      DC08R106
+123600                                    BNA-BTN                       DC08R106
+123700                                    THIST-BTN.                    DC08R106
+123900                                                                  DC08R106
+123910     IF 720-EXPD-FINAL                                                  06
+123920         MOVE WS-CYCLE-MASTER-DATE   TO BTOT-BILL-PERIOD-DATE           06
+123930                                        BNA-BILL-PERIOD-DATE            06
+123940                                        THIST-BILL-PERIOD-DATE          06
+123960     ELSE                                                               06
+123970         MOVE HOLD-FULL-BILL-DATE    TO BTOT-BILL-PERIOD-DATE           06
+123980                                        BNA-BILL-PERIOD-DATE            06
+123990                                        THIST-BILL-PERIOD-DATE          06
+123992     END-IF.                                                            06
+124400     MOVE WS-CYCLE-MASTER-DATE TO BTOT-BILL-CYCLE-PROCESS-DATE    DC08R106
+124500                                  BNA-BILL-CYCLE-PROCESS-DATE     DC08R106
+124600                                  THIST-BILL-CYCLE-PROCESS-DATE.  DC08R106
+124800     MOVE RAO-3DIGIT             TO BTOT-RAO-CODE                 DC08R106
+124900                                    BNA-RAO-CODE                  DC08R106
+125000                                    THIST-RAO-CODE.               DC08R106
+125100     MOVE 720-TOT-AMT-PREV-MO    TO BTOT-PREV-BIL-AMT.            DC08R106
+125200     MOVE 720-TOTAL-CURR-CHGS    TO BTOT-TOT-CURRENT-AMT.         DC08R106
+125300     MOVE 720-TOTAL-ADJ          TO BTOT-TOT-ADJUSTMENT-AMT.      DC08R106
+125400     COMPUTE BTOT-TOT-ADJUSTMENT-AMT =                            DC08R106
+125500             BTOT-TOT-ADJUSTMENT-AMT +                            DC08R106
+125600             720-TOTAL-TRANSFER.                                  DC08R106
+125700     MOVE 720-TOTAL-PAY          TO BTOT-TOT-PAYMENT-AMT.         DC08R106
+125800     MOVE 720-TOTAL-BILL         TO BTOT-TOT-DUE-AMT.             DC08R106
+125900     MOVE 720-LATE-PAYMENT-CHG   TO BTOT-TOT-LATE-PMT-AMT.        DC08R106
+126000     MOVE 720-NON-DENY-LATE-PMT-CHG                               DC08R106
+126100                                 TO BTOT-NON-DENY-LATE-PMT-AMT.   DC08R106
+126200     IF 720-DEPOSIT-AMT NUMERIC                                   DC08R106
+126300         MOVE 720-DEPOSIT-AMT    TO BTOT-DEPOSIT-AMT              DC08R106
+126400     ELSE                                                         DC08R106
+126500         MOVE ZERO               TO BTOT-DEPOSIT-AMT              DC08R106
+126600     END-IF.                                                      DC08R106
+126700     MOVE 720-BAL-DUE            TO BTOT-TOTAL-PAST-DUE-AMT.      DC08R106
+126710     MOVE 720-UNREG-BAL          TO BTOT-NONDENY-BAL-AMT.               06
+128700     MOVE ZERO                   TO BTOT-PAST-DUE-30              DC08R106
+128800                                    BTOT-PAST-DUE-60              DC08R106
+128900                                    BTOT-PAST-DUE-90              DC08R106
+129000                                    BTOT-PAST-DUE-90-PLUS.        DC08R106
+129200                                                                  DC08R106
+129300     IF 720-LARGE-USER-BILL-DATA = SPACES                         DC08R106
+129400         COMPUTE BTOT-TOT-ADJUSTMENT-AMT =                        DC08R106
+129500                 BTOT-TOT-ADJUSTMENT-AMT +                        DC08R106
+129600                 WS-OCC-EBF-AMT                                   DC08R106
+129700         COMPUTE BTOT-TOTAL-PAST-DUE-AMT =                        DC08R106
+129800                 BTOT-TOTAL-PAST-DUE-AMT +                        DC08R106
+129900                 WS-OCC-EBF-AMT                                   DC08R106
+130000         COMPUTE BTOT-TOT-ADJUSTMENT-AMT =                        DC08R106
+130100                 BTOT-TOT-ADJUSTMENT-AMT +                        DC08R106
+130200                 720-LATE-PAYMENT-CHG                             DC08R106
+130300         COMPUTE BTOT-TOTAL-PAST-DUE-AMT =                        DC08R106
+130400                 BTOT-TOTAL-PAST-DUE-AMT +                        DC08R106
+130500                 720-LATE-PAYMENT-CHG                             DC08R106
+130600         COMPUTE BTOT-TOT-ADJUSTMENT-AMT =                        DC08R106
+130700                 BTOT-TOT-ADJUSTMENT-AMT +                        DC08R106
+130800                 720-ST-FINANCE-CHRG-AMT                          DC08R106
+130900         COMPUTE BTOT-TOTAL-PAST-DUE-AMT =                        DC08R106
+131000                 BTOT-TOTAL-PAST-DUE-AMT +                        DC08R106
+131100                 720-ST-FINANCE-CHRG-AMT                          DC08R106
+131200         COMPUTE BTOT-TOT-CURRENT-AMT =                           DC08R106
+131300                 BTOT-TOT-CURRENT-AMT -                           DC08R106
+131400                 WS-OCC-EBF-AMT                                   DC08R106
+131500     END-IF.                                                      DC08R106
+131600     COMPUTE WS-TOTAL-CURRENT-AMT =                               DC08R106
+131700             WS-TOTAL-CURRENT-AMT +                               DC08R106
+131800             BTOT-TOT-CURRENT-AMT.                                DC08R106
+131900     COMPUTE WS-TOTAL-ADJ-AMT =                                   DC08R106
+132000             WS-TOTAL-ADJ-AMT +                                   DC08R106
+132100             BTOT-TOT-ADJUSTMENT-AMT.                             DC08R106
+132110     COMPUTE WS-NONDENY-BAL-AMT =                                 DC08R106
+132120             WS-NONDENY-BAL-AMT +                                 DC08R106
+132130             BTOT-NONDENY-BAL-AMT.                                DC08R106
+132200     MOVE WS-000-BP-1-TODAY-DD   TO BNA-BILL-PERIOD-ID.           DC08R106
+132300     MOVE HOLD-DATA-DATE-YYYYMM  TO BNA-DATA-DT.                  DC08R106
+132400     MOVE 720-REG-BILL-ACCT-NUMBER TO BNA-CONSOL-BILL-ACCT.       DC08R106
+132500     MOVE 720-SUMMARY-BILL-IND   TO BNA-BILL-ARRANGEMENT-CD.      DC08R106
+132600     MOVE HOLD-PD-SITE-CODE      TO BNA-DIVISION-CD.              DC08R106
+132700     MOVE 720-NONLIST-NONPUB-IND TO BNA-NON-PUB-CD.               DC08R106
+132800     MOVE 720-ACCT-STATUS-IND    TO BNA-ACCT-STATUS-CD.           DC08R106
+132900     MOVE 720-RESELLER-ID(2:4)   TO BNA-OCN.                      DC08R106
+133000     IF BNA-OCN = SPACES                                          DC08R106
+133100        MOVE 720-UNE-AECN-CIC    TO BNA-OCN                       DC08R106
+133200     END-IF.                                                      DC08R106
+133300     IF 720-BUS-UNIT-IND(1:1) = 'I' OR 'A'                        DC08R106
+133400        MOVE 'W'                 TO BNA-WHOLESALE-RETAIL-CD       DC08R106
+133500     ELSE                                                         DC08R106
+133600        IF 720-BUS-UNIT-IND(1:2) = 'CK' OR 'CQ' OR 'CU' OR        DC08R106
+133700                                   'CX' OR 'CY' OR 'CZ'           DC08R106
+133800           MOVE 'W'              TO BNA-WHOLESALE-RETAIL-CD       DC08R106
+133900        ELSE                                                      DC08R106
+134000           MOVE 'R'              TO BNA-WHOLESALE-RETAIL-CD       DC08R106
+134100        END-IF                                                    DC08R106
+134200     END-IF.                                                      DC08R106
+134300     MOVE 720-RES-BUS-IND        TO BNA-CUST-TYPE-CD.             DC08R106
+134400     MOVE 720-NA-LINES(1)        TO BNA-BILL-NAME-ADDR1.          DC08R106
+134500     MOVE 720-NA-LINES(2)        TO BNA-BILL-NAME-ADDR2.          DC08R106
+134600     MOVE 720-NA-LINES(3)        TO BNA-BILL-NAME-ADDR3.          DC08R106
+134700     MOVE 720-NA-LINES(4)        TO BNA-BILL-NAME-ADDR4.          DC08R106
+134800     MOVE 720-NA-LINES(5)        TO BNA-BILL-NAME-ADDR5.          DC08R106
+134900     MOVE 720-NA1-IND            TO BNA-BNA1-IND.                 DC08R106
+135000     MOVE 720-NA2-IND            TO BNA-BNA2-IND.                 DC08R106
+135100     MOVE 720-NA3-IND            TO BNA-BNA3-IND.                 DC08R106
+135200     MOVE 720-NA4-IND            TO BNA-BNA4-IND.                 DC08R106
+135300     MOVE 720-NA5-IND            TO BNA-BNA5-IND.                 DC08R106
+135400     MOVE 720-CLS-SVC            TO BNA-CLASS-OF-SERVICE.         DC08R106
+135500     MOVE 720-CSN-1              TO BNA-CONCESSION-CD.            DC08R106
+135600     MOVE 720-CSN-2              TO BNA-CONCESSION-RATE-CD.       DC08R106
+135700     MOVE 720-CSN-3              TO BNA-CONCESSION-REASON-CD.     DC08R106
+135800     MOVE 720-CNTY-TAR           TO BNA-COUNTY-TAR.               DC08R106
+135900     MOVE 720-CITY-TAR           TO BNA-CITY-TAR.                 DC08R106
+136000     MOVE 720-BUS-UNIT-IND       TO BNA-BUS-UNIT-CD.              DC08R106
+136100     IF BNA-BTN-NPA = TBL-NPA (NPA-STATE-INDEX)                   DC08R106
+136200         MOVE TBL-STATE (NPA-STATE-INDEX) TO BNA-NPA-STATE-CD     DC08R106
+136300     ELSE                                                         DC08R106
+136400         PERFORM 1560-LOOKUP-NPA-STATE                            DC08R106
+136500     END-IF.                                                      DC08R106
+136600     IF 720-BUS-UNIT-IND(1:1) NOT EQUAL 'R' OR                    DC08R106
+136700        720-BUS-UNIT-IND(3:1) EQUAL 'X' OR 'Y'                    DC08R106
+136800            MOVE 'B'             TO BNA-ACCT-SEGMENT-CD           DC08R106
+136900     ELSE                                                         DC08R106
+137000            MOVE 'C'             TO BNA-ACCT-SEGMENT-CD           DC08R106
+137100     END-IF.                                                      DC08R106
+137200     MOVE 720-WO-IND-1 TO BNA-WRITEOFF-CD.                        DC08R106
+137300     IF 720-LIFELINE-LCL-CHRG-AMT > 0                             DC08R106
+137400        MOVE 'Y' TO BNA-LIFE-LINE-IND                             DC08R106
+137500     ELSE                                                         DC08R106
+137600        MOVE 'N' TO BNA-LIFE-LINE-IND                             DC08R106
+137700     END-IF.                                                      DC08R106
+137800     MOVE 720-CRED-CLS TO BNA-CRED-CLASS-CD.                      DC08R106
+137900     MOVE 720-TRT-HIST-MONTH(1) TO THIST-PREV13-TREATMENT-CD.     DC08R106
+138000     MOVE 720-TRT-HIST-MONTH(2) TO THIST-PREV12-TREATMENT-CD.     DC08R106
+138100     MOVE 720-TRT-HIST-MONTH(3) TO THIST-PREV11-TREATMENT-CD.     DC08R106
+138200     MOVE 720-TRT-HIST-MONTH(4) TO THIST-PREV10-TREATMENT-CD.     DC08R106
+138300     MOVE 720-TRT-HIST-MONTH(5) TO THIST-PREV9-TREATMENT-CD.      DC08R106
+138400     MOVE 720-TRT-HIST-MONTH(6) TO THIST-PREV8-TREATMENT-CD.      DC08R106
+138500     MOVE 720-TRT-HIST-MONTH(7) TO THIST-PREV7-TREATMENT-CD.      DC08R106
+138600     MOVE 720-TRT-HIST-MONTH(8) TO THIST-PREV6-TREATMENT-CD.      DC08R106
+138700     MOVE 720-TRT-HIST-MONTH(9) TO THIST-PREV5-TREATMENT-CD.      DC08R106
+138800     MOVE 720-TRT-HIST-MONTH(10) TO THIST-PREV4-TREATMENT-CD.     DC08R106
+138900     MOVE 720-TRT-HIST-MONTH(11) TO THIST-PREV3-TREATMENT-CD.     DC08R106
+139000     MOVE 720-TRT-HIST-MONTH(12) TO THIST-PREV2-TREATMENT-CD.     DC08R106
+139100     MOVE 720-TRT-HIST-MONTH(13) TO THIST-PREV1-TREATMENT-CD.     DC08R106
+139200     MOVE 720-TRT-HIST-MONTH(14) TO THIST-TREATMENT-CD.           DC08R106
+139300     MOVE 720-BAD-CHK-HIST-MONTH(1) TO                            DC08R106
+139400                                    THIST-PREV13-DISHONOR-CK-QTY. DC08R106
+139500     MOVE 720-BAD-CHK-HIST-MONTH(2) TO                            DC08R106
+139600                                    THIST-PREV12-DISHONOR-CK-QTY. DC08R106
+139700     MOVE 720-BAD-CHK-HIST-MONTH(3) TO                            DC08R106
+139800                                    THIST-PREV11-DISHONOR-CK-QTY. DC08R106
+139900     MOVE 720-BAD-CHK-HIST-MONTH(4) TO                            DC08R106
+140000                                    THIST-PREV10-DISHONOR-CK-QTY. DC08R106
+140100     MOVE 720-BAD-CHK-HIST-MONTH(5) TO                            DC08R106
+140200                                    THIST-PREV9-DISHONOR-CK-QTY.  DC08R106
+140300     MOVE 720-BAD-CHK-HIST-MONTH(6) TO                            DC08R106
+140400                                    THIST-PREV8-DISHONOR-CK-QTY.  DC08R106
+140500     MOVE 720-BAD-CHK-HIST-MONTH(7) TO                            DC08R106
+140600                                    THIST-PREV7-DISHONOR-CK-QTY.  DC08R106
+140700     MOVE 720-BAD-CHK-HIST-MONTH(8) TO                            DC08R106
+140800                                    THIST-PREV6-DISHONOR-CK-QTY.  DC08R106
+140900     MOVE 720-BAD-CHK-HIST-MONTH(9) TO                            DC08R106
+141000                                    THIST-PREV5-DISHONOR-CK-QTY.  DC08R106
+141100     MOVE 720-BAD-CHK-HIST-MONTH(10) TO                           DC08R106
+141200                                    THIST-PREV4-DISHONOR-CK-QTY.  DC08R106
+141300     MOVE 720-BAD-CHK-HIST-MONTH(11) TO                           DC08R106
+141400                                    THIST-PREV3-DISHONOR-CK-QTY.  DC08R106
+141500     MOVE 720-BAD-CHK-HIST-MONTH(12) TO                           DC08R106
+141600                                    THIST-PREV2-DISHONOR-CK-QTY.  DC08R106
+141700     MOVE 720-BAD-CHK-HIST-MONTH(13) TO                           DC08R106
+141800                                    THIST-PREV1-DISHONOR-CK-QTY.  DC08R106
+141900     MOVE 720-BAD-CHK-HIST-MONTH(14) TO                           DC08R106
+142000                                    THIST-DISHONOR-CK-QTY.        DC08R106
+142100     IF THIST-BILL-PERIOD-DATE EQUAL SPACES                       DC08R106
+142200         MOVE SPACES          TO THIST-FIRST-REVIEW-DT            DC08R106
+142300                                 THIST-SECOND-REVIEW-DT           DC08R106
+142400                                 THIST-PAY-BY-DATE                DC08R106
+142500     ELSE                                                         DC08R106
+146800         MOVE SPACES          TO THIST-FIRST-REVIEW-DT            DC08R106
+151100         MOVE SPACES          TO THIST-SECOND-REVIEW-DT           DC08R106
+151200         MOVE 720-PAY-BY        TO HOLD-DUE-DATE                  DC08R106
+151300         MOVE THIST-BILL-PERIOD-DATE TO HOLD-FULL-DUE-DATE        DC08R106
+151400         MOVE HOLD-DUE-DATE-DAY TO HOLD-FULL-DUE-DATE-DD          DC08R106
+151500         EVALUATE TRUE                                            DC08R106
+151600             WHEN JAN-DUE-DATE                                    DC08R106
+151700                 IF HOLD-FULL-DUE-DATE-MM = 10 OR 11 OR 12        DC08R106
+151800                     ADD 1 TO HOLD-FULL-DUE-DATE-YYYY             DC08R106
+151900                 END-IF                                           DC08R106
+152000                 MOVE 01 TO HOLD-FULL-DUE-DATE-MM                 DC08R106
+152100             WHEN FEB-DUE-DATE                                    DC08R106
+152200                 IF HOLD-FULL-DUE-DATE-MM = 10 OR 11 OR 12        DC08R106
+152300                     ADD 1 TO HOLD-FULL-DUE-DATE-YYYY             DC08R106
+152400                 END-IF                                           DC08R106
+152500                 MOVE 02 TO HOLD-FULL-DUE-DATE-MM                 DC08R106
+152600             WHEN MAR-DUE-DATE                                    DC08R106
+152700                 IF HOLD-FULL-DUE-DATE-MM = 10 OR 11 OR 12        DC08R106
+152800                     ADD 1 TO HOLD-FULL-DUE-DATE-YYYY             DC08R106
+152900                 END-IF                                           DC08R106
+153000                 MOVE 03 TO HOLD-FULL-DUE-DATE-MM                 DC08R106
+153100             WHEN APR-DUE-DATE                                    DC08R106
+153200                 MOVE 04 TO HOLD-FULL-DUE-DATE-MM                 DC08R106
+153300             WHEN MAY-DUE-DATE                                    DC08R106
+153400                 MOVE 05 TO HOLD-FULL-DUE-DATE-MM                 DC08R106
+153500             WHEN JUN-DUE-DATE                                    DC08R106
+153600                 MOVE 06 TO HOLD-FULL-DUE-DATE-MM                 DC08R106
+153700             WHEN JUL-DUE-DATE                                    DC08R106
+153800                 MOVE 07 TO HOLD-FULL-DUE-DATE-MM                 DC08R106
+153900             WHEN AUG-DUE-DATE                                    DC08R106
+154000                 MOVE 08 TO HOLD-FULL-DUE-DATE-MM                 DC08R106
+154100             WHEN SEP-DUE-DATE                                    DC08R106
+154200                 MOVE 09 TO HOLD-FULL-DUE-DATE-MM                 DC08R106
+154300             WHEN OCT-DUE-DATE                                    DC08R106
+154400                 MOVE 10 TO HOLD-FULL-DUE-DATE-MM                 DC08R106
+154500             WHEN NOV-DUE-DATE                                    DC08R106
+154600                 MOVE 11 TO HOLD-FULL-DUE-DATE-MM                 DC08R106
+154700             WHEN DEC-DUE-DATE                                    DC08R106
+154800                 MOVE 12 TO HOLD-FULL-DUE-DATE-MM                 DC08R106
+154900             WHEN OTHER                                           DC08R106
+155000                 MOVE 00 TO HOLD-FULL-DUE-DATE-MM                 DC08R106
+155100         END-EVALUATE                                             DC08R106
+155200         MOVE HOLD-FULL-DUE-DATE(3:6) TO DT-PRIMARY-DATE          DC08R106
+155300         PERFORM 1600-CONVERT-DATE                                DC08R106
+155400         MOVE DT-OUTPUT-DATE  TO THIST-PAY-BY-DATE                DC08R106
+155500     END-IF.                                                      DC08R106
+155600     MOVE ZERO                TO THIST-START-TREAT-AMT.           DC08R106
+155700                                                                  DC08R106
+158100                                                                  DC08R106
+158200     PERFORM 2320-WRITE-BILL-TOT-REC.                             DC08R106
+158300     PERFORM 2340-WRITE-BP-BNA-REC.                               DC08R106
+158400     PERFORM 2360-WRITE-THIST-REC.                                DC08R106
+158600                                                                  DC08R106
+158700************************************************************      DC08R106
+158800*                                                          *      DC08R106
+158900*                     2320-WRITE-BILL-TOT-REC              *      DC08R106
+159000*                                                          *      DC08R106
+159100* PURPOSE:   WRITE ACCT BILL REC TO OUTPUT FILE            *      DC08R106
+159200*                                                          *      DC08R106
+159300* CALLS:     NONE                                          *      DC08R106
+159400*                                                          *      DC08R106
+159500* CALLED BY: 2300-FORMAT-OUTPUT-RECS                       *      DC08R106
+159600*                                                          *      DC08R106
+159700************************************************************      DC08R106
+159800                                                                  DC08R106
+159900 2320-WRITE-BILL-TOT-REC.                                         DC08R106
+160000                                                                  DC08R106
+160100     WRITE OUT-BILL-TOT-REC.                                      DC08R106
+160200     ADD 1 TO BILL-TOT-RECS-WRITTEN.                              DC08R106
+160300 EJECT                                                            DC08R106
+160400                                                                  DC08R106
+160500************************************************************      DC08R106
+160600*                                                          *      DC08R106
+160700*                     2340-WRITE-BP-BNA-REC                *      DC08R106
+160800*                                                          *      DC08R106
+160900* PURPOSE:   WRITE BNA REC TO OUTPUT FILE                  *      DC08R106
+161000*                                                          *      DC08R106
+161100* CALLS:     NONE                                          *      DC08R106
+161200*                                                          *      DC08R106
+161300* CALLED BY: 2300-FORMAT-OUTPUT-RECS                       *      DC08R106
+161400*                                                          *      DC08R106
+161500************************************************************      DC08R106
+161600                                                                  DC08R106
+161700 2340-WRITE-BP-BNA-REC.                                           DC08R106
+161800                                                                  DC08R106
+161900     WRITE OUT-BP-BNA-REC.                                        DC08R106
+162000     ADD 1 TO BP-BNA-RECS-WRITTEN.                                DC08R106
+162100                                                                  DC08R106
+162200 EJECT                                                            DC08R106
+162300                                                                  DC08R106
+162400************************************************************      DC08R106
+162500*                                                          *      DC08R106
+162600*                     2360-WRITE-THIST-REC                 *      DC08R106
+162700*                                                          *      DC08R106
+162800* PURPOSE:   WRITE GRP IDENT REC TO OUTPUT FILE            *      DC08R106
+162900*                                                          *      DC08R106
+163000* CALLS:     NONE                                          *      DC08R106
+163100*                                                          *      DC08R106
+163200* CALLED BY: 2300-FORMAT-OUTPUT-RECS                       *      DC08R106
+163300*                                                          *      DC08R106
+163400************************************************************      DC08R106
+163500                                                                  DC08R106
+163600 2360-WRITE-THIST-REC.                                            DC08R106
+163700                                                                  DC08R106
+163800     WRITE OUT-THIST-REC.                                         DC08R106
+163900     ADD 1 TO THIST-RECS-WRITTEN.                                 DC08R106
+164000                                                                  DC08R106
+165800 EJECT                                                            DC08R106
+166000                                                                  DC08R106
+166100************************************************************      DC08R106
+166200*                                                          *      DC08R106
+166300*                     2600-MATCH-TO-OCC                    *      DC08R106
+166400*                                                          *      DC08R106
+166500* PURPOSE:   FIND OC&C RECORDS FOR EBF CALCULATIONS        *      DC08R106
+166600*                                                          *      DC08R106
+166700* CALLS:     2520-GET-OCC-RECS                             *      DC08R106
+166800*                                                          *      DC08R106
+166900* CALLED BY: 2000-PROCESS-DBA-FILE                         *      DC08R106
+167000*                                                          *      DC08R106
+167100************************************************************      DC08R106
+167200                                                                  DC08R106
+167300 2600-MATCH-TO-OCC.                                               DC08R106
+167400                                                                  DC08R106
+167500     MOVE ZERO                   TO WS-OCC-EBF-AMT.               DC08R106
+167600     MOVE 'N'                    TO DONE-WITH-720-REC-IND.        DC08R106
+167700     PERFORM 2620-GET-OCC-RECS                                    DC08R106
+167800         UNTIL DONE-WITH-720-REC OR                               DC08R106
+167900         OCC-FILE-EOF.                                            DC08R106
+168000                                                                  DC08R106
+168100 EJECT                                                            DC08R106
+168200                                                                  DC08R106
+168300                                                                  DC08R106
+168400************************************************************      DC08R106
+168500*                                                          *      DC08R106
+168600*                     2620-GET-OCC-RECS.                   *      DC08R106
+168700*                                                          *      DC08R106
+168800* PURPOSE:   READ OCC RECORDS AND MATCH TO 720 RECORDS     *      DC08R106
+168900*                                                          *      DC08R106
+169000* CALLS:     1300-READ-OCC-FILE                            *      DC08R106
+169100*                                                          *      DC08R106
+169200* CALLED BY: 2000-PROCESS-DBA-FILE                         *      DC08R106
+169300*                                                          *      DC08R106
+169400************************************************************      DC08R106
+169500                                                                  DC08R106
+169600 2620-GET-OCC-RECS.                                               DC08R106
+169700                                                                  DC08R106
+169800     MOVE FDB-CREC-ACCOUNT-NUMBER TO WS-FDB-ENTIRE-ACCT-ACCT      DC08R106
+169900     MOVE FDB-CREC-CUSTOMER-CODE TO WS-FDB-ENTIRE-ACCT-CUST-CD    DC08R106
+170000     EVALUATE TRUE                                                DC08R106
+170100         WHEN FDB-CREC-RECORD-TYPE = 'FHDR'                       DC08R106
+170200             IF OCCHDR-FHDR-CYCLE-IN = WS-000-CYCLE-IN            DC08R106
+170300             DISPLAY '!***********************************!'      DC08R106
+170400             DISPLAY '!DAILY OCC FILE AND DAILY BILLED    !'      DC08R106
+170500             DISPLAY '!ACTIVITY FILE HEADER SUCCESSFULLY  !'      DC08R106
+170600             DISPLAY '!PROCESSED.  CYCLE INFO FOLLOWS     !'      DC08R106
+170700             DISPLAY '!***********************************!'      DC08R106
+170800             DISPLAY 'CYCLE            : ' WS-000-CYCLE-IN        DC08R106
+170900             ELSE                                                 DC08R106
+171000             DISPLAY '!***********************************!'      DC08R106
+171100             DISPLAY '!DAILY OCC FILE AND DAILY BILLED    !'      DC08R106
+171200             DISPLAY '!ACTIVITY FILE HEADER MISMATCH.     !'      DC08R106
+171300             DISPLAY '!CYCLE INFO FOLLOWS.  THIS RESULTS  !'      DC08R106
+171400             DISPLAY '!IN USER ABEND 912                  !'      DC08R106
+171500             DISPLAY '!***********************************!'      DC08R106
+171600             DISPLAY 'DBA CYCLE        : ' WS-000-CYCLE-IN        DC08R106
+171700             DISPLAY 'OCC CYCLE        : ' OCCHDR-FHDR-CYCLE-IN   DC08R106
+171800             CALL SN01AAB USING ABEND-CODE-912                    DC08R106
+171900             END-IF                                               DC08R106
+172000             PERFORM 1300-READ-OCC-FILE                           DC08R106
+172100         WHEN WS-FDB-ENTIRE-ACCT = 720-ACCT-NUM                   DC08R106
+172200             MOVE FDB-CREC-PHRASE-CODE TO WS-FDB-PHRASE-CD        DC08R106
+172300             IF EBF-PHRASE-CD                                     DC08R106
+172400                 COMPUTE WS-OCC-EBF-AMT =                         DC08R106
+172500                         WS-OCC-EBF-AMT + FDB-CREC-REVENUE        DC08R106
+172600             END-IF                                               DC08R106
+172700             PERFORM 1300-READ-OCC-FILE                           DC08R106
+172800         WHEN WS-FDB-ENTIRE-ACCT < 720-ACCT-NUM                   DC08R106
+172900             PERFORM 1300-READ-OCC-FILE                           DC08R106
+173000         WHEN WS-FDB-ENTIRE-ACCT > 720-ACCT-NUM                   DC08R106
+173100             MOVE 'Y' TO DONE-WITH-720-REC-IND                    DC08R106
+173200     END-EVALUATE.                                                DC08R106
+173300 EJECT                                                            DC08R106
+178400                                                                  DC08R106
+178500************************************************************      DC08R106
+178600*                                                          *      DC08R106
+178700*                     3000-CREATE-AUDIT-RECS               *      DC08R106
+178800*                                                          *      DC08R106
+178900* PURPOSE:   CREATE BILL TOTAL, BP NAME AND ADDRESS AND    *      DC08R106
+179000*            THIST AUDIT RECORDS                           *      DC08R106
+179100*                                                          *      DC08R106
+179200* CALLS:     3100-FORMAT-ARMS-TRAILER                      *      DC08R106
+179300*                                                          *      DC08R106
+179400* CALLED BY: 0000-MAINLINE                                 *      DC08R106
+179500*                                                          *      DC08R106
+179600************************************************************      DC08R106
+179700                                                                  DC08R106
+179800 3000-CREATE-AUDIT-RECS.                                          DC08R106
+179900     MOVE WS-CYCLE-MASTER-DATE TO BILL-TOT-FILE-NAME-DT.          DC08R106
+180000     MOVE '.DAT' TO BILL-TOT-FILE-NAME-EXT.                       DC08R106
+180100     INITIALIZE OUT-BILLTOT-AUD-REC                               DC08R106
+180200     MOVE BILL-TOT-FILE-NAME TO BTAUD-FILE-NAME.                  DC08R106
+180300     MOVE BILL-TOT-RECS-WRITTEN TO BTAUD-RECORD-COUNT.            DC08R106
+180400     MOVE 'TOT-CURRENT-AMT'  TO BTAUD-AUDIT-NAME-1.               DC08R106
+180500     MOVE WS-TOTAL-CURRENT-AMT TO BTAUD-AUDIT-SUM-1.              DC08R106
+180600     MOVE 'TOT-ADJUSTMENT-AMT' TO BTAUD-AUDIT-NAME-2.             DC08R106
+180700     MOVE WS-TOTAL-ADJ-AMT     TO BTAUD-AUDIT-SUM-2.              DC08R106
+180710     MOVE 'TOT-NONDENY-BAL-AMT' TO BTAUD-AUDIT-NAME-3.            DC08R106
+180720     MOVE WS-NONDENY-BAL-AMT   TO BTAUD-AUDIT-SUM-3.              DC08R106
+180800     WRITE OUT-BILLTOT-AUD-REC.                                   DC08R106
+180900                                                                  DC08R106
+181000     MOVE WS-CYCLE-MASTER-DATE TO BP-BNA-FILE-NAME-DT.            DC08R106
+181100     MOVE '.DAT' TO BP-BNA-FILE-NAME-EXT.                         DC08R106
+181200     INITIALIZE OUT-BPBNA-AUD-REC                                 DC08R106
+181300     MOVE BP-BNA-FILE-NAME TO BNAUD-FILE-NAME.                    DC08R106
+181400     MOVE BP-BNA-RECS-WRITTEN TO BNAUD-RECORD-COUNT.              DC08R106
+181500     WRITE OUT-BPBNA-AUD-REC.                                     DC08R106
+181600                                                                  DC08R106
+181700     MOVE WS-CYCLE-MASTER-DATE TO THIST-FILE-NAME-DT.             DC08R106
+181800     MOVE '.DAT' TO THIST-FILE-NAME-EXT.                          DC08R106
+181900     INITIALIZE OUT-THIST-AUD-REC.                                DC08R106
+182000     MOVE THIST-FILE-NAME TO THAUD-FILE-NAME.                     DC08R106
+182100     MOVE THIST-RECS-WRITTEN TO THAUD-RECORD-COUNT.               DC08R106
+182200     WRITE OUT-THIST-AUD-REC.                                     DC08R106
+183000                                                                  DC08R106
+183100 EJECT                                                            DC08R106
+183200                                                                  DC08R106
+183300************************************************************      DC08R106
+183400*                                                          *      DC08R106
+183500*                     4000-CREATE-CD-PARMS.                *      DC08R106
+183600*                                                          *      DC08R106
+183700* PURPOSE:   CREATE VARIABLE CONNECT DIRECT PARMS          *      DC08R106
+183800*                                                          *      DC08R106
+183900* CALLS:     4100-CREATE-ARMS-CD-PARM                      *      DC08R106
+184000*            4200-CREATE-ARMS-LD-CD-PARM                   *      DC08R106
+184100*            4300-CREATE-AO-CD-PARM                        *      DC08R106
+184200*            4400-CREATE-IC-CD-PARM                        *      DC08R106
+184300*                                                          *      DC08R106
+184400* CALLED BY: 0000-MAINLINE.                                *      DC08R106
+184500*                                                          *      DC08R106
+184600************************************************************      DC08R106
+184700                                                                  DC08R106
+184800 4000-CREATE-CD-PARMS.                                            DC08R106
+184900                                                                  DC08R106
+185000     MOVE CD-PARM-SIGNON         TO OUT-CDPARM-REC.               DC08R106
+185100     WRITE OUT-CDPARM-REC.                                        DC08R106
+185200     MOVE CD-PARM-SUBMIT         TO OUT-CDPARM-REC.               DC08R106
+185300     WRITE OUT-CDPARM-REC.                                        DC08R106
+185400     MOVE CD-PARM-HOLD           TO OUT-CDPARM-REC.               DC08R106
+185500     WRITE OUT-CDPARM-REC.                                        DC08R106
+185600     MOVE CD-PARM-CASE           TO OUT-CDPARM-REC.               DC08R106
+185700     WRITE OUT-CDPARM-REC.                                        DC08R106
+185800     MOVE CD-PARM-FROM-DSN       TO OUT-CDPARM-REC.               DC08R106
+185900     WRITE OUT-CDPARM-REC.                                        DC08R106
+186000     MOVE WS-CYCLE-MASTER-DATE   TO BILL-TOT-FILE-NAME-DT.        DC08R106
+186100     MOVE '.DAT -'               TO BILL-TOT-FILE-NAME-EXT.       DC08R106
+186200     MOVE BILL-TOT-FILE-NAME     TO CD-PARM-TO-DSN-REST.          DC08R106
+186300     MOVE CD-PARM-TO-DSN         TO OUT-CDPARM-REC.               DC08R106
+186400     WRITE OUT-CDPARM-REC.                                        DC08R106
+186500     MOVE CD-PARM-FROM-AUDIT-DSN TO OUT-CDPARM-REC.               DC08R106
+186600     WRITE OUT-CDPARM-REC.                                        DC08R106
+186700     MOVE '.DONE '               TO BILL-TOT-FILE-NAME-EXT.       DC08R106
+186800     MOVE BILL-TOT-FILE-NAME     TO CD-PARM-TO-AUDIT-REST.        DC08R106
+186900     MOVE CD-PARM-TO-AUDIT-DSN   TO OUT-CDPARM-REC.               DC08R106
+187000     WRITE OUT-CDPARM-REC.                                        DC08R106
+187100                                                                  DC08R106
+187200     MOVE CD-PARM-SUBMIT         TO OUT-CDPARM-REC.               DC08R106
+187300     WRITE OUT-CDPARM-REC.                                        DC08R106
+187400     MOVE CD-PARM-HOLD           TO OUT-CDPARM-REC.               DC08R106
+187500     WRITE OUT-CDPARM-REC.                                        DC08R106
+187600     MOVE CD-PARM-CASE           TO OUT-CDPARM-REC.               DC08R106
+187700     WRITE OUT-CDPARM-REC.                                        DC08R106
+187800     MOVE '.PFR10.NAMEADDR(0) -' TO CD-PARM-FROM-DSN-REST.        DC08R106
+187900     MOVE CD-PARM-FROM-DSN       TO OUT-CDPARM-REC.               DC08R106
+188000     WRITE OUT-CDPARM-REC.                                        DC08R106
+188100     MOVE WS-CYCLE-MASTER-DATE   TO BP-BNA-FILE-NAME-DT.          DC08R106
+188200     MOVE '.DAT -'               TO BP-BNA-FILE-NAME-EXT.         DC08R106
+188300     MOVE BP-BNA-FILE-NAME       TO CD-PARM-TO-DSN-REST.          DC08R106
+188400     MOVE CD-PARM-TO-DSN         TO OUT-CDPARM-REC.               DC08R106
+188500     WRITE OUT-CDPARM-REC.                                        DC08R106
+188600     MOVE '.PFR10.NAMEADDR.AUDIT(0) -'                            DC08R106
+188700                                 TO CD-PARM-FROM-AUDIT-REST.      DC08R106
+188800     MOVE CD-PARM-FROM-AUDIT-DSN TO OUT-CDPARM-REC.               DC08R106
+188900     WRITE OUT-CDPARM-REC.                                        DC08R106
+189000     MOVE '.DONE '               TO BP-BNA-FILE-NAME-EXT.         DC08R106
+189100     MOVE BP-BNA-FILE-NAME       TO CD-PARM-TO-AUDIT-REST.        DC08R106
+189200     MOVE CD-PARM-TO-AUDIT-DSN   TO OUT-CDPARM-REC.               DC08R106
+189300     WRITE OUT-CDPARM-REC.                                        DC08R106
+189400                                                                  DC08R106
+189500     MOVE CD-PARM-SUBMIT         TO OUT-CDPARM-REC.               DC08R106
+189600     WRITE OUT-CDPARM-REC.                                        DC08R106
+189700     MOVE CD-PARM-HOLD           TO OUT-CDPARM-REC.               DC08R106
+189800     WRITE OUT-CDPARM-REC.                                        DC08R106
+189900     MOVE CD-PARM-CASE           TO OUT-CDPARM-REC.               DC08R106
+190000     WRITE OUT-CDPARM-REC.                                        DC08R106
+190100     MOVE '.PFR10.TREATMNT(0) -' TO CD-PARM-FROM-DSN-REST.        DC08R106
+190200     MOVE CD-PARM-FROM-DSN       TO OUT-CDPARM-REC.               DC08R106
+190300     WRITE OUT-CDPARM-REC.                                        DC08R106
+190400     MOVE WS-CYCLE-MASTER-DATE   TO THIST-FILE-NAME-DT.           DC08R106
+190500     MOVE '.DAT -'               TO THIST-FILE-NAME-EXT.          DC08R106
+190600     MOVE THIST-FILE-NAME       TO CD-PARM-TO-DSN-REST.           DC08R106
+190700     MOVE CD-PARM-TO-DSN         TO OUT-CDPARM-REC.               DC08R106
+190800     WRITE OUT-CDPARM-REC.                                        DC08R106
+190900     MOVE '.PFR10.TREATMNT.AUDIT(0) -'                            DC08R106
+191000                                 TO CD-PARM-FROM-AUDIT-REST.      DC08R106
+191100     MOVE CD-PARM-FROM-AUDIT-DSN TO OUT-CDPARM-REC.               DC08R106
+191200     WRITE OUT-CDPARM-REC.                                        DC08R106
+191300     MOVE '.DONE '               TO THIST-FILE-NAME-EXT.          DC08R106
+191400     MOVE THIST-FILE-NAME        TO CD-PARM-TO-AUDIT-REST.        DC08R106
+191500     MOVE CD-PARM-TO-AUDIT-DSN   TO OUT-CDPARM-REC.               DC08R106
+191600     WRITE OUT-CDPARM-REC.                                        DC08R106
+191700                                                                  DC08R106
+194100 EJECT                                                            DC08R106
+194200************************************************************      DC08R106
+194300*                                                          *      DC08R106
+194400*                     5000-END-OF-JOB                      *      DC08R106
+194500*                                                          *      DC08R106
+194600* PURPOSE:   DISPLAY PROCESSING STATS AND CLOSE FILES      *      DC08R106
+194700*                                                          *      DC08R106
+194800* CALLS:     5100-CREATE-DUMMY-TRLR-RECS                   *      DC08R106
+194900*                                                          *      DC08R106
+195000* CALLED BY: 0000-MAINLINE                                 *      DC08R106
+195100*                                                          *      DC08R106
+195200************************************************************      DC08R106
+195300                                                                  DC08R106
+195400 5000-END-OF-JOB.                                                 DC08R106
+195500                                                                  DC08R106
+195600                                                                  DC08R106
+195700     MOVE ZERO TO RETURN-CODE.                                    DC08R106
+195800                                                                  DC08R106
+195900     DISPLAY '720 RECORDS READ                        :'          DC08R106
+196000             720-RECS-READ.                                       DC08R106
+196100                                                                  DC08R106
+196200     DISPLAY '720 RECORDS PROCESSED                   :'          DC08R106
+196300             720-RECS-PROCESSED.                                  DC08R106
+196400                                                                  DC08R106
+197100     CLOSE I-BILL-FILE                                            DC08R106
+197200           I-OCC-FILE                                             DC08R106
+197400           I-CYCLE-CONTROL-FILE                                   DC08R106
+197500           I-NPA-STATE-FILE                                       DC08R106
+197600           I-CYCLE-MASTER                                         DC08R106
+197700           O-CYCLE-CONTROL-FILE                                   DC08R106
+197800           O-CDPARM-FILE                                          DC08R106
+197900           O-BILL-TOT-FILE                                        DC08R106
+198000           O-BP-BNA-FILE                                          DC08R106
+198100           O-THIST-FILE                                           DC08R106
+198300           O-BILL-TOT-AUDIT                                       DC08R106
+198400           O-BP-BNA-AUDIT                                         DC08R106
+198500           O-THIST-AUDIT.                                         DC08R106
+198700     MOVE ZERO TO RETURN-CODE.                                    DC08R106
+198800                                                                  DC08R106
+

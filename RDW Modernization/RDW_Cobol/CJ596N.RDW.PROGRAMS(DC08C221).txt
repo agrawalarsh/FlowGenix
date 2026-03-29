@@ -1,0 +1,2167 @@
+00001  IDENTIFICATION DIVISION.                                         11/15/01
+00002  PROGRAM-ID. DC08C221.                                            DC08C221
+00003  AUTHOR.        GARY JOHNSON.                                        LV078
+00004  INSTALLATION.  BELLSOUTH SERVICES.                               DC08C221
+00005  DATE-WRITTEN.  OCTOBER 12, 1995.                                 DC08C221
+00006  DATE-COMPILED. DATE-WILL-BE-SUPPLIED-BY-OS.                      DC08C221
+00007  SKIP2                                                            DC08C221
+00008 ***********************N O T I C E******************************* DC08C221
+00009 *   NOT FOR DISCLOSURE OUTSIDE THE BELLSOUTH COMPANIES          * DC08C221
+00010 ***************************************************************** DC08C221
+00011 *                                                               * DC08C221
+00012 *  OBJECTIVES: READ THE WTN SINGLE & MULTI-LINE FILES           * DC08C221
+00013 *              AND MATCH TO THE MMA AND BILLING ADDRESS FILES.  * DC08C221
+00014 *              CREATE ONE OUTPUT RECORD PER ACCOUNT TO GO       * DC08C221
+00015 *              INTO THE CDC PROCESSING.                         * DC08C221
+00016 *                                                               * DC08C221
+00017 *  INPUT:      WTNSL    - WTN SINGLE LINE FILE                  * DC08C221
+00018 *              WTNML    - WTN MULTI LINE FILE                   * DC08C221
+00019 *              MMA      - MMA/PSIMS FILE                        * DC08C221
+00020 *              MMASORT  - MMA FILE SORTED IN LRN ORDER          * DC08C221
+00021 *              ADDRESS  - BILLING ADDRESS FILE                  * DC08C221
+00022 *                                                               * DC08C221
+00023 *  OUTPUT:     NEWWTN   - CURRENT MONTHS WTN FILE TO CDC        * DC08C221
+00024 *                                                               * DC08C221
+00025 *  MAJOR                                                        * DC08C221
+00026 *  FUNCTIONS:  COMBINE CRIS, MMA, AND ADDRESS INFO              * DC08C221
+00027 *                                                               * DC08C221
+00028 *  CALLED                                                       * DC08C221
+00029 *  PROGRAMS:   NONE                                             * DC08C221
+00030 *                                                               * DC08C221
+00031 *+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++* DC08C221
+00032 *                  HISTORY OF PROGRAM                           * DC08C221
+00033 *  DATE      CHANGES                                    USERID  * DC08C221
+00034 *  10/12/95  ORIGINAL CODE                              PZKQRCQ * DC08C221
+00035 *  04/03/97  ADD ACCT-TYPE-CD (RESELLER)                PZKQRCQ * DC08C221
+00036 *  05/22/97  SUPPRESS EXCESS MISSING MMA & GIMI MSGS    PZKQRCQ * DC08C221
+00037 *  06/03/97  CATALIST NEW RELEASE CHANGES               PZKQRCQ * DC08C221
+00038 *  09/15/98  UPDATE FOR Y2K                             PZKQRCQ * DC08C221
+00039 *  04/07/99  ADD LNP LOGIC AND SA FIELDS TO RECORDS     PZKQRCQ * DC08C221
+00040 *  07/23/99  REPLACE GIMI FILE WITH BILLING ADDR FILE   PZKQRCQ * DC08C221
+00041 *  01/05/01  UPDATED FOR NUMBER POOLING--ADDED LRN TBL  PZKQRCQ * DC08C221
+00042 *  11/13/01  W01-0022 MOVE SPACES TO ADI CODE FIELDS    PZKQRCQ * DC08C221
+00102 *  07/27/09  AMAS MODIFICATIONS  SIW-193027 PRISM 120406-L KING * WR193027
+00102 *  08/13/09  RECOMPILED TO KEEP 72-80 DATA - SIW-193027 -L KING * WR193027
+00103 ***************************************************************** DC08C221
+00043 ***************************************************************** DC08C221
+00044  EJECT                                                            DC08C221
+00045  ENVIRONMENT DIVISION.                                            DC08C221
+00046  SKIP2                                                            DC08C221
+00047  CONFIGURATION SECTION.                                           DC08C221
+00048  SKIP2                                                            DC08C221
+00049  SOURCE-COMPUTER. IBM-370.                                        DC08C221
+00050  OBJECT-COMPUTER. IBM-370.                                        DC08C221
+00051  SKIP2                                                            DC08C221
+00052  SPECIAL-NAMES.                                                   DC08C221
+00053      C01 IS TOP-OF-PAGE.                                          DC08C221
+00054                                                                   DC08C221
+00055  INPUT-OUTPUT SECTION.                                            DC08C221
+00056  SKIP2                                                            DC08C221
+00057  FILE-CONTROL.                                                    DC08C221
+00058                                                                   DC08C221
+00059      SELECT I-WTNSL         ASSIGN TO   WTNSL                     DC08C221
+00060                             FILE STATUS WS-IND-FILE-STATUS.       DC08C221
+00061                                                                   DC08C221
+00062      SELECT I-WTNML         ASSIGN TO   WTNML                     DC08C221
+00063                             FILE STATUS WS-IND-FILE-STATUS.       DC08C221
+00064                                                                   DC08C221
+00065      SELECT I-MMA           ASSIGN TO   MMA                       DC08C221
+00066                             FILE STATUS WS-IND-FILE-STATUS.       DC08C221
+00067                                                                   DC08C221
+00068      SELECT I-MMASORT       ASSIGN TO   MMASORT                   DC08C221
+00069                             FILE STATUS WS-IND-FILE-STATUS.       DC08C221
+00070                                                                   DC08C221
+00071      SELECT I-BILLADDR      ASSIGN TO   BILLADDR                  DC08C221
+00072                             FILE STATUS WS-IND-FILE-STATUS.       DC08C221
+00073                                                                   DC08C221
+00074      SELECT O-NEWWTN        ASSIGN TO   NEWWTN                    DC08C221
+00075                             FILE STATUS WS-IND-FILE-STATUS.       DC08C221
+00076                                                                   DC08C221
+00077                                                                   DC08C221
+00078  EJECT                                                            DC08C221
+00079  DATA DIVISION.                                                   DC08C221
+00080  SKIP2                                                            DC08C221
+00081  FILE SECTION.                                                    DC08C221
+00082  SKIP2                                                            DC08C221
+00083  FD  I-WTNSL                                                      DC08C221
+00084      LABEL RECORDS ARE STANDARD                                   DC08C221
+00085      RECORDING MODE F                                             DC08C221
+00086      RECORD CONTAINS 146 CHARACTERS                               DC08C221
+00087      BLOCK CONTAINS 0 CHARACTERS                                  DC08C221
+00088      DATA RECORD IS I-WTNSL-REC.                                  DC08C221
+00089                                                                   DC08C221
+00090  01  I-WTNSL-REC.                                                 DC08C221
+00091      COPY DC08C012.                                               DC08C221
+00092  SKIP2                                                            DC08C221
+00093  FD  I-WTNML                                                      DC08C221
+00094      LABEL RECORDS ARE STANDARD                                   DC08C221
+00095      RECORDING MODE F                                             DC08C221
+00096      RECORD CONTAINS 146 CHARACTERS                               DC08C221
+00097      BLOCK CONTAINS 0 CHARACTERS                                  DC08C221
+00098      DATA RECORD IS I-WTNML-REC.                                  DC08C221
+00099                                                                   DC08C221
+00100  01  I-WTNML-REC.                                                 DC08C221
+00101      COPY DC08C012.                                               DC08C221
+00102  SKIP2                                                            DC08C221
+00103  FD  I-MMA                                                        DC08C221
+00104      LABEL RECORDS ARE STANDARD                                   DC08C221
+00105      RECORDING MODE F                                             DC08C221
+00106      RECORD CONTAINS  46 CHARACTERS                               DC08C221
+00107      BLOCK CONTAINS 0 CHARACTERS                                  DC08C221
+00108      DATA RECORD IS I-MMA-REC.                                    DC08C221
+00109                                                                   DC08C221
+00110  01  I-MMA-REC.                                                   DC08C221
+00111      COPY DC08C01B.                                               DC08C221
+00112  SKIP2                                                            DC08C221
+00113  FD  I-MMASORT                                                    DC08C221
+00114      LABEL RECORDS ARE STANDARD                                   DC08C221
+00115      RECORDING MODE F                                             DC08C221
+00116      RECORD CONTAINS  46 CHARACTERS                               DC08C221
+00117      BLOCK CONTAINS 0 CHARACTERS                                  DC08C221
+00118      DATA RECORD IS I-MMASORT-REC.                                DC08C221
+00119                                                                   DC08C221
+00120  01  I-MMASORT-REC.                                               DC08C221
+00121      COPY DC08C01B.                                               DC08C221
+00122  SKIP2                                                            DC08C221
+00123  FD  I-BILLADDR                                                   DC08C221
+00124      LABEL RECORDS ARE STANDARD                                   DC08C221
+00125      RECORDING MODE F                                             DC08C221
+00126      RECORD CONTAINS  393 CHARACTERS                              WR193027
+00127      BLOCK CONTAINS 0 CHARACTERS                                  DC08C221
+00128      DATA RECORD IS I-BILLADDR-REC.                               DC08C221
+00129                                                                   DC08C221
+00130  01  I-BILLADDR-REC.                                              DC08C221
+00131      COPY DC08C013.                                               WR193027
+00132  SKIP2                                                            DC08C221
+00133  FD  O-NEWWTN                                                     DC08C221
+00134      LABEL RECORDS ARE STANDARD                                   DC08C221
+00135      RECORDING MODE F                                             DC08C221
+00136      RECORD CONTAINS 221 CHARACTERS                               DC08C221
+00137      BLOCK CONTAINS 0 CHARACTERS                                  DC08C221
+00138      DATA RECORD IS O-NEWWTN-REC.                                 DC08C221
+00139                                                                   DC08C221
+00140  01  O-NEWWTN-REC.                                                DC08C221
+00141      COPY DC08C220.                                               DC08C221
+00142  EJECT                                                            DC08C221
+00143  WORKING-STORAGE SECTION.                                         DC08C221
+00144  01  FILLER                         PIC X(32)                     DC08C221
+00145                          VALUE 'WORKING-STORAGE BEGINS HERE'.     DC08C221
+00146  SKIP2                                                            DC08C221
+00147 ***************************************************************** DC08C221
+00148 **  CONSTANTS                                                  ** DC08C221
+00149 ***************************************************************** DC08C221
+00150    01 CONSTANTS.                                                  DC08C221
+00151        05 WS-CON-NO                        PIC X     VALUE 'N'.   DC08C221
+00152        05 WS-CON-YES                       PIC X     VALUE 'Y'.   DC08C221
+00153        05 WS-CON-REMOVE                    PIC X     VALUE 'R'.   DC08C221
+00154  SKIP2                                                            DC08C221
+00155 ***************************************************************** DC08C221
+00156 **  MISCELLANEOUS                                              ** DC08C221
+00157 ***************************************************************** DC08C221
+00158    01 MISCELLANEOUS.                                              DC08C221
+00159        05  HOLD-MMA-KEY.                                          DC08C221
+00160            10  HOLD-MMA-NPA                  PIC X(03).           DC08C221
+00161            10  HOLD-MMA-NXX                  PIC X(03).           DC08C221
+00162 *          10  HOLD-MMA-LINE                 PIC X(04).           DC08C221
+00163        05  HOLD-LRN-LRN.                                          DC08C221
+00164            10  HOLD-LRN-NPA                  PIC X(03).           DC08C221
+00165            10  HOLD-LRN-NXX                  PIC X(03).           DC08C221
+00166        05  HOLD-ACCT-WTN-KEY.                                     DC08C221
+00167            10  HOLD-NPA                      PIC X(03).           DC08C221
+00168            10  HOLD-NXX                      PIC X(03).           DC08C221
+00169            10  HOLD-LINE                     PIC X(04).           DC08C221
+00170            10  HOLD-CUST-CD                  PIC X(03).           DC08C221
+00171        05  PREV-GIMI-KEY.                                         DC08C221
+00172            10  PG-NPA                        PIC X(03).           DC08C221
+00173            10  PG-NXX                        PIC X(03).           DC08C221
+00174            10  PG-LINE                       PIC X(04).           DC08C221
+00175            10  PG-CUST-CD                    PIC X(03).           DC08C221
+00176            10  PG-WTN-NPA                    PIC X(03).           DC08C221
+00177            10  PG-WTN-NXX                    PIC X(03).           DC08C221
+00178            10  PG-WTN-LINE                   PIC X(04).           DC08C221
+00179 ***************************************************************** DC08C221
+00180 **                 COUNTERS                                    ** DC08C221
+00181 ***************************************************************** DC08C221
+00182  01  COUNTERS.                                                    DC08C221
+00183        05  WS-CTR-READ-WTNSL                 PIC 9(09) COMP-3     DC08C221
+00184                                                     VALUE ZEROS.  DC08C221
+00185        05  WS-CTR-READ-WTNML                 PIC 9(09) COMP-3     DC08C221
+00186                                                     VALUE ZEROS.  DC08C221
+00187        05  WS-CTR-READ-MMA                   PIC 9(09) COMP-3     DC08C221
+00188                                                     VALUE ZEROS.  DC08C221
+00189        05  WS-CTR-READ-MMASORT               PIC 9(09) COMP-3     DC08C221
+00190                                                     VALUE ZEROS.  DC08C221
+00191        05  WS-CTR-READ-ADDR                  PIC 9(09) COMP-3     DC08C221
+00192                                                     VALUE ZEROS.  DC08C221
+00193        05  WS-CTR-WRITE-NEWWTN               PIC 9(09) COMP-3     DC08C221
+00194                                                     VALUE ZEROS.  DC08C221
+00195        05  WS-CTR-SINGLE-ACCT                PIC 9(09) COMP-3     DC08C221
+00196                                                     VALUE ZEROS.  DC08C221
+00197        05  WS-CTR-SINGLE-DISCARD             PIC 9(09) COMP-3     DC08C221
+00198                                                     VALUE ZEROS.  DC08C221
+00199        05  WS-CTR-MULTI-ACCT                 PIC 9(09) COMP-3     DC08C221
+00200                                                     VALUE ZEROS.  DC08C221
+00201        05  WS-CTR-MULTI-DISCARD              PIC 9(09) COMP-3     DC08C221
+00202                                                     VALUE ZEROS.  DC08C221
+00203        05  WS-CTR-MISSING-MMA                PIC 9(09) COMP-3     DC08C221
+00204                                                     VALUE ZEROS.  DC08C221
+00205        05  WS-CTR-MISSING-MMASORT            PIC 9(09) COMP-3     DC08C221
+00206                                                     VALUE ZEROS.  DC08C221
+00207        05  WS-CTR-MISSING-ADDR               PIC 9(09) COMP-3     DC08C221
+00208                                                     VALUE ZEROS.  DC08C221
+00209        05  WS-CTR-PSIMS                      PIC 9(09) COMP-3     DC08C221
+00210                                                     VALUE ZEROS.  DC08C221
+00211        05  WS-CTR-LRN                        PIC 9(09) COMP-3     DC08C221
+00212                                                     VALUE ZEROS.  DC08C221
+00213  SKIP2                                                            DC08C221
+00214 ***************************************************************** DC08C221
+00215 **                 INDICATORS                                  ** DC08C221
+00216 ***************************************************************** DC08C221
+00217     01 INDICATORS.                                                DC08C221
+00218                                                                   DC08C221
+00219        05  WS-IND-EOF-WTNSL                   PIC X   VALUE 'N'.  DC08C221
+00220            88  WS-IND-EOF-WTNSL-NOT-REACHED           VALUE 'N'.  DC08C221
+00221            88  WS-IND-EOF-WTNSL-REACHED               VALUE 'Y'.  DC08C221
+00222                                                                   DC08C221
+00223        05  WS-IND-EOF-WTNML                   PIC X   VALUE 'N'.  DC08C221
+00224            88  WS-IND-EOF-WTNML-NOT-REACHED           VALUE 'N'.  DC08C221
+00225            88  WS-IND-EOF-WTNML-REACHED               VALUE 'Y'.  DC08C221
+00226                                                                   DC08C221
+00227        05  WS-IND-EOF-MMA                     PIC X   VALUE 'N'.  DC08C221
+00228            88  WS-IND-EOF-MMA-NOT-REACHED             VALUE 'N'.  DC08C221
+00229            88  WS-IND-EOF-MMA-REACHED                 VALUE 'Y'.  DC08C221
+00230        05  WS-IND-EOF-MMASORT                 PIC X   VALUE 'N'.  DC08C221
+00231            88  WS-IND-EOF-MMASORT-NOT-REACHED         VALUE 'N'.  DC08C221
+00232            88  WS-IND-EOF-MMASORT-REACHED             VALUE 'Y'.  DC08C221
+00233                                                                   DC08C221
+00234        05  WS-IND-MMA-TABLE-SWITCH            PIC X   VALUE 'N'.  DC08C221
+00235            88  WS-IND-MMA-MATCH-FOUND                 VALUE 'F'.  DC08C221
+00236            88  WS-IND-MMA-TBL-ENTRY-FOUND             VALUE 'Y'.  DC08C221
+00237            88  WS-IND-MMA-TBL-ENTRY-NOT-FOUND         VALUE 'N'.  DC08C221
+00238        05  WS-IND-LRN-TABLE-SWITCH            PIC X   VALUE 'N'.  DC08C221
+00239            88  WS-IND-LRN-TBL-ENTRY-FOUND             VALUE 'Y'.  DC08C221
+00240            88  WS-IND-LRN-TBL-ENTRY-NOT-FOUND         VALUE 'N'.  DC08C221
+00241                                                                   DC08C221
+00242        05  WS-IND-EOF-ADDR                    PIC X   VALUE 'N'.  DC08C221
+00243            88  WS-IND-EOF-ADDR-NOT-REACHED            VALUE 'N'.  DC08C221
+00244            88  WS-IND-EOF-ADDR-REACHED                VALUE 'Y'.  DC08C221
+00245                                                                   DC08C221
+00246        05  WS-IND-FILE-STATUS.                                    DC08C221
+00247            10  WS-IND-FILE-STATUS-POS1        PIC X.              DC08C221
+00248                88  WS-IND-STATUS-OK      VALUES ARE '0' THRU '1'. DC08C221
+00249                88  WS-IND-STATUS-BAD     VALUES ARE '2' THRU '9'. DC08C221
+00250            10  WS-IND-FILE-STATUS-POS2        PIC X.              DC08C221
+00251        05  WS-IND-RETURN-CODE                 PIC XX VALUE '00'.  DC08C221
+00252        05  WS-WTN-TYPE-CD                     PIC X  VALUE ' '.   DC08C221
+00253            88  WS-WTN-TYPE-CD-DISCARD                VALUE ' '.   DC08C221
+00254  SKIP2                                                            DC08C221
+00255 ***************************************************************** DC08C221
+00256 **                 DATES                                       ** DC08C221
+00257 ***************************************************************** DC08C221
+00258      COPY DC08CWD0.                                               DC08C221
+00259  EJECT                                                            DC08C221
+00260 ***************************************************************** DC08C221
+00261 **     PSIMS/MMA TABLE                                         ** DC08C221
+00262 ***************************************************************** DC08C221
+00263  01  PSIMS-TABLE.                                                 DC08C221
+00264      05  PSIMS-ENTRY  OCCURS 1 TO 100000 TIMES                    DC08C221
+00265                       DEPENDING ON WS-CTR-READ-MMA                DC08C221
+00266                       INDEXED BY MMA-IDX.                         DC08C221
+00267          10  PST-WORKING-TELEPHONE-NBR-KEY.                       DC08C221
+00268              15  PST-WTN-NPA                PIC X(03).            DC08C221
+00269              15  PST-WTN-NXX                PIC X(03).            DC08C221
+00270 *            15  PST-WTN-LINE               PIC X(04).            DC08C221
+00271          10  PST-WTN-LOW-LINE               PIC X(04).            DC08C221
+00272          10  PST-WTN-HIGH-LINE              PIC X(04).            DC08C221
+00273          10  PST-DATAGRP.                                         DC08C221
+00274              15  PST-CLLI-CD.                                     DC08C221
+00275                  20  PST-CLLI-CITY-CD       PIC X(04).            DC08C221
+00276                  20  PST-CLLI-STATE-CD      PIC X(02).            DC08C221
+00277                  20  PST-CLLI-WIRECENTER    PIC X(02).            DC08C221
+00278                  20  PST-CLLI-SWITCH        PIC X(03).            DC08C221
+00279              15  PST-LATA-CD                PIC X(03).            DC08C221
+00280              15  PST-LRN                    PIC X(06).            DC08C221
+00281              15  PST-MMA-CD                 PIC X(03).            DC08C221
+00282              15  PST-MMA-STATE-CD           PIC X(02).            DC08C221
+00283  SKIP2                                                            DC08C221
+00284 ***************************************************************** DC08C221
+00285 **     LRN TABLE                                               ** DC08C221
+00286 ***************************************************************** DC08C221
+00287  01  LRN-TABLE.                                                   DC08C221
+00288      05  LRN-ENTRY    OCCURS 1 TO 10000 TIMES                     DC08C221
+00289                       DEPENDING ON WS-CTR-READ-MMASORT            DC08C221
+00290                       ASCENDING KEY IS LRN-LRN                    DC08C221
+00291                       INDEXED BY LRN-IDX.                         DC08C221
+00292          10  LRN-WTN-NPA                    PIC X(03).            DC08C221
+00293          10  LRN-WTN-NXX                    PIC X(03).            DC08C221
+00294          10  LRN-WTN-LOW-LINE               PIC X(04).            DC08C221
+00295          10  LRN-WTN-HIGH-LINE              PIC X(04).            DC08C221
+00296          10  LRN-DATAGRP.                                         DC08C221
+00297              15  LRN-CLLI-CD.                                     DC08C221
+00298                  20  LRN-CLLI-CITY-CD       PIC X(04).            DC08C221
+00299                  20  LRN-CLLI-STATE-CD      PIC X(02).            DC08C221
+00300                  20  LRN-CLLI-WIRECENTER    PIC X(02).            DC08C221
+00301                  20  LRN-CLLI-SWITCH        PIC X(03).            DC08C221
+00302              15  LRN-LATA-CD                PIC X(03).            DC08C221
+00303              15  LRN-LRN                    PIC X(06).            DC08C221
+00304              15  LRN-MMA-CD                 PIC X(03).            DC08C221
+00305              15  LRN-MMA-STATE-CD           PIC X(02).            DC08C221
+00306  EJECT                                                            DC08C221
+00307 ***************************************************************** DC08C221
+00308 **                     DISPLAY MESSAGES                        ** DC08C221
+00309 ***************************************************************** DC08C221
+00310  01  DISPLAY-MESSAGES.                                            DC08C221
+00311        05  WS-RPT-HEADING-1.                                      DC08C221
+00312            10 WS-RPT-HEADING-1-CC            PIC X  VALUE '1'.    DC08C221
+00313            10 FILLER                         PIC X(27)            DC08C221
+00314                                                     VALUE SPACES. DC08C221
+00315            10 FILLER                         PIC X(26)            DC08C221
+00316               VALUE 'SIW/ICD PROGRAM STATISTICS'.                 DC08C221
+00317        05  WS-RPT-HEADING-2.                                      DC08C221
+00318            10 WS-RPT-HEADING-2-CC            PIC X  VALUE ' '.    DC08C221
+00319            10 FILLER                         PIC X(21)            DC08C221
+00320                                                     VALUE SPACES. DC08C221
+00321            10 FILLER                         PIC X(37)            DC08C221
+00322               VALUE 'WTN/MMA/ADDR MERGE PROGRAM (DC08C221)'.      DC08C221
+00323        05  WS-RPT-HEADING-3.                                      DC08C221
+00324            10 WS-RPT-HEADING-3-CC            PIC X  VALUE ' '.    DC08C221
+00325            10 FILLER                         PIC X(6)             DC08C221
+00326                                                   VALUE 'DATE: '. DC08C221
+00327            10 WS-RPT-HEADING-MONTH           PIC XX.              DC08C221
+00328            10 FILLER                         PIC X  VALUE '/'.    DC08C221
+00329            10 WS-RPT-HEADING-DAY             PIC XX.              DC08C221
+00330            10 FILLER                         PIC X  VALUE '/'.    DC08C221
+00331            10 WS-RPT-HEADING-YEAR            PIC XXXX.            DC08C221
+00332                                                                   DC08C221
+00333        05  WS-RPT-RECS-READ-HEADER.                               DC08C221
+00334            10 FILLER                         PIC X  VALUE ' '.    DC08C221
+00335            10 FILLER                         PIC X(40) VALUE      DC08C221
+00336                       'RECORDS READ:                          '.  DC08C221
+00337                                                                   DC08C221
+00338        05  WS-RPT-READ-WTNSL.                                     DC08C221
+00339            10 FILLER                         PIC X  VALUE ' '.    DC08C221
+00340            10 FILLER                         PIC X(40) VALUE      DC08C221
+00341                       '   SINGLE LINE RECORDS (WTNSL)        ='.  DC08C221
+00342            10 FILLER                         PIC X(1)             DC08C221
+00343                                                     VALUE SPACES. DC08C221
+00344            10 WS-RPT-WTNSL                   PIC ZZZ,ZZZ,ZZ9.     DC08C221
+00345                                                                   DC08C221
+00346        05  WS-RPT-READ-WTNML.                                     DC08C221
+00347            10 FILLER                         PIC X  VALUE ' '.    DC08C221
+00348            10 FILLER                         PIC X(40) VALUE      DC08C221
+00349                       '   MULTI LINE RECORDS  (WTNML)        ='.  DC08C221
+00350            10 FILLER                         PIC X(1)             DC08C221
+00351                                                     VALUE SPACES. DC08C221
+00352            10 WS-RPT-WTNML                   PIC ZZZ,ZZZ,ZZ9.     DC08C221
+00353                                                                   DC08C221
+00354        05  WS-RPT-READ-MMA.                                       DC08C221
+00355            10 FILLER                         PIC X  VALUE ' '.    DC08C221
+00356            10 FILLER                         PIC X(40) VALUE      DC08C221
+00357                       '   MMA RECORDS         (MMA)          ='.  DC08C221
+00358            10 FILLER                         PIC X(1)             DC08C221
+00359                                                     VALUE SPACES. DC08C221
+00360            10 WS-RPT-MMA                     PIC ZZZ,ZZZ,ZZ9.     DC08C221
+00361                                                                   DC08C221
+00362        05  WS-RPT-READ-MMASORT.                                   DC08C221
+00363            10 FILLER                         PIC X  VALUE ' '.    DC08C221
+00364            10 FILLER                         PIC X(40) VALUE      DC08C221
+00365                       '   LRN RECORDS         (MMASORT)      ='.  DC08C221
+00366            10 FILLER                         PIC X(1)             DC08C221
+00367                                                     VALUE SPACES. DC08C221
+00368            10 WS-RPT-MMASORT                 PIC ZZZ,ZZZ,ZZ9.     DC08C221
+00369                                                                   DC08C221
+00370        05  WS-RPT-READ-ADDR.                                      DC08C221
+00371            10 FILLER                         PIC X  VALUE ' '.    DC08C221
+00372            10 FILLER                         PIC X(40) VALUE      DC08C221
+00373                       '   BILLADDR RECORDS    (BILLADDR)     ='.  DC08C221
+00374            10 FILLER                         PIC X(1)             DC08C221
+00375                                                     VALUE SPACES. DC08C221
+00376            10 WS-RPT-ADDR                    PIC ZZZ,ZZZ,ZZ9.     DC08C221
+00377                                                                   DC08C221
+00378        05  WS-RPT-WRITTEN-HEADER.                                 DC08C221
+00379            10 FILLER                         PIC X  VALUE ' '.    DC08C221
+00380            10 FILLER                         PIC X(40) VALUE      DC08C221
+00381                       'RECORDS WRITTEN:                       '.  DC08C221
+00382        05  WS-RPT-RECS-WRITTEN.                                   DC08C221
+00383            10 FILLER                         PIC X  VALUE ' '.    DC08C221
+00384            10 FILLER                         PIC X(40) VALUE      DC08C221
+00385                       '   CURRENT WTN RECORDS    (NEWWTN)    ='.  DC08C221
+00386            10 FILLER                         PIC X                DC08C221
+00387                                                     VALUE SPACES. DC08C221
+00388            10 WS-RPT-NEWWTN                  PIC ZZZ,ZZZ,ZZ9.     DC08C221
+00389                                                                   DC08C221
+00390        05  WS-RPT-WTN-HEADER.                                     DC08C221
+00391            10 FILLER                         PIC X  VALUE ' '.    DC08C221
+00392            10 FILLER                         PIC X(40) VALUE      DC08C221
+00393                       'NUMBER OF ACCOUNTS PROCESSED:          '.  DC08C221
+00394        05  WS-RPT-WTN-SINGLE-LINE.                                DC08C221
+00395            10 FILLER                         PIC X  VALUE ' '.    DC08C221
+00396            10 FILLER                         PIC X(40) VALUE      DC08C221
+00397                       '   SINGLE LINE ACCOUNTS               ='.  DC08C221
+00398            10 FILLER                         PIC X(1)             DC08C221
+00399                                                     VALUE SPACES. DC08C221
+00400            10 WS-RPT-WTN-SINGLE              PIC ZZZ,ZZZ,ZZ9.     DC08C221
+00401        05  WS-RPT-WTN-SINGLE-DISCARD.                             DC08C221
+00402            10 FILLER                         PIC X  VALUE ' '.    DC08C221
+00403            10 FILLER                         PIC X(40) VALUE      DC08C221
+00404                       '   SINGLE LINE DISCARD                ='.  DC08C221
+00405            10 FILLER                         PIC X(1)             DC08C221
+00406                                                     VALUE SPACES. DC08C221
+00407            10 WS-RPT-SINGLE-DISCARD          PIC ZZZ,ZZZ,ZZ9.     DC08C221
+00408                                                                   DC08C221
+00409        05  WS-RPT-WTN-MULTI-LINE.                                 DC08C221
+00410            10 FILLER                         PIC X  VALUE ' '.    DC08C221
+00411            10 FILLER                         PIC X(40) VALUE      DC08C221
+00412                       '   MULTI LINE ACCOUNTS                ='.  DC08C221
+00413            10 FILLER                         PIC X(1)             DC08C221
+00414                                                     VALUE SPACES. DC08C221
+00415            10 WS-RPT-WTN-MULTI               PIC ZZZ,ZZZ,ZZ9.     DC08C221
+00416        05  WS-RPT-WTN-MULTI-DISCARD.                              DC08C221
+00417            10 FILLER                         PIC X  VALUE ' '.    DC08C221
+00418            10 FILLER                         PIC X(40) VALUE      DC08C221
+00419                       '   MULTI LINE DISCARD                 ='.  DC08C221
+00420            10 FILLER                         PIC X(1)             DC08C221
+00421                                                     VALUE SPACES. DC08C221
+00422            10 WS-RPT-MULTI-DISCARD           PIC ZZZ,ZZZ,ZZ9.     DC08C221
+00423                                                                   DC08C221
+00424        05  WS-RPT-PSIMS.                                          DC08C221
+00425            10 FILLER                         PIC X  VALUE ' '.    DC08C221
+00426            10 FILLER                         PIC X(40) VALUE      DC08C221
+00427                       '   PSIMS TABLE ACCESSES               ='.  DC08C221
+00428            10 FILLER                         PIC X(1)             DC08C221
+00429                                                     VALUE SPACES. DC08C221
+00430            10 WS-RPT-PSIMS-CTR               PIC ZZZ,ZZZ,ZZ9.     DC08C221
+00431        05  WS-RPT-LRN.                                            DC08C221
+00432            10 FILLER                         PIC X  VALUE ' '.    DC08C221
+00433            10 FILLER                         PIC X(40) VALUE      DC08C221
+00434                       '   LRN TABLE ACCESSES                 ='.  DC08C221
+00435            10 FILLER                         PIC X(1)             DC08C221
+00436                                                     VALUE SPACES. DC08C221
+00437            10 WS-RPT-LRN-CTR                 PIC ZZZ,ZZZ,ZZ9.     DC08C221
+00438                                                                   DC08C221
+00439        05  WS-RPT-WTN-MISSING-MMA.                                DC08C221
+00440            10 FILLER                         PIC X  VALUE ' '.    DC08C221
+00441            10 FILLER                         PIC X(40) VALUE      DC08C221
+00442                       '   ACCOUNTS MISSING MMA RECORDS       ='.  DC08C221
+00443            10 FILLER                         PIC X(1)             DC08C221
+00444                                                     VALUE SPACES. DC08C221
+00445            10 WS-RPT-WTN-MISSING-MMA-CTR     PIC ZZZ,ZZZ,ZZ9.     DC08C221
+00446                                                                   DC08C221
+00447        05  WS-RPT-WTN-MISSING-MMASORT.                            DC08C221
+00448            10 FILLER                         PIC X  VALUE ' '.    DC08C221
+00449            10 FILLER                         PIC X(40) VALUE      DC08C221
+00450                       '   ACCOUNTS MISSING MMASORT RECORDS   ='.  DC08C221
+00451            10 FILLER                         PIC X(1)             DC08C221
+00452                                                     VALUE SPACES. DC08C221
+00453            10 WS-RPT-WTN-MISSING-MMASORT-CTR PIC ZZZ,ZZZ,ZZ9.     DC08C221
+00454                                                                   DC08C221
+00455        05  WS-RPT-WTN-MISSING-ADDR.                               DC08C221
+00456            10 FILLER                         PIC X  VALUE ' '.    DC08C221
+00457            10 FILLER                         PIC X(40) VALUE      DC08C221
+00458                       '   ACCOUNTS MISSING BILLADDR RECORDS  ='.  DC08C221
+00459            10 FILLER                         PIC X(1)             DC08C221
+00460                                                     VALUE SPACES. DC08C221
+00461            10 WS-RPT-WTN-MISSING-ADDR-CTR    PIC ZZZ,ZZZ,ZZ9.     DC08C221
+00462                                                                   DC08C221
+00463        05  WS-RPT-MMA-SKIPPED.                                    DC08C221
+00464            10 FILLER                         PIC X(20) VALUE      DC08C221
+00465                       '** ONLY FIRST 10 OF '.                     DC08C221
+00466            10 WS-RPT-TOTAL-MMA               PIC ZZZ,ZZ9.         DC08C221
+00467            10 FILLER                         PIC X(34) VALUE      DC08C221
+00468                       ' MISSING  MMA RECORDS DISPLAYED **'.       DC08C221
+00469        05  WS-RPT-MMASORT-SKIPPED.                                DC08C221
+00470            10 FILLER                         PIC X(20) VALUE      DC08C221
+00471                       '** ONLY FIRST 10 OF '.                     DC08C221
+00472            10 WS-RPT-TOTAL-MMASORT           PIC ZZZ,ZZ9.         DC08C221
+00473            10 FILLER                         PIC X(38) VALUE      DC08C221
+00474                  ' MISSING  MMASORT RECORDS DISPLAYED **'.        DC08C221
+00475        05  WS-RPT-ADDR-SKIPPED.                                   DC08C221
+00476            10 FILLER                         PIC X(20) VALUE      DC08C221
+00477                       '** ONLY FIRST 10 OF '.                     DC08C221
+00478            10 WS-RPT-TOTAL-ADDR              PIC ZZZ,ZZ9.         DC08C221
+00479            10 FILLER                         PIC X(34) VALUE      DC08C221
+00480                       ' MISSING ADDR RECORDS DISPLAYED **'.       DC08C221
+00481  EJECT                                                            DC08C221
+00482 ***************************************************************** DC08C221
+00483 **                     ERROR-MESSAGES                          ** DC08C221
+00484 ***************************************************************** DC08C221
+00485      COPY DC08CWS9.                                               DC08C221
+00486                                                                   DC08C221
+00487        05  WS-ERR-ACCT-PROCESS                PIC X(40)           DC08C221
+00488                 VALUE '**  SAME ACCOUNT ON WTNSL AND WTNML   **'. DC08C221
+00489        05  WS-ERR-KEYGRP-MSG.                                     DC08C221
+00490            10  FILLER                         PIC X(12)           DC08C221
+00491                VALUE '** KEYGRP = '.                              DC08C221
+00492            10  WS-ERR-KEYGRP                  PIC X(23).          DC08C221
+00493            10  FILLER                         PIC X(05)           DC08C221
+00494                VALUE '   **'.                                     DC08C221
+00495        05  WS-ERR-READ-WTNSL                  PIC X(40)           DC08C221
+00496                 VALUE '**  UNABLE TO READ WTNSL FILE         **'. DC08C221
+00497        05  WS-ERR-READ-WTNML                  PIC X(40)           DC08C221
+00498                 VALUE '**  UNABLE TO READ WTNML FILE         **'. DC08C221
+00499        05  WS-ERR-READ-MMA                    PIC X(40)           DC08C221
+00500                 VALUE '**  UNABLE TO READ MMA FILE           **'. DC08C221
+00501        05  WS-ERR-READ-MMASORT                PIC X(40)           DC08C221
+00502                 VALUE '**  UNABLE TO READ MMASORT FILE       **'. DC08C221
+00503        05  WS-ERR-MMA-EMPTY                   PIC X(40)           DC08C221
+00504                 VALUE '**  MMA FILE EMPTY. JOB ABORTED.      **'. DC08C221
+00505        05  WS-ERR-TABLE-OVERFLOW              PIC X(40)           DC08C221
+00506                 VALUE '** MMA TABLE HAS OVER 100,000 RECORDS **'. DC08C221
+00507        05  WS-ERR-LRN-TABLE-OVERFLOW          PIC X(40)           DC08C221
+00508                 VALUE '**  LRN TABLE HAS OVER 10,000 RECORDS **'. DC08C221
+00509        05  WS-ERR-READ-ADDR                   PIC X(40)           DC08C221
+00510                 VALUE '**  UNABLE TO READ ADDR FILE          **'. DC08C221
+00511        05  WS-ERR-ADDR-EMPTY                  PIC X(40)           DC08C221
+00512                 VALUE '**  BILLADDR FILE EMPTY. JOB ABORTED. **'. DC08C221
+00513        05  WS-ERR-WRITE-NEWWTN                PIC X(40)           DC08C221
+00514                 VALUE '**  UNABLE TO WRITE TO NEWWTN FILE    **'. DC08C221
+00515        05  WS-ERR-UNEXPECTED                  PIC X(26)           DC08C221
+00516                 VALUE '** UNEXPECTED CONDITION **'.               DC08C221
+00517        05  WS-ERR-MISSING-MMA                 PIC X(21)           DC08C221
+00518                 VALUE ' MISSING MMA RECORD  '.                    DC08C221
+00519        05  WS-ERR-MISSING-MMASORT             PIC X(25)           DC08C221
+00520                 VALUE ' MISSING MMASORT RECORD  '.                DC08C221
+00521        05  WS-ERR-MISSING-ADDR                PIC X(21)           DC08C221
+00522                 VALUE ' MISSING ADDR RECORD '.                    DC08C221
+00523                                                                   DC08C221
+00524  01  FILLER                         PIC X(32)                     DC08C221
+00525                          VALUE 'WORKING-STORAGE  ENDS  HERE'.     DC08C221
+00526  EJECT                                                            DC08C221
+00527  PROCEDURE DIVISION.                                              DC08C221
+00528                                                                   DC08C221
+00529 ***************************************************************** DC08C221
+00530 *                                                               * DC08C221
+00531 *                     0000-MAINLINE                             * DC08C221
+00532 *                                                               * DC08C221
+00533 * PURPOSE:   CONTROLS THE FLOW OF THE LOGIC.                    * DC08C221
+00534 *                                                               * DC08C221
+00535 * CALLS:     0010-INITIALIZATION                                * DC08C221
+00536 *            0020-DISPLAY-STATS                                 * DC08C221
+00537 *            0100-BUILD-PSIMS-TABLE                             * DC08C221
+00538 *            0200-BUILD-LRN-TABLE                               * DC08C221
+00539 *            1200-WTN-COMPARE-PROCESS                           * DC08C221
+00540 *            1300-WTN-END-PROCESS.                              * DC08C221
+00541 *                                                               * DC08C221
+00542 * CALLED BY: NONE.                                              * DC08C221
+00543 *                                                               * DC08C221
+00544 ***************************************************************** DC08C221
+00545                                                                   DC08C221
+00546  0000-MAINLINE.                                                   DC08C221
+00547                                                                   DC08C221
+00548      PERFORM 0010-INITIALIZATION                                  DC08C221
+00549         THRU 0010-INITIALIZATION-EXIT.                            DC08C221
+00550                                                                   DC08C221
+00551      PERFORM 0100-BUILD-PSIMS-TABLE                               DC08C221
+00552         THRU 0100-BUILD-PSIMS-TABLE-EXIT.                         DC08C221
+00553                                                                   DC08C221
+00554      PERFORM 0200-BUILD-LRN-TABLE                                 DC08C221
+00555         THRU 0200-BUILD-LRN-TABLE-EXIT.                           DC08C221
+00556                                                                   DC08C221
+00557      PERFORM 1200-WTN-COMPARE-PROCESS                             DC08C221
+00558         THRU 1200-WTN-COMPARE-PROCESS-EXIT                        DC08C221
+00559            UNTIL WS-IND-EOF-WTNSL-REACHED                         DC08C221
+00560               OR WS-IND-EOF-WTNML-REACHED.                        DC08C221
+00561                                                                   DC08C221
+00562      PERFORM 1300-WTN-END-PROCESS                                 DC08C221
+00563         THRU 1300-WTN-END-PROCESS-EXIT.                           DC08C221
+00564                                                                   DC08C221
+00565      PERFORM 0020-DISPLAY-STATS                                   DC08C221
+00566         THRU 0020-DISPLAY-STATS-EXIT.                             DC08C221
+00567                                                                   DC08C221
+00568      GOBACK.                                                      DC08C221
+00569  EJECT                                                            DC08C221
+00570 ***************************************************************** DC08C221
+00571 *                                                               * DC08C221
+00572 *                     0010-INITIALIZATION                       * DC08C221
+00573 *                                                               * DC08C221
+00574 * PURPOSE:   OPEN FILES, PERFORM INITIAL READS, AND             * DC08C221
+00575 *            GET RUN DATE.                                      * DC08C221
+00576 *                                                               * DC08C221
+00577 * CALLS:     1120-READ-WTNSL                                    * DC08C221
+00578 *            1130-READ-WTNML                                    * DC08C221
+00579 *            1140-READ-MMA                                      * DC08C221
+00580 *            1150-READ-ADDR                                     * DC08C221
+00581 *                                                               * DC08C221
+00582 * CALLED BY: 0000-MAINLINE.                                     * DC08C221
+00583 *                                                               * DC08C221
+00584 ***************************************************************** DC08C221
+00585  0010-INITIALIZATION.                                             DC08C221
+00586                                                                   DC08C221
+00587      PERFORM DC08CPD0.                                            DC08C221
+00588                                                                   DC08C221
+00589      MOVE DC08CPD0-RUN-DATE-MM   TO WS-RPT-HEADING-MONTH.         DC08C221
+00590      MOVE DC08CPD0-RUN-DATE-DD   TO WS-RPT-HEADING-DAY.           DC08C221
+00591      MOVE DC08CPD0-RUN-DATE-YYYY TO WS-RPT-HEADING-YEAR.          DC08C221
+00592                                                                   DC08C221
+00593      DISPLAY WS-RPT-HEADING-1                UPON SYSOUT.         DC08C221
+00594      DISPLAY WS-RPT-HEADING-2                UPON SYSOUT.         DC08C221
+00595      DISPLAY WS-RPT-HEADING-3                UPON SYSOUT.         DC08C221
+00596      DISPLAY ' '                             UPON SYSOUT.         DC08C221
+00597                                                                   DC08C221
+00598 *    MOVE LOW-VALUES           TO PREV-GIMI-KEY.                  DC08C221
+00599                                                                   DC08C221
+00599      DISPLAY 'DC08C221 LAST COMPILED DATE: 08/13/2009'.           WR193027
+00599                                                                   DC08C221
+00599                                                                   DC08C221
+00600      OPEN     INPUT   I-WTNSL                                     DC08C221
+00601                       I-WTNML                                     DC08C221
+00602                       I-MMA                                       DC08C221
+00603                       I-MMASORT                                   DC08C221
+00604                       I-BILLADDR                                  DC08C221
+00605               OUTPUT  O-NEWWTN.                                   DC08C221
+00606                                                                   DC08C221
+00607      PERFORM 1120-READ-WTNSL                                      DC08C221
+00608         THRU 1120-READ-WTNSL-EXIT.                                DC08C221
+00609                                                                   DC08C221
+00610      PERFORM 1130-READ-WTNML                                      DC08C221
+00611         THRU 1130-READ-WTNML-EXIT.                                DC08C221
+00612                                                                   DC08C221
+00613      PERFORM 1140-READ-MMA                                        DC08C221
+00614         THRU 1140-READ-MMA-EXIT.                                  DC08C221
+00615                                                                   DC08C221
+00616      PERFORM 1160-READ-MMASORT                                    DC08C221
+00617         THRU 1160-READ-MMASORT-EXIT.                              DC08C221
+00618                                                                   DC08C221
+00619      IF WS-IND-EOF-MMA-REACHED                                    DC08C221
+00620         MOVE WS-ERR-MMA-EMPTY    TO  WS-ERR-MESSAGE4              DC08C221
+00621         MOVE WS-IND-FILE-STATUS  TO  WS-ERR-FILE-STATUS           DC08C221
+00622         PERFORM 9999-ABORT                                        DC08C221
+00623      END-IF.                                                      DC08C221
+00624                                                                   DC08C221
+00625      PERFORM 1150-READ-ADDR                                       DC08C221
+00626         THRU 1150-READ-ADDR-EXIT.                                 DC08C221
+00627                                                                   DC08C221
+00628      IF WS-IND-EOF-ADDR-REACHED                                   DC08C221
+00629         MOVE WS-ERR-ADDR-EMPTY   TO  WS-ERR-MESSAGE4              DC08C221
+00630         MOVE WS-IND-FILE-STATUS  TO  WS-ERR-FILE-STATUS           DC08C221
+00631         PERFORM 9999-ABORT                                        DC08C221
+00632      END-IF.                                                      DC08C221
+00633                                                                   DC08C221
+00634  0010-INITIALIZATION-EXIT.  EXIT.                                 DC08C221
+00635                                                                   DC08C221
+00636      COPY DC08CPD0.                                               DC08C221
+00637                                                                   DC08C221
+00638  EJECT                                                            DC08C221
+00639 ***************************************************************** DC08C221
+00640 *                                                               * DC08C221
+00641 *                     0020-DISPLAY-STATS                        * DC08C221
+00642 *                                                               * DC08C221
+00643 * PURPOSE:   DISPLAYS STATISTICS FOR THIS RUN.                  * DC08C221
+00644 *                                                               * DC08C221
+00645 * CALLS:     NONE.                                              * DC08C221
+00646 *                                                               * DC08C221
+00647 * CALLED BY: 0000-MAINLINE.                                     * DC08C221
+00648 *                                                               * DC08C221
+00649 ***************************************************************** DC08C221
+00650                                                                   DC08C221
+00651  0020-DISPLAY-STATS.                                              DC08C221
+00652                                                                   DC08C221
+00653      MOVE WS-CTR-READ-WTNSL      TO WS-RPT-WTNSL.                 DC08C221
+00654      MOVE WS-CTR-READ-WTNML      TO WS-RPT-WTNML.                 DC08C221
+00655      MOVE WS-CTR-READ-MMA        TO WS-RPT-MMA.                   DC08C221
+00656      MOVE WS-CTR-READ-MMASORT    TO WS-RPT-MMASORT.               DC08C221
+00657      MOVE WS-CTR-READ-ADDR       TO WS-RPT-ADDR.                  DC08C221
+00658                                                                   DC08C221
+00659      MOVE WS-CTR-WRITE-NEWWTN    TO WS-RPT-NEWWTN.                DC08C221
+00660      MOVE WS-CTR-SINGLE-ACCT     TO WS-RPT-WTN-SINGLE.            DC08C221
+00661      MOVE WS-CTR-SINGLE-DISCARD  TO WS-RPT-SINGLE-DISCARD.        DC08C221
+00662      MOVE WS-CTR-MULTI-ACCT      TO WS-RPT-WTN-MULTI.             DC08C221
+00663      MOVE WS-CTR-MULTI-DISCARD   TO WS-RPT-MULTI-DISCARD.         DC08C221
+00664      MOVE WS-CTR-MISSING-MMA     TO WS-RPT-WTN-MISSING-MMA-CTR.   DC08C221
+00665      MOVE WS-CTR-PSIMS           TO WS-RPT-PSIMS-CTR.             DC08C221
+00666      MOVE WS-CTR-LRN             TO WS-RPT-LRN-CTR.               DC08C221
+00667      MOVE WS-CTR-MISSING-MMASORT                                  DC08C221
+00668                               TO WS-RPT-WTN-MISSING-MMASORT-CTR.  DC08C221
+00669      MOVE WS-CTR-MISSING-ADDR    TO WS-RPT-WTN-MISSING-ADDR-CTR.  DC08C221
+00670                                                                   DC08C221
+00671      IF WS-CTR-MISSING-MMA GREATER 10                             DC08C221
+00672         MOVE WS-CTR-MISSING-MMA  TO WS-RPT-TOTAL-MMA              DC08C221
+00673         DISPLAY ' '                                               DC08C221
+00674         DISPLAY WS-RPT-MMA-SKIPPED                                DC08C221
+00675      END-IF.                                                      DC08C221
+00676                                                                   DC08C221
+00677      IF WS-CTR-MISSING-MMASORT GREATER 10                         DC08C221
+00678         MOVE WS-CTR-MISSING-MMASORT  TO WS-RPT-TOTAL-MMASORT      DC08C221
+00679         DISPLAY ' '                                               DC08C221
+00680         DISPLAY WS-RPT-MMASORT-SKIPPED                            DC08C221
+00681      END-IF.                                                      DC08C221
+00682                                                                   DC08C221
+00683      IF WS-CTR-MISSING-ADDR GREATER 10                            DC08C221
+00684         MOVE WS-CTR-MISSING-ADDR TO WS-RPT-TOTAL-ADDR             DC08C221
+00685         DISPLAY WS-RPT-ADDR-SKIPPED                               DC08C221
+00686         DISPLAY ' '                                               DC08C221
+00687      END-IF.                                                      DC08C221
+00688                                                                   DC08C221
+00689      DISPLAY WS-RPT-HEADING-1                UPON SYSOUT.         DC08C221
+00690      DISPLAY WS-RPT-HEADING-2                UPON SYSOUT.         DC08C221
+00691      DISPLAY WS-RPT-HEADING-3                UPON SYSOUT.         DC08C221
+00692      DISPLAY ' '                             UPON SYSOUT.         DC08C221
+00693                                                                   DC08C221
+00694      DISPLAY WS-RPT-RECS-READ-HEADER         UPON SYSOUT.         DC08C221
+00695      DISPLAY WS-RPT-READ-WTNSL               UPON SYSOUT.         DC08C221
+00696      DISPLAY WS-RPT-READ-WTNML               UPON SYSOUT.         DC08C221
+00697      DISPLAY WS-RPT-READ-MMA                 UPON SYSOUT.         DC08C221
+00698      DISPLAY WS-RPT-READ-MMASORT             UPON SYSOUT.         DC08C221
+00699      DISPLAY WS-RPT-READ-ADDR                UPON SYSOUT.         DC08C221
+00700      DISPLAY ' '                             UPON SYSOUT.         DC08C221
+00701      DISPLAY WS-RPT-WTN-HEADER               UPON SYSOUT.         DC08C221
+00702      DISPLAY WS-RPT-WTN-SINGLE-LINE          UPON SYSOUT.         DC08C221
+00703      DISPLAY WS-RPT-WTN-SINGLE-DISCARD       UPON SYSOUT.         DC08C221
+00704      DISPLAY WS-RPT-WTN-MULTI-LINE           UPON SYSOUT.         DC08C221
+00705      DISPLAY WS-RPT-WTN-MULTI-DISCARD        UPON SYSOUT.         DC08C221
+00706      DISPLAY ' '                             UPON SYSOUT.         DC08C221
+00707      DISPLAY WS-RPT-PSIMS                    UPON SYSOUT.         DC08C221
+00708      DISPLAY WS-RPT-WTN-MISSING-MMA          UPON SYSOUT.         DC08C221
+00709      DISPLAY WS-RPT-LRN                      UPON SYSOUT.         DC08C221
+00710      DISPLAY WS-RPT-WTN-MISSING-MMASORT      UPON SYSOUT.         DC08C221
+00711      DISPLAY WS-RPT-WTN-MISSING-ADDR         UPON SYSOUT.         DC08C221
+00712      DISPLAY ' '                             UPON SYSOUT.         DC08C221
+00713      DISPLAY WS-RPT-WRITTEN-HEADER           UPON SYSOUT.         DC08C221
+00714      DISPLAY WS-RPT-RECS-WRITTEN             UPON SYSOUT.         DC08C221
+00715                                                                   DC08C221
+00716  0020-DISPLAY-STATS-EXIT.  EXIT.                                  DC08C221
+00717  EJECT                                                            DC08C221
+00718 ***************************************************************** DC08C221
+00719 *                                                               * DC08C221
+00720 *                     0100-BUILD-PSIMS-TABLE                    * DC08C221
+00721 *                                                               * DC08C221
+00722 * PURPOSE:   READ THE PSIMS RECORDS AND BUILD A TABLE           * DC08C221
+00723 *            WHICH WILL BE USED TO CREATE THE OUTPUT RECORD.    * DC08C221
+00724 *            A FINAL RECORD OF HIGH VALUES IS ADDED TO THE      * DC08C221
+00725 *            END OF THE TABLE TO PREVENT LOOPING WHEN LOOKING   * DC08C221
+00726 *            FOR A TABLE ENTRY.                                 * DC08C221
+00727 *            MORE THAN 7000 PSIMS RECORDS WILL CAUSE THE        * DC08C221
+00728 *            PROGRAM TO ABEND. IF THIS HAPPENS, THE TABLE       * DC08C221
+00729 *            SIZE MUST BE INCREASED.                            * DC08C221
+00730 *                                                               * DC08C221
+00731 * CALLS:     1140-READ-MMA                                      * DC08C221
+00732 *            9999-ABORT.                                        * DC08C221
+00733 *                                                               * DC08C221
+00734 * CALLED BY: 0000-MAINLINE.                                     * DC08C221
+00735 *                                                               * DC08C221
+00736 ***************************************************************** DC08C221
+00737                                                                   DC08C221
+00738  0100-BUILD-PSIMS-TABLE.                                          DC08C221
+00739                                                                   DC08C221
+00740      SET MMA-IDX                 TO 1.                            DC08C221
+00741                                                                   DC08C221
+00742      PERFORM UNTIL WS-CTR-READ-MMA = 100000                       DC08C221
+00743         OR WS-IND-EOF-MMA-REACHED                                 DC08C221
+00744            MOVE MMA-WTN-NPA       OF I-MMA-REC                    DC08C221
+00745                                   TO PST-WTN-NPA (MMA-IDX)        DC08C221
+00746            MOVE MMA-WTN-NXX       OF I-MMA-REC                    DC08C221
+00747                                   TO PST-WTN-NXX (MMA-IDX)        DC08C221
+00748            MOVE MMA-WTN-LOW-LINE  OF I-MMA-REC                    DC08C221
+00749                                   TO PST-WTN-LOW-LINE (MMA-IDX)   DC08C221
+00750            MOVE MMA-WTN-HIGH-LINE OF I-MMA-REC                    DC08C221
+00751                                   TO PST-WTN-HIGH-LINE (MMA-IDX)  DC08C221
+00752            MOVE MMA-CLLI-CD       OF I-MMA-REC                    DC08C221
+00753                                   TO PST-CLLI-CD (MMA-IDX)        DC08C221
+00754            MOVE MMA-LATA-CD       OF I-MMA-REC                    DC08C221
+00755                                   TO PST-LATA-CD (MMA-IDX)        DC08C221
+00756            MOVE MMA-LRN           OF I-MMA-REC                    DC08C221
+00757                                   TO PST-LRN (MMA-IDX)            DC08C221
+00758            MOVE MMA-MMA-CD        OF I-MMA-REC                    DC08C221
+00759                                   TO PST-MMA-CD (MMA-IDX)         DC08C221
+00760            MOVE MMA-MMA-STATE-CD  OF I-MMA-REC                    DC08C221
+00761                                   TO PST-MMA-STATE-CD (MMA-IDX)   DC08C221
+00762            SET MMA-IDX           UP BY 1                          DC08C221
+00763            PERFORM 1140-READ-MMA                                  DC08C221
+00764               THRU 1140-READ-MMA-EXIT                             DC08C221
+00765      END-PERFORM.                                                 DC08C221
+00766                                                                   DC08C221
+00767      IF WS-CTR-READ-MMA LESS 100000                               DC08C221
+00768          DISPLAY ' NUMBER OF MMA TABLE ENTRIES = '                DC08C221
+00769             WS-CTR-READ-MMA                                       DC08C221
+00770          DISPLAY ' '                                              DC08C221
+00771          MOVE HIGH-VALUES        TO PSIMS-ENTRY (MMA-IDX)         DC08C221
+00772      ELSE                                                         DC08C221
+00773            MOVE WS-ERR-TABLE-OVERFLOW                             DC08C221
+00774                                  TO  WS-ERR-MESSAGE4              DC08C221
+00775            MOVE WS-IND-FILE-STATUS                                DC08C221
+00776                                  TO  WS-ERR-FILE-STATUS           DC08C221
+00777            PERFORM 9999-ABORT                                     DC08C221
+00778      END-IF.                                                      DC08C221
+00779                                                                   DC08C221
+00780  0100-BUILD-PSIMS-TABLE-EXIT.  EXIT.                              DC08C221
+00781                                                                   DC08C221
+00782  EJECT                                                            DC08C221
+00783 ***************************************************************** DC08C221
+00784 *                                                               * DC08C221
+00785 *                     0200-BUILD-LRN-TABLE                      * DC08C221
+00786 *                                                               * DC08C221
+00787 * PURPOSE:   READ THE SORTED MMA FILE AND BUILD A TABLE         * DC08C221
+00788 *            WHICH WILL BE USED TO CREATE THE OUTPUT RECORD.    * DC08C221
+00789 *            A FINAL RECORD OF HIGH VALUES IS ADDED TO THE      * DC08C221
+00790 *            END OF THE TABLE TO PREVENT LOOPING WHEN LOOKING   * DC08C221
+00791 *            FOR A TABLE ENTRY.                                 * DC08C221
+00792 *            MORE THAN 10,000 SORT  RECORDS WILL CAUSE THE      * DC08C221
+00793 *            PROGRAM TO ABEND. IF THIS HAPPENS, THE TABLE       * DC08C221
+00794 *            SIZE MUST BE INCREASED.                            * DC08C221
+00795 *                                                               * DC08C221
+00796 * CALLS:     1160-READ-MMASORT                                  * DC08C221
+00797 *            9999-ABORT.                                        * DC08C221
+00798 *                                                               * DC08C221
+00799 * CALLED BY: 0000-MAINLINE.                                     * DC08C221
+00800 *                                                               * DC08C221
+00801 ***************************************************************** DC08C221
+00802                                                                   DC08C221
+00803  0200-BUILD-LRN-TABLE.                                            DC08C221
+00804                                                                   DC08C221
+00805      SET LRN-IDX                 TO 1.                            DC08C221
+00806                                                                   DC08C221
+00807      PERFORM UNTIL WS-CTR-READ-MMASORT = 10000                    DC08C221
+00808         OR WS-IND-EOF-MMASORT-REACHED                             DC08C221
+00809            MOVE MMA-WTN-NPA       OF I-MMASORT-REC                DC08C221
+00810                                   TO LRN-WTN-NPA (LRN-IDX)        DC08C221
+00811            MOVE MMA-WTN-NXX       OF I-MMASORT-REC                DC08C221
+00812                                   TO LRN-WTN-NXX (LRN-IDX)        DC08C221
+00813            MOVE MMA-WTN-LOW-LINE  OF I-MMASORT-REC                DC08C221
+00814                                   TO LRN-WTN-LOW-LINE (LRN-IDX)   DC08C221
+00815            MOVE MMA-WTN-HIGH-LINE OF I-MMASORT-REC                DC08C221
+00816                                   TO LRN-WTN-HIGH-LINE (LRN-IDX)  DC08C221
+00817            MOVE MMA-CLLI-CD       OF I-MMASORT-REC                DC08C221
+00818                                   TO LRN-CLLI-CD (LRN-IDX)        DC08C221
+00819            MOVE MMA-LATA-CD       OF I-MMASORT-REC                DC08C221
+00820                                   TO LRN-LATA-CD (LRN-IDX)        DC08C221
+00821            MOVE MMA-LRN           OF I-MMASORT-REC                DC08C221
+00822                                   TO LRN-LRN (LRN-IDX)            DC08C221
+00823            MOVE MMA-MMA-CD        OF I-MMASORT-REC                DC08C221
+00824                                   TO LRN-MMA-CD (LRN-IDX)         DC08C221
+00825            MOVE MMA-MMA-STATE-CD  OF I-MMASORT-REC                DC08C221
+00826                                   TO LRN-MMA-STATE-CD (LRN-IDX)   DC08C221
+00827            SET LRN-IDX           UP BY 1                          DC08C221
+00828            PERFORM 1160-READ-MMASORT                              DC08C221
+00829               THRU 1160-READ-MMASORT-EXIT                         DC08C221
+00830      END-PERFORM.                                                 DC08C221
+00831                                                                   DC08C221
+00832      IF WS-CTR-READ-MMASORT LESS 10000                            DC08C221
+00833          DISPLAY ' NUMBER OF LRN TABLE ENTRIES = '                DC08C221
+00834             WS-CTR-READ-MMASORT                                   DC08C221
+00835          DISPLAY ' '                                              DC08C221
+00836          MOVE HIGH-VALUES        TO LRN-ENTRY (LRN-IDX)           DC08C221
+00837      ELSE                                                         DC08C221
+00838            MOVE WS-ERR-LRN-TABLE-OVERFLOW                         DC08C221
+00839                                  TO  WS-ERR-MESSAGE4              DC08C221
+00840            MOVE WS-IND-FILE-STATUS                                DC08C221
+00841                                  TO  WS-ERR-FILE-STATUS           DC08C221
+00842            PERFORM 9999-ABORT                                     DC08C221
+00843      END-IF.                                                      DC08C221
+00844                                                                   DC08C221
+00845  0200-BUILD-LRN-TABLE-EXIT.  EXIT.                                DC08C221
+00846                                                                   DC08C221
+00847  EJECT                                                            DC08C221
+00848 ***************************************************************** DC08C221
+00849 *                                                               * DC08C221
+00850 *                     1120-READ-WTNSL                           * DC08C221
+00851 *                                                               * DC08C221
+00852 * PURPOSE:   READ THE WTN SINGLE LINE FILE.   AT END OF         * DC08C221
+00853 *            FILE, IT SETS THE INDICATOR.                       * DC08C221
+00854 *                                                               * DC08C221
+00855 * CALLS:     9999-ABORT.                                        * DC08C221
+00856 *                                                               * DC08C221
+00857 * CALLED BY: 0010-INITIALIZATION                                * DC08C221
+00858 *            1210-WTN-SINGLE-PROCESS.                           * DC08C221
+00859 *                                                               * DC08C221
+00860 ***************************************************************** DC08C221
+00861                                                                   DC08C221
+00862  1120-READ-WTNSL.                                                 DC08C221
+00863                                                                   DC08C221
+00864      READ I-WTNSL                AT  END                          DC08C221
+00865            MOVE WS-CON-YES       TO  WS-IND-EOF-WTNSL.            DC08C221
+00866                                                                   DC08C221
+00867      IF WS-IND-EOF-WTNSL-REACHED                                  DC08C221
+00868         NEXT SENTENCE                                             DC08C221
+00869      ELSE                                                         DC08C221
+00870         IF WS-IND-STATUS-OK                                       DC08C221
+00871            ADD 1                 TO  WS-CTR-READ-WTNSL            DC08C221
+00872                                                                   DC08C221
+00873         ELSE                                                      DC08C221
+00874            MOVE WS-ERR-READ-WTNSL                                 DC08C221
+00875                                  TO  WS-ERR-MESSAGE4              DC08C221
+00876            MOVE WS-IND-FILE-STATUS                                DC08C221
+00877                                  TO  WS-ERR-FILE-STATUS           DC08C221
+00878            PERFORM 9999-ABORT                                     DC08C221
+00879         END-IF                                                    DC08C221
+00880      END-IF.                                                      DC08C221
+00881                                                                   DC08C221
+00882  1120-READ-WTNSL-EXIT.   EXIT.                                    DC08C221
+00883  EJECT                                                            DC08C221
+00884 ***************************************************************** DC08C221
+00885 *                                                               * DC08C221
+00886 *                     1130-READ-WTNML                           * DC08C221
+00887 *                                                               * DC08C221
+00888 * PURPOSE:   READ THE WTN MULTI-LINE FILE.    AT END OF         * DC08C221
+00889 *            FILE, IT SETS THE INDICATOR.                       * DC08C221
+00890 *                                                               * DC08C221
+00891 * CALLS:     9999-ABORT.                                        * DC08C221
+00892 *                                                               * DC08C221
+00893 * CALLED BY: 0010-INITIALIZATION                                * DC08C221
+00894 *            1220-WTN-MULTI-PROCESS.                            * DC08C221
+00895 *                                                               * DC08C221
+00896 ***************************************************************** DC08C221
+00897                                                                   DC08C221
+00898  1130-READ-WTNML.                                                 DC08C221
+00899                                                                   DC08C221
+00900      READ I-WTNML                AT  END                          DC08C221
+00901            MOVE WS-CON-YES       TO  WS-IND-EOF-WTNML.            DC08C221
+00902                                                                   DC08C221
+00903      IF WS-IND-EOF-WTNML-REACHED                                  DC08C221
+00904         NEXT SENTENCE                                             DC08C221
+00905      ELSE                                                         DC08C221
+00906         IF WS-IND-STATUS-OK                                       DC08C221
+00907            ADD 1                 TO  WS-CTR-READ-WTNML            DC08C221
+00908                                                                   DC08C221
+00909         ELSE                                                      DC08C221
+00910            MOVE WS-ERR-READ-WTNML                                 DC08C221
+00911                                  TO  WS-ERR-MESSAGE4              DC08C221
+00912            MOVE WS-IND-FILE-STATUS                                DC08C221
+00913                                  TO  WS-ERR-FILE-STATUS           DC08C221
+00914            PERFORM 9999-ABORT                                     DC08C221
+00915         END-IF                                                    DC08C221
+00916      END-IF.                                                      DC08C221
+00917                                                                   DC08C221
+00918  1130-READ-WTNML-EXIT.   EXIT.                                    DC08C221
+00919  EJECT                                                            DC08C221
+00920 ***************************************************************** DC08C221
+00921 *                                                               * DC08C221
+00922 *                     1140-READ-MMA                             * DC08C221
+00923 *                                                               * DC08C221
+00924 * PURPOSE:   READ THE MMA FILE. AT END OF FILE, SET THE         * DC08C221
+00925 *            INDICATOR.                                         * DC08C221
+00926 *                                                               * DC08C221
+00927 * CALLS:     9999-ABORT.                                        * DC08C221
+00928 *                                                               * DC08C221
+00929 * CALLED BY: 0010-INITIALIZATION                                * DC08C221
+00930 *            0100-BUILD-PSIMS-TABLE.                            * DC08C221
+00931 *                                                               * DC08C221
+00932 ***************************************************************** DC08C221
+00933                                                                   DC08C221
+00934  1140-READ-MMA.                                                   DC08C221
+00935                                                                   DC08C221
+00936      READ I-MMA                  AT  END                          DC08C221
+00937            MOVE WS-CON-YES       TO  WS-IND-EOF-MMA.              DC08C221
+00938                                                                   DC08C221
+00939      IF WS-IND-EOF-MMA-REACHED                                    DC08C221
+00940         NEXT SENTENCE                                             DC08C221
+00941      ELSE                                                         DC08C221
+00942         IF WS-IND-STATUS-OK                                       DC08C221
+00943            ADD 1                 TO  WS-CTR-READ-MMA              DC08C221
+00944                                                                   DC08C221
+00945         ELSE                                                      DC08C221
+00946            MOVE WS-ERR-READ-MMA                                   DC08C221
+00947                                  TO  WS-ERR-MESSAGE4              DC08C221
+00948            MOVE WS-IND-FILE-STATUS                                DC08C221
+00949                                  TO  WS-ERR-FILE-STATUS           DC08C221
+00950            PERFORM 9999-ABORT                                     DC08C221
+00951         END-IF                                                    DC08C221
+00952      END-IF.                                                      DC08C221
+00953                                                                   DC08C221
+00954  1140-READ-MMA-EXIT.   EXIT.                                      DC08C221
+00955  EJECT                                                            DC08C221
+00956 ***************************************************************** DC08C221
+00957 *                                                               * DC08C221
+00958 *                     1150-READ-ADDR                            * DC08C221
+00959 *                                                               * DC08C221
+00960 * PURPOSE:   READ THE BILLADDR FILE. AT END OF FILE, SET THE    * DC08C221
+00961 *            INDICATOR.                                         * DC08C221
+00962 *                                                               * DC08C221
+00963 * CALLS:     9999-ABORT.                                        * DC08C221
+00964 *                                                               * DC08C221
+00965 * CALLED BY: 0010-INITIALIZATION                                * DC08C221
+00966 *            1250-ADDR-PROCESS.                                 * DC08C221
+00967 *                                                               * DC08C221
+00968 ***************************************************************** DC08C221
+00969                                                                   DC08C221
+00970  1150-READ-ADDR.                                                  DC08C221
+00971                                                                   DC08C221
+00972      READ I-BILLADDR             AT  END                          DC08C221
+00973            MOVE WS-CON-YES       TO  WS-IND-EOF-ADDR.             DC08C221
+00974                                                                   DC08C221
+00975      IF WS-IND-EOF-ADDR-REACHED                                   DC08C221
+00976         NEXT SENTENCE                                             DC08C221
+00977      ELSE                                                         DC08C221
+00978         IF WS-IND-STATUS-OK                                       DC08C221
+00979            ADD 1                 TO  WS-CTR-READ-ADDR             DC08C221
+00980                                                                   DC08C221
+00981         ELSE                                                      DC08C221
+00982            MOVE WS-ERR-READ-ADDR                                  DC08C221
+00983                                  TO  WS-ERR-MESSAGE4              DC08C221
+00984            MOVE WS-IND-FILE-STATUS                                DC08C221
+00985                                  TO  WS-ERR-FILE-STATUS           DC08C221
+00986            PERFORM 9999-ABORT                                     DC08C221
+00987         END-IF                                                    DC08C221
+00988      END-IF.                                                      DC08C221
+00989                                                                   DC08C221
+00990  1150-READ-ADDR-EXIT.   EXIT.                                     DC08C221
+00991  EJECT                                                            DC08C221
+00992 ***************************************************************** DC08C221
+00993 *                                                               * DC08C221
+00994 *                     1160-READ-MMASORT                         * DC08C221
+00995 *                                                               * DC08C221
+00996 * PURPOSE:   READ THE SORTED MMA FILE. AT EOF, SET THE          * DC08C221
+00997 *            INDICATOR.                                         * DC08C221
+00998 *                                                               * DC08C221
+00999 * CALLS:     9999-ABORT.                                        * DC08C221
+01000 *                                                               * DC08C221
+01001 * CALLED BY: 0010-INITIALIZATION                                * DC08C221
+01002 *            0100-BUILD-PSIMS-TABLE.                            * DC08C221
+01003 *                                                               * DC08C221
+01004 ***************************************************************** DC08C221
+01005                                                                   DC08C221
+01006  1160-READ-MMASORT.                                               DC08C221
+01007                                                                   DC08C221
+01008      READ I-MMASORT              AT  END                          DC08C221
+01009            MOVE WS-CON-YES       TO  WS-IND-EOF-MMASORT.          DC08C221
+01010                                                                   DC08C221
+01011      IF WS-IND-EOF-MMASORT-REACHED                                DC08C221
+01012         NEXT SENTENCE                                             DC08C221
+01013      ELSE                                                         DC08C221
+01014         IF WS-IND-STATUS-OK                                       DC08C221
+01015            ADD 1                 TO  WS-CTR-READ-MMASORT          DC08C221
+01016                                                                   DC08C221
+01017         ELSE                                                      DC08C221
+01018            MOVE WS-ERR-READ-MMASORT                               DC08C221
+01019                                  TO  WS-ERR-MESSAGE4              DC08C221
+01020            MOVE WS-IND-FILE-STATUS                                DC08C221
+01021                                  TO  WS-ERR-FILE-STATUS           DC08C221
+01022            PERFORM 9999-ABORT                                     DC08C221
+01023         END-IF                                                    DC08C221
+01024      END-IF.                                                      DC08C221
+01025                                                                   DC08C221
+01026  1160-READ-MMASORT-EXIT.   EXIT.                                  DC08C221
+01027  EJECT                                                            DC08C221
+01028 ***************************************************************** DC08C221
+01029 *                                                               * DC08C221
+01030 *                     1200-WTN-COMPARE-PROCESS                  * DC08C221
+01031 *                                                               * DC08C221
+01032 * PURPOSE:   COMPARES RECORD KEYS FROM THE SINGLE AND MULTI     * DC08C221
+01033 *            LINE WTN FILES WHICH ARE BOTH SORTED IN ACCOUNT,   * DC08C221
+01034 *            WTN (KEY) ORDER. AN OUTPUT FILE IS PRODUCED,       * DC08C221
+01035 *            ALSO IN KEY ORDER WITH ONE RECORD FOR EACH KEY.    * DC08C221
+01036 *            INFO FROM THE MMA AND ADDR FILES IS ALSO ADDED     * DC08C221
+01037 *            TO EACH OUTPUT RECORD.                             * DC08C221
+01038 *            IF THE SAME KEY IS FOUND ON BOTH THE SINGLE        * DC08C221
+01039 *            AND MULTI-LINE FILES, THE PROGRAM ABORTS.          * DC08C221
+01040 *                                                               * DC08C221
+01041 * CALLS:     1210-WTN-SINGLE-PROCESS                            * DC08C221
+01042 *            1220-WTN-MULTI-PROCESS                             * DC08C221
+01043 *            9999-ABORT.                                        * DC08C221
+01044 *                                                               * DC08C221
+01045 * CALLED BY: 0000-MAINLINE.                                     * DC08C221
+01046 *                                                               * DC08C221
+01047 ***************************************************************** DC08C221
+01048                                                                   DC08C221
+01049  1200-WTN-COMPARE-PROCESS.                                        DC08C221
+01050                                                                   DC08C221
+01051      IF WTN-KEYGRP OF I-WTNSL-REC LESS                            DC08C221
+01052         WTN-KEYGRP OF I-WTNML-REC                                 DC08C221
+01053            PERFORM 1210-WTN-SINGLE-PROCESS                        DC08C221
+01054               THRU 1210-WTN-SINGLE-PROCESS-EXIT                   DC08C221
+01055                                                                   DC08C221
+01056      ELSE IF WTN-KEYGRP OF I-WTNSL-REC GREATER                    DC08C221
+01057         WTN-KEYGRP OF I-WTNML-REC                                 DC08C221
+01058            PERFORM 1220-WTN-MULTI-PROCESS                         DC08C221
+01059               THRU 1220-WTN-MULTI-PROCESS-EXIT                    DC08C221
+01060                                                                   DC08C221
+01061      ELSE                                                         DC08C221
+01062         MOVE WS-ERR-ACCT-PROCESS TO  WS-ERR-MESSAGE4              DC08C221
+01063         MOVE WTN-KEYGRP          OF  I-WTNSL                      DC08C221
+01064                                  TO  WS-ERR-KEYGRP                DC08C221
+01065         MOVE WS-ERR-KEYGRP-MSG   TO  WS-ERR-MESSAGE5              DC08C221
+01066         MOVE WS-IND-FILE-STATUS  TO  WS-ERR-FILE-STATUS           DC08C221
+01067         PERFORM 9999-ABORT                                        DC08C221
+01068      END-IF.                                                      DC08C221
+01069                                                                   DC08C221
+01070  1200-WTN-COMPARE-PROCESS-EXIT.   EXIT.                           DC08C221
+01071  EJECT                                                            DC08C221
+01072 ***************************************************************** DC08C221
+01073 *                                                               * DC08C221
+01074 *                     1210-WTN-SINGLE-PROCESS                   * DC08C221
+01075 *                                                               * DC08C221
+01076 * PURPOSE:   HANDLE PROCESSING FOR RECORDS FROM THE WTN         * DC08C221
+01077 *            SINGLE LINE FILE.                                  * DC08C221
+01078 *                                                               * DC08C221
+01079 * CALLS:     1120-READ-WTNSL                                    * DC08C221
+01080 *            1700-WTN-INIT-NEWWTN                               * DC08C221
+01081 *            1230-MMA-PROCESS                                   * DC08C221
+01082 *            1250-ADDR-PROCESS                                  * DC08C221
+01083 *            1710-WTN-MOVE-SINGLE                               * DC08C221
+01084 *            1810-WRITE-NEWWTN                                  * DC08C221
+01085 *                                                               * DC08C221
+01086 * CALLED BY: 1200-WTN-COMPARE-PROCESS                           * DC08C221
+01087 *            1300-WTN-END-PROCESS.                              * DC08C221
+01088 *                                                               * DC08C221
+01089 ***************************************************************** DC08C221
+01090                                                                   DC08C221
+01091  1210-WTN-SINGLE-PROCESS.                                         DC08C221
+01092                                                                   DC08C221
+01093      ADD 1                  TO  WS-CTR-SINGLE-ACCT.               DC08C221
+01094                                                                   DC08C221
+01095      IF WTN-WTN-TYPE-CD     OF I-WTNSL-REC = 'A' OR 'S'           DC08C221
+01096         PERFORM 1700-WTN-INIT-NEWWTN                              DC08C221
+01097            THRU 1700-WTN-INIT-NEWWTN-EXIT                         DC08C221
+01098         PERFORM 1710-WTN-MOVE-SINGLE                              DC08C221
+01099            THRU 1710-WTN-MOVE-SINGLE-EXIT                         DC08C221
+01100         PERFORM 1230-MMA-PROCESS                                  DC08C221
+01101            THRU 1230-MMA-PROCESS-EXIT                             DC08C221
+01102         IF WTN-RES-CD OF O-NEWWTN-REC                             DC08C221
+01103             PERFORM 1250-ADDR-PROCESS                             DC08C221
+01104                THRU 1250-ADDR-PROCESS-EXIT                        DC08C221
+01105         END-IF                                                    DC08C221
+01106         PERFORM 1810-WRITE-NEWWTN                                 DC08C221
+01107            THRU 1810-WRITE-NEWWTN-EXIT                            DC08C221
+01108      ELSE                                                         DC08C221
+01109         ADD 1                  TO WS-CTR-SINGLE-DISCARD           DC08C221
+01110      END-IF.                                                      DC08C221
+01111                                                                   DC08C221
+01112      PERFORM 1120-READ-WTNSL                                      DC08C221
+01113         THRU 1120-READ-WTNSL-EXIT.                                DC08C221
+01114                                                                   DC08C221
+01115  1210-WTN-SINGLE-PROCESS-EXIT.   EXIT.                            DC08C221
+01116  EJECT                                                            DC08C221
+01117 ***************************************************************** DC08C221
+01118 *                                                               * DC08C221
+01119 *                     1220-WTN-MULTI-PROCESS                    * DC08C221
+01120 *                                                               * DC08C221
+01121 * PURPOSE:   HANDLE PROCESSING FOR RECORDS FROM THE WTN         * DC08C221
+01122 *            MULTI LINE FILE.                                   * DC08C221
+01123 *                                                               * DC08C221
+01124 * CALLS:     1130-READ-WTNML                                    * DC08C221
+01125 *            1230-MMA-PROCESS                                   * DC08C221
+01126 *            1250-ADDR-PROCESS                                  * DC08C221
+01127 *            1700-WTN-INIT-NEWWTN                               * DC08C221
+01128 *            1720-WTN-MOVE-MULTI                                * DC08C221
+01129 *            1810-WRITE-NEWWTN.                                 * DC08C221
+01130 *                                                               * DC08C221
+01131 * CALLED BY: 1200-WTN-COMPARE-PROCESS                           * DC08C221
+01132 *            1300-WTN-END-PROCESS.                              * DC08C221
+01133 *                                                               * DC08C221
+01134 ***************************************************************** DC08C221
+01135                                                                   DC08C221
+01136  1220-WTN-MULTI-PROCESS.                                          DC08C221
+01137                                                                   DC08C221
+01138      ADD 1                     TO  WS-CTR-MULTI-ACCT.             DC08C221
+01139                                                                   DC08C221
+01140      PERFORM 1700-WTN-INIT-NEWWTN                                 DC08C221
+01141         THRU 1700-WTN-INIT-NEWWTN-EXIT.                           DC08C221
+01142                                                                   DC08C221
+01143      MOVE ' '                    TO WS-WTN-TYPE-CD.               DC08C221
+01144                                                                   DC08C221
+01145      MOVE WTN-KEYGRP             OF I-WTNML-REC                   DC08C221
+01146        TO WTN-KEYGRP             OF O-NEWWTN-REC.                 DC08C221
+01147      MOVE WTN-EXTRACT-DATE       OF I-WTNML-REC                   DC08C221
+01148        TO WTN-EXTRACT-DATE       OF O-NEWWTN-REC.                 DC08C221
+01149                                                                   DC08C221
+01150      MOVE WTN-NPA                OF I-WTNML-REC                   DC08C221
+01151        TO WTN-ACCT-NPA           OF O-NEWWTN-REC.                 DC08C221
+01152      MOVE WTN-NXX                OF I-WTNML-REC                   DC08C221
+01153        TO WTN-ACCT-NXX           OF O-NEWWTN-REC.                 DC08C221
+01154                                                                   DC08C221
+01155      PERFORM 1720-WTN-MOVE-MULTI                                  DC08C221
+01156         THRU 1720-WTN-MOVE-MULTI-EXIT                             DC08C221
+01157            UNTIL WTN-KEYGRP OF I-WTNML-REC                        DC08C221
+01158               NOT = WTN-KEYGRP OF O-NEWWTN-REC                    DC08C221
+01159                   OR WS-IND-EOF-WTNML-REACHED.                    DC08C221
+01160                                                                   DC08C221
+01161      IF WS-WTN-TYPE-CD-DISCARD                                    DC08C221
+01162         ADD 1                  TO WS-CTR-MULTI-DISCARD            DC08C221
+01163      ELSE                                                         DC08C221
+01164         MOVE WS-WTN-TYPE-CD                                       DC08C221
+01165                           TO WTN-WTN-TYPE-CD OF O-NEWWTN-REC      DC08C221
+01166         PERFORM 1230-MMA-PROCESS                                  DC08C221
+01167            THRU 1230-MMA-PROCESS-EXIT                             DC08C221
+01168         IF WTN-RES-CD OF O-NEWWTN-REC                             DC08C221
+01169            PERFORM 1250-ADDR-PROCESS                              DC08C221
+01170               THRU 1250-ADDR-PROCESS-EXIT                         DC08C221
+01171         END-IF                                                    DC08C221
+01172         PERFORM 1810-WRITE-NEWWTN                                 DC08C221
+01173            THRU 1810-WRITE-NEWWTN-EXIT                            DC08C221
+01174      END-IF.                                                      DC08C221
+01175                                                                   DC08C221
+01176  1220-WTN-MULTI-PROCESS-EXIT.   EXIT.                             DC08C221
+01177  EJECT                                                            DC08C221
+01178 ***************************************************************** DC08C221
+01179 *                                                               * DC08C221
+01180 *                     1230-MMA-PROCESS                          * DC08C221
+01181 *                                                               * DC08C221
+01182 * PURPOSE:   IF THE WTN RECORD HAS SPACES IN THE LNP-SERVING-   * DC08C221
+01183 *            NPA FIELD, USE THE WTN TO LOOK UP THE CLLI FIELDS  * DC08C221
+01184 *            IN THE MMA TABLE. ELSE USE THE SERVING-NPA, NXX    * DC08C221
+01185 *            TO FIND THE CLLI FIELDS IN THE LRN TABLE.          * DC08C221
+01186 *                                                               * DC08C221
+01187 * CALLS:     1231-SEARCH-PSIMS-TABLE                            * DC08C221
+01188 *            1240-SEARCH-LRN-TABLE                              * DC08C221
+01189 *            9999-ABORT.                                        * DC08C221
+01190 *                                                               * DC08C221
+01191 * CALLED BY: 1210-WTN-SINGLE-PROCESS                            * DC08C221
+01192 *            1220-WTN-MULTI-PROCESS.                            * DC08C221
+01193 *                                                               * DC08C221
+01194 ***************************************************************** DC08C221
+01195  1230-MMA-PROCESS.                                                DC08C221
+01196                                                                   DC08C221
+01197       IF WTN-LNP-SERVING-NPA OF O-NEWWTN = SPACES                 DC08C221
+01198          MOVE WTN-WTN-NPA            OF O-NEWWTN                  DC08C221
+01199            TO HOLD-MMA-NPA                                        DC08C221
+01200          MOVE WTN-WTN-NXX            OF O-NEWWTN                  DC08C221
+01201            TO HOLD-MMA-NXX                                        DC08C221
+01202          ADD 1           TO WS-CTR-PSIMS                          DC08C221
+01203          PERFORM 1231-SEARCH-PSIMS-TABLE                          DC08C221
+01204             THRU 1231-SEARCH-PSIMS-TABLE-EXIT                     DC08C221
+01205       ELSE                                                        DC08C221
+01206          MOVE WTN-LNP-SERVING-NPA    OF O-NEWWTN                  DC08C221
+01207            TO HOLD-LRN-NPA                                        DC08C221
+01208          MOVE WTN-LNP-SERVING-NXX    OF O-NEWWTN                  DC08C221
+01209            TO HOLD-LRN-NXX                                        DC08C221
+01210          ADD 1           TO WS-CTR-LRN                            DC08C221
+01211          PERFORM 1240-SEARCH-LRN-TABLE                            DC08C221
+01212             THRU 1240-SEARCH-LRN-TABLE-EXIT                       DC08C221
+01213       END-IF.                                                     DC08C221
+01214                                                                   DC08C221
+01215  1230-MMA-PROCESS-EXIT.  EXIT.                                    DC08C221
+01216  EJECT                                                            DC08C221
+01217 ***************************************************************** DC08C221
+01218 *                                                               * DC08C221
+01219 *                     1231-SEARCH-PSIMS-TABLE                   * DC08C221
+01220 *                                                               * DC08C221
+01221 * PURPOSE:   IF THE CURRENT WTN HAS THE SAME NPA, NXX AS        * DC08C221
+01222 *            THE PREVIOUS WTN, AND THE LINE IS WITHIN THE       * DC08C221
+01223 *            RANGE OF THE PREVIOUS LINE RANGE, USE THE          * DC08C221
+01224 *            CURRENT TABLE ENTRY TO ADD THE CLLI INFO TO THE    * DC08C221
+01225 *            OUTPUT RECORD.                                     * DC08C221
+01226 *            ELSE, PERFORM A SERIAL SERCH OF THE PSIMS TABLE    * DC08C221
+01227 *            TO FIND THE ENTRY MATCHING THE NPA AND NXX OF THE  * DC08C221
+01228 *            CURRENT RECORD. IF NPA AND NXX ARE FOUND, CHECK    * DC08C221
+01229 *            THE LINE NUMBER AGAINST THE HIGH-LOW RANGE         * DC08C221
+01230 *                                                               * DC08C221
+01231 * CALLS:     1232-CHECK-LINE.                                   * DC08C221
+01232 *                                                               * DC08C221
+01233 * CALLED BY: 1230-MMA-PROCESS.                                  * DC08C221
+01234 *                                                               * DC08C221
+01235 ***************************************************************** DC08C221
+01236                                                                   DC08C221
+01237  1231-SEARCH-PSIMS-TABLE.                                         DC08C221
+01238                                                                   DC08C221
+01239       IF PST-WORKING-TELEPHONE-NBR-KEY (MMA-IDX) =                DC08C221
+01240          HOLD-MMA-KEY AND (WTN-WTN-LINE OF O-NEWWTN               DC08C221
+01241          NOT LESS PST-WTN-LOW-LINE (MMA-IDX)                      DC08C221
+01242             AND WTN-WTN-LINE OF O-NEWWTN                          DC08C221
+01243          NOT GREATER PST-WTN-HIGH-LINE (MMA-IDX))                 DC08C221
+01244              MOVE 'F' TO WS-IND-MMA-TABLE-SWITCH                  DC08C221
+01245       ELSE                                                        DC08C221
+01246           MOVE 'Y'                 TO WS-IND-MMA-TABLE-SWITCH     DC08C221
+01247           SET MMA-IDX              TO 1                           DC08C221
+01248                                                                   DC08C221
+01249           SEARCH PSIMS-ENTRY                                      DC08C221
+01250              AT END                                               DC08C221
+01251                 MOVE 'N'             TO WS-IND-MMA-TABLE-SWITCH   DC08C221
+01252              WHEN PST-WORKING-TELEPHONE-NBR-KEY (MMA-IDX) =       DC08C221
+01253                 HOLD-MMA-KEY                                      DC08C221
+01254                    CONTINUE                                       DC08C221
+01255       END-IF.                                                     DC08C221
+01256                                                                   DC08C221
+01257       IF WS-IND-MMA-TBL-ENTRY-NOT-FOUND                           DC08C221
+01258          NEXT SENTENCE                                            DC08C221
+01259       ELSE PERFORM 1232-CHECK-LINE                                DC08C221
+01260               THRU 1232-CHECK-LINE-EXIT                           DC08C221
+01261          UNTIL WS-IND-MMA-MATCH-FOUND                             DC08C221
+01262             OR PST-WORKING-TELEPHONE-NBR-KEY (MMA-IDX)            DC08C221
+01263                NOT = HOLD-MMA-KEY                                 DC08C221
+01264       END-IF.                                                     DC08C221
+01265                                                                   DC08C221
+01266       IF WS-IND-MMA-MATCH-FOUND                                   DC08C221
+01267          MOVE PST-CLLI-CD       (MMA-IDX) TO WTN-CLLI-CD          DC08C221
+01268          MOVE PST-LATA-CD       (MMA-IDX) TO WTN-LATA-CD          DC08C221
+01269          MOVE PST-MMA-CD        (MMA-IDX) TO WTN-MMA-CD           DC08C221
+01270          MOVE PST-MMA-STATE-CD  (MMA-IDX) TO WTN-MMA-STATE-CD     DC08C221
+01271          MOVE PST-CLLI-STATE-CD (MMA-IDX) TO WTN-CLLI-STATE-CD    DC08C221
+01272       ELSE                                                        DC08C221
+01273          ADD 1                   TO  WS-CTR-MISSING-MMA           DC08C221
+01274          IF WS-CTR-MISSING-MMA LESS 11                            DC08C221
+01275             DISPLAY WS-ERR-UNEXPECTED                             DC08C221
+01276                WS-ERR-MISSING-MMA                                 DC08C221
+01277                WTN-ACCTNO OF  O-NEWWTN  ' '                       DC08C221
+01278                WTN-WORKING-TELEPHONE-NBR OF O-NEWWTN              DC08C221
+01279          END-IF                                                   DC08C221
+01280       END-IF.                                                     DC08C221
+01281                                                                   DC08C221
+01282  1231-SEARCH-PSIMS-TABLE-EXIT.  EXIT.                             DC08C221
+01283  EJECT                                                            DC08C221
+01284 ***************************************************************** DC08C221
+01285 *                                                               * DC08C221
+01286 *                     1232-CHECK-LINE                           * DC08C221
+01287 *                                                               * DC08C221
+01288 * PURPOSE:   IF AN ENTRY MATCHING THE NPA AND NXX OF THE        * DC08C221
+01289 *            CURRENT RECORD IS FOUND ON THE PSIMS TABLE,        * DC08C221
+01290 *            THE LINE NUMBER IS CHECKED TO SEE IF IT FALLS      * DC08C221
+01291 *            BETWEEN THE HIGH AND LOW RANGE ON THE ENTRY.       * DC08C221
+01292 *            IF NOT, THE NEXT TABLE ENTRY IS CHECK UNTIL        * DC08C221
+01293 *            THE RANGE IS FOUND, OR THE NPA-NXX DO NOT          * DC08C221
+01294 *            MATCH THE CURRENT RECORD.                          * DC08C221
+01295 *                                                               * DC08C221
+01296 * CALLS:     NONE.                                              * DC08C221
+01297 *                                                               * DC08C221
+01298 * CALLED BY: 1231-SEARCH-PSIMS-TABLE.                           * DC08C221
+01299 *                                                               * DC08C221
+01300 ***************************************************************** DC08C221
+01301                                                                   DC08C221
+01302  1232-CHECK-LINE.                                                 DC08C221
+01303                                                                   DC08C221
+01304       IF WTN-WTN-LINE OF O-NEWWTN NOT LESS                        DC08C221
+01305          PST-WTN-LOW-LINE (MMA-IDX) AND NOT GREATER               DC08C221
+01306          PST-WTN-HIGH-LINE (MMA-IDX)                              DC08C221
+01307                MOVE 'F'    TO WS-IND-MMA-TABLE-SWITCH             DC08C221
+01308       ELSE SET MMA-IDX     UP BY 1                                DC08C221
+01309       END-IF.                                                     DC08C221
+01310                                                                   DC08C221
+01311  1232-CHECK-LINE-EXIT.  EXIT.                                     DC08C221
+01312  EJECT                                                            DC08C221
+01313 ***************************************************************** DC08C221
+01314 *                                                               * DC08C221
+01315 *                     1240-SEARCH-LRN-TABLE                     * DC08C221
+01316 *                                                               * DC08C221
+01317 * PURPOSE:   BINARY SEARCH OF THE LRN TABLE TO FIND             * DC08C221
+01318 *            ENTRY MATCHING THE SERVING NPA AND NXX OF THE      * DC08C221
+01319 *            CURRENT RECORD.                                    * DC08C221
+01320 *                                                               * DC08C221
+01321 * CALLS:     1232-CHECK-LINE.                                   * DC08C221
+01322 *                                                               * DC08C221
+01323 * CALLED BY: 1230-MMA-PROCESS.                                  * DC08C221
+01324 *                                                               * DC08C221
+01325 ***************************************************************** DC08C221
+01326                                                                   DC08C221
+01327  1240-SEARCH-LRN-TABLE.                                           DC08C221
+01328                                                                   DC08C221
+01329       SET LRN-IDX              TO 1.                              DC08C221
+01330                                                                   DC08C221
+01331       SEARCH ALL LRN-ENTRY                                        DC08C221
+01332          AT END                                                   DC08C221
+01333             MOVE 'N'           TO WS-IND-LRN-TABLE-SWITCH         DC08C221
+01334          WHEN LRN-LRN (LRN-IDX) =                                 DC08C221
+01335             HOLD-LRN-LRN                                          DC08C221
+01336                MOVE 'Y'        TO WS-IND-LRN-TABLE-SWITCH.        DC08C221
+01337                                                                   DC08C221
+01338       IF WS-IND-LRN-TBL-ENTRY-FOUND                               DC08C221
+01339          MOVE LRN-CLLI-CD       (LRN-IDX) TO WTN-CLLI-CD          DC08C221
+01340          MOVE LRN-LATA-CD       (LRN-IDX) TO WTN-LATA-CD          DC08C221
+01341          MOVE LRN-MMA-CD        (LRN-IDX) TO WTN-MMA-CD           DC08C221
+01342          MOVE LRN-MMA-STATE-CD  (LRN-IDX) TO WTN-MMA-STATE-CD     DC08C221
+01343          MOVE LRN-CLLI-STATE-CD (LRN-IDX) TO WTN-CLLI-STATE-CD    DC08C221
+01344       ELSE                                                        DC08C221
+01345          ADD 1                   TO  WS-CTR-MISSING-MMASORT       DC08C221
+01346          IF WS-CTR-MISSING-MMASORT LESS 11                        DC08C221
+01347             DISPLAY WS-ERR-UNEXPECTED                             DC08C221
+01348                WS-ERR-MISSING-MMASORT                             DC08C221
+01349                WTN-ACCTNO OF  O-NEWWTN  ' '                       DC08C221
+01350                WTN-WORKING-TELEPHONE-NBR OF O-NEWWTN ' '          DC08C221
+01351                HOLD-LRN-LRN                                       DC08C221
+01352          END-IF                                                   DC08C221
+01353       END-IF.                                                     DC08C221
+01354                                                                   DC08C221
+01355  1240-SEARCH-LRN-TABLE-EXIT.  EXIT.                               DC08C221
+01356  EJECT                                                            DC08C221
+01357 ***************************************************************** DC08C221
+01358 *                                                               * DC08C221
+01359 *                     1250-ADDR-PROCESS                         * DC08C221
+01360 *                                                               * DC08C221
+01361 * PURPOSE:   CHECKS TO SEE IF ACCOUNT ON CURRENT ADDR RECORD    * DC08C221
+01362 *            = ACCOUNT ON CURRENT RECORD BEING PROCESSED.       * DC08C221
+01363 *            IF NOT, READ UNTIL ACCT IS FOUND AND THEN MOVE     * DC08C221
+01364 *            ADDR FIELDS TO OUTPUT. ELSE PRODUCE ERROR MESSAGE. * DC08C221
+01365 *                                                               * DC08C221
+01366 * CALLS:     1150-READ-ADDR                                     * DC08C221
+01367 *            1740-WTN-MOVE-ADDR                                 * DC08C221
+01368 *            9999-ABORT.                                        * DC08C221
+01369 *                                                               * DC08C221
+01370 * CALLED BY: 1210-WTN-SINGLE-PROCESS                            * DC08C221
+01371 *            1220-WTN-MULTI-PROCESS                             * DC08C221
+01372 *                                                               * DC08C221
+01373 ***************************************************************** DC08C221
+01374  1250-ADDR-PROCESS.                                               DC08C221
+01375                                                                   DC08C221
+01376       MOVE WTN-NPA               OF O-NEWWTN                      DC08C221
+01377                                  TO HOLD-NPA.                     DC08C221
+01378       MOVE WTN-NXX               OF O-NEWWTN                      DC08C221
+01379                                  TO HOLD-NXX.                     DC08C221
+01380       MOVE WTN-LINE              OF O-NEWWTN                      DC08C221
+01381                                  TO HOLD-LINE.                    DC08C221
+01382       MOVE WTN-CUST-CD           OF O-NEWWTN                      DC08C221
+01383                                  TO HOLD-CUST-CD.                 DC08C221
+01384                                                                   DC08C221
+01385       PERFORM 1150-READ-ADDR                                      DC08C221
+01386          THRU 1150-READ-ADDR-EXIT                                 DC08C221
+01387             UNTIL (ADDR-ACCTNO GREATER OR EQUAL                   WR193027
+01388                HOLD-ACCT-WTN-KEY)                                 DC08C221
+01389                   OR WS-IND-EOF-ADDR-REACHED.                     DC08C221
+01390                                                                   DC08C221
+01391       IF ADDR-ACCTNO = HOLD-ACCT-WTN-KEY                          WR193027
+01392          PERFORM 1740-WTN-MOVE-ADDR                               DC08C221
+01393             THRU 1740-WTN-MOVE-ADDR-EXIT                          DC08C221
+01394       ELSE                                                        DC08C221
+01395          ADD 1                   TO  WS-CTR-MISSING-ADDR          DC08C221
+01396          IF WS-CTR-MISSING-ADDR LESS 11                           DC08C221
+01397             DISPLAY WS-ERR-UNEXPECTED                             DC08C221
+01398                WS-ERR-MISSING-ADDR                                DC08C221
+01399                WTN-ACCTNO OF  O-NEWWTN  ' '                       DC08C221
+01400                WTN-WORKING-TELEPHONE-NBR OF O-NEWWTN              DC08C221
+01401          END-IF                                                   DC08C221
+01402       END-IF.                                                     DC08C221
+01403                                                                   DC08C221
+01404  1250-ADDR-PROCESS-EXIT.   EXIT.                                  DC08C221
+01405  EJECT                                                            DC08C221
+01406 ***************************************************************** DC08C221
+01407 *                                                               * DC08C221
+01408 *                     1300-WTN-END-PROCESS                      * DC08C221
+01409 *                                                               * DC08C221
+01410 * PURPOSE:   CHECKS TO SEE IF BOTH SINGLE AND MULTI INPUT       * DC08C221
+01411 *            FILES ARE AT EOF. IF NOT PERFORM PROCESSING        * DC08C221
+01412 *            TAKES PLACE UNTIL BOTH FILES ARE AT EOF.           * DC08C221
+01413 *            CLOSES ALL FILES.                                  * DC08C221
+01414 *                                                               * DC08C221
+01415 * CALLS:     1210-WTN-SINGLE-PROCESS                            * DC08C221
+01416 *            1220-WTN-MULTI-PROCESS.                            * DC08C221
+01417 *                                                               * DC08C221
+01418 * CALLED BY: 0000-MAINLINE.                                     * DC08C221
+01419 *                                                               * DC08C221
+01420 ***************************************************************** DC08C221
+01421                                                                   DC08C221
+01422  1300-WTN-END-PROCESS.                                            DC08C221
+01423                                                                   DC08C221
+01424      IF WS-IND-EOF-WTNSL-NOT-REACHED                              DC08C221
+01425         PERFORM 1210-WTN-SINGLE-PROCESS                           DC08C221
+01426            THRU 1210-WTN-SINGLE-PROCESS-EXIT                      DC08C221
+01427               UNTIL WS-IND-EOF-WTNSL-REACHED                      DC08C221
+01428      END-IF.                                                      DC08C221
+01429                                                                   DC08C221
+01430      IF WS-IND-EOF-WTNML-NOT-REACHED                              DC08C221
+01431         PERFORM 1220-WTN-MULTI-PROCESS                            DC08C221
+01432            THRU 1220-WTN-MULTI-PROCESS-EXIT                       DC08C221
+01433               UNTIL WS-IND-EOF-WTNML-REACHED                      DC08C221
+01434      END-IF.                                                      DC08C221
+01435                                                                   DC08C221
+01436      CLOSE            I-WTNSL                                     DC08C221
+01437                       I-WTNML                                     DC08C221
+01438                       I-MMA                                       DC08C221
+01439                       I-MMASORT                                   DC08C221
+01440                       I-BILLADDR                                  DC08C221
+01441                       O-NEWWTN.                                   DC08C221
+01442                                                                   DC08C221
+01443  1300-WTN-END-PROCESS-EXIT.   EXIT.                               DC08C221
+01444  EJECT                                                            DC08C221
+01445 ***************************************************************** DC08C221
+01446 *                                                               * DC08C221
+01447 *                     1700-WTN-INIT-NEWWTN                      * DC08C221
+01448 *                                                               * DC08C221
+01449 * PURPOSE:   MOVES INITIAL VALUE OF 'N' TO ALL FIELDS.          * DC08C221
+01450 *            CD FIELDS AND DATE FIELDS ARE THEN SET TO SPACES   * DC08C221
+01451 *            OR ZEROS.                                          * DC08C221
+01452 *                                                               * DC08C221
+01453 * CALLS:     NONE.                                              * DC08C221
+01454 *                                                               * DC08C221
+01455 * CALLED BY: 1210-WTN-SINGLE-PROCESS                            * DC08C221
+01456 *            1220-WTN-MULTI-PROCESS.                            * DC08C221
+01457 *                                                               * DC08C221
+01458 ***************************************************************** DC08C221
+01459  1700-WTN-INIT-NEWWTN.                                            DC08C221
+01460                                                                   DC08C221
+01461      MOVE ALL 'N'                TO O-NEWWTN-REC.                 DC08C221
+01462                                                                   DC08C221
+01463      MOVE SPACE                  TO WTN-KEYGRP                    DC08C221
+01464                                  OF O-NEWWTN-REC.                 DC08C221
+01465      MOVE 0                      TO WTN-CONNECT-DATE              DC08C221
+01466                                  OF O-NEWWTN-REC.                 DC08C221
+01467      MOVE 0                      TO WTN-EXTRACT-DATE              DC08C221
+01468                                  OF O-NEWWTN-REC.                 DC08C221
+01469      MOVE SPACE                  TO WTN-RES-BUS-CD                DC08C221
+01470                                  OF O-NEWWTN-REC.                 DC08C221
+01471      MOVE SPACE                  TO WTN-ACCT-STATUS               DC08C221
+01472                                  OF O-NEWWTN-REC.                 DC08C221
+01473      MOVE SPACE                  TO WTN-SUPPRESSION-CD            DC08C221
+01474                                  OF O-NEWWTN-REC.                 DC08C221
+01475      MOVE SPACE                  TO WTN-PUB-TYPE-CD               DC08C221
+01476                                  OF O-NEWWTN-REC.                 DC08C221
+01477      MOVE 0                      TO WTN-RAO                       DC08C221
+01478                                  OF O-NEWWTN-REC.                 DC08C221
+01479      MOVE SPACE                  TO WTN-ACCT-NPA                  DC08C221
+01480                                  OF O-NEWWTN-REC.                 DC08C221
+01481      MOVE SPACE                  TO WTN-ACCT-NXX                  DC08C221
+01482                                  OF O-NEWWTN-REC.                 DC08C221
+01483      MOVE SPACE                  TO WTN-BASIC-CLASS-SVC           DC08C221
+01484                                  OF O-NEWWTN-REC.                 DC08C221
+01485      MOVE SPACE                  TO WTN-WTN-TYPE-CD               DC08C221
+01486                                  OF O-NEWWTN-REC.                 DC08C221
+01487      MOVE SPACE                  TO WTN-CLLI-CD                   DC08C221
+01488                                  OF O-NEWWTN-REC.                 DC08C221
+01489      MOVE SPACE                  TO WTN-LATA-CD                   DC08C221
+01490                                  OF O-NEWWTN-REC.                 DC08C221
+01491      MOVE SPACE                  TO WTN-MMA-CD                    DC08C221
+01492                                  OF O-NEWWTN-REC.                 DC08C221
+01493      MOVE SPACE                  TO WTN-MMA-STATE-CD              DC08C221
+01494                                  OF O-NEWWTN-REC.                 DC08C221
+01495      MOVE SPACE                  TO WTN-CLLI-STATE-CD             DC08C221
+01496                                  OF O-NEWWTN-REC.                 DC08C221
+01497      MOVE SPACE                  TO WTN-BA-DMA-CD                 DC08C221
+01498                                  OF O-NEWWTN-REC.                 DC08C221
+01499      MOVE SPACE                  TO WTN-BA-ADI-CD                 DC08C221
+01500                                  OF O-NEWWTN-REC.                 DC08C221
+01501      MOVE SPACE                  TO WTN-BA-CMSA-CD                DC08C221
+01502                                  OF O-NEWWTN-REC.                 DC08C221
+01503      MOVE SPACE                  TO WTN-BA-MSA-CD                 DC08C221
+01504                                  OF O-NEWWTN-REC.                 DC08C221
+01505      MOVE SPACE                  TO WTN-BA-STATE-FIPS-CD          DC08C221
+01506                                  OF O-NEWWTN-REC.                 DC08C221
+01507      MOVE SPACE                  TO WTN-BA-COUNTY-FIPS-CD         DC08C221
+01508                                  OF O-NEWWTN-REC.                 DC08C221
+01509      MOVE SPACE                  TO WTN-BA-CENSUS-TRACT           DC08C221
+01510                                  OF O-NEWWTN-REC.                 DC08C221
+01511      MOVE SPACE                  TO WTN-BA-BLOCK-GROUP            DC08C221
+01512                                  OF O-NEWWTN-REC.                 DC08C221
+01513      MOVE SPACE                  TO WTN-NPA-STATE-CD              DC08C221
+01514                                  OF O-NEWWTN-REC.                 DC08C221
+01515      MOVE SPACE                  TO WTN-BUS-UNIT-CD               DC08C221
+01516                                  OF O-NEWWTN-REC.                 DC08C221
+01517      MOVE SPACE                  TO WTN-INTER-SUBSEG-CD-1         DC08C221
+01518                                  OF O-NEWWTN-REC.                 DC08C221
+01519      MOVE SPACE                  TO WTN-INTER-SUBSEG-CD-2         DC08C221
+01520                                  OF O-NEWWTN-REC.                 DC08C221
+01521      MOVE '0'                    TO WTN-AREACP-CD                 DC08C221
+01522                                  OF O-NEWWTN-REC.                 DC08C221
+01523      MOVE 0                      TO WTN-MFD-QN                    DC08C221
+01524                                  OF O-NEWWTN-REC.                 DC08C221
+01525      MOVE SPACE                  TO WTN-INTER-LATA-PIC            DC08C221
+01526                                  OF O-NEWWTN-REC.                 DC08C221
+01527      MOVE SPACE                  TO WTN-INTRA-LATA-PIC            DC08C221
+01528                                  OF O-NEWWTN-REC.                 DC08C221
+01529      MOVE SPACE                  TO WTN-ACCT-TYPE-CD              DC08C221
+01530                                  OF O-NEWWTN-REC.                 DC08C221
+01531                                                                   DC08C221
+01532      MOVE SPACE                  TO WTN-LNP-SERVING-NPA           DC08C221
+01533                                  OF O-NEWWTN-REC.                 DC08C221
+01534      MOVE SPACE                  TO WTN-LNP-SERVING-NXX           DC08C221
+01535                                  OF O-NEWWTN-REC.                 DC08C221
+01536      MOVE SPACE                  TO WTN-LNP-CD                    DC08C221
+01537                                  OF O-NEWWTN-REC.                 DC08C221
+01538      MOVE SPACE                  TO WTN-SA-DMA-CD                 DC08C221
+01539                                  OF O-NEWWTN-REC.                 DC08C221
+01540      MOVE SPACE                  TO WTN-SA-ADI-CD                 DC08C221
+01541                                  OF O-NEWWTN-REC.                 DC08C221
+01542      MOVE SPACE                  TO WTN-SA-CMSA-CD                DC08C221
+01543                                  OF O-NEWWTN-REC.                 DC08C221
+01544      MOVE SPACE                  TO WTN-SA-MSA-CD                 DC08C221
+01545                                  OF O-NEWWTN-REC.                 DC08C221
+01546      MOVE SPACE                  TO WTN-SA-STATE-FIPS-CD          DC08C221
+01547                                  OF O-NEWWTN-REC.                 DC08C221
+01548      MOVE SPACE                  TO WTN-SA-COUNTY-FIPS-CD         DC08C221
+01549                                  OF O-NEWWTN-REC.                 DC08C221
+01550      MOVE SPACE                  TO WTN-SA-CENSUS-TRACT           DC08C221
+01551                                  OF O-NEWWTN-REC.                 DC08C221
+01552      MOVE SPACE                  TO WTN-SA-BLOCK-GROUP            DC08C221
+01553                                  OF O-NEWWTN-REC.                 DC08C221
+01554                                                                   DC08C221
+01555  1700-WTN-INIT-NEWWTN-EXIT.   EXIT.                               DC08C221
+01556  EJECT                                                            DC08C221
+01557 ***************************************************************** DC08C221
+01558 *                                                               * DC08C221
+01559 *                     1710-WTN-MOVE-SINGLE                      * DC08C221
+01560 *                                                               * DC08C221
+01561 * PURPOSE:   MOVES DATA FROM THE WTN SINGLE LINE RECORD         * DC08C221
+01562 *            TO THE OUTPUT NEW WTN RECORD.                      * DC08C221
+01563 *                                                               * DC08C221
+01564 * CALLS:     NONE.                                              * DC08C221
+01565 *                                                               * DC08C221
+01566 * CALLED BY: 1210-WTN-SINGLE-PROCESS.                           * DC08C221
+01567 *                                                               * DC08C221
+01568 ***************************************************************** DC08C221
+01569  1710-WTN-MOVE-SINGLE.                                            DC08C221
+01570                                                                   DC08C221
+01571      MOVE WTN-KEYGRP                 OF I-WTNSL-REC               DC08C221
+01572        TO WTN-KEYGRP                 OF O-NEWWTN-REC.             DC08C221
+01573                                                                   DC08C221
+01574      MOVE WTN-EXTRACT-DATE           OF I-WTNSL-REC               DC08C221
+01575        TO WTN-EXTRACT-DATE           OF O-NEWWTN-REC.             DC08C221
+01576                                                                   DC08C221
+01577        MOVE WTN-RES-BUS-CD           OF I-WTNSL-REC               DC08C221
+01578          TO WTN-RES-BUS-CD           OF O-NEWWTN-REC.             DC08C221
+01579        MOVE WTN-ACCT-STATUS          OF I-WTNSL-REC               DC08C221
+01580          TO WTN-ACCT-STATUS          OF O-NEWWTN-REC.             DC08C221
+01581        MOVE WTN-SUPPRESSION-CD       OF I-WTNSL-REC               DC08C221
+01582          TO WTN-SUPPRESSION-CD       OF O-NEWWTN-REC.             DC08C221
+01583        MOVE WTN-CPNI-RESTRIC-IND     OF I-WTNSL-REC               DC08C221
+01584          TO WTN-CPNI-RESTRIC-IND     OF O-NEWWTN-REC.             DC08C221
+01585        MOVE WTN-PUB-TYPE-CD          OF I-WTNSL-REC               DC08C221
+01586          TO WTN-PUB-TYPE-CD          OF O-NEWWTN-REC.             DC08C221
+01587        MOVE WTN-RAO                  OF I-WTNSL-REC               DC08C221
+01588          TO WTN-RAO                  OF O-NEWWTN-REC.             DC08C221
+01589        MOVE WTN-NPA                  OF I-WTNSL-REC               DC08C221
+01590          TO WTN-ACCT-NPA             OF O-NEWWTN-REC.             DC08C221
+01591        MOVE WTN-NXX                  OF I-WTNSL-REC               DC08C221
+01592          TO WTN-ACCT-NXX             OF O-NEWWTN-REC.             DC08C221
+01593        MOVE WTN-BASIC-CLASS-SVC      OF I-WTNSL-REC               DC08C221
+01594          TO WTN-BASIC-CLASS-SVC      OF O-NEWWTN-REC.             DC08C221
+01595        MOVE WTN-WTN-TYPE-CD          OF I-WTNSL-REC               DC08C221
+01596          TO WTN-WTN-TYPE-CD          OF O-NEWWTN-REC.             DC08C221
+01597        MOVE WTN-NPA-STATE-CD         OF I-WTNSL-REC               DC08C221
+01598          TO WTN-NPA-STATE-CD         OF O-NEWWTN-REC.             DC08C221
+01599        MOVE WTN-BUS-UNIT-CD          OF I-WTNSL-REC               DC08C221
+01600          TO WTN-BUS-UNIT-CD          OF O-NEWWTN-REC.             DC08C221
+01601        MOVE WTN-INTER-SUBSEG-CD-1    OF I-WTNSL-REC               DC08C221
+01602          TO WTN-INTER-SUBSEG-CD-1    OF O-NEWWTN-REC.             DC08C221
+01603        MOVE WTN-INTER-SUBSEG-CD-2    OF I-WTNSL-REC               DC08C221
+01604          TO WTN-INTER-SUBSEG-CD-2    OF O-NEWWTN-REC.             DC08C221
+01605                                                                   DC08C221
+01606        MOVE WTN-ADL-IND              OF I-WTNSL-REC               DC08C221
+01607          TO WTN-ADL-IND              OF O-NEWWTN-REC.             DC08C221
+01608        MOVE WTN-APWCC-IND            OF I-WTNSL-REC               DC08C221
+01609          TO WTN-APWCC-IND            OF O-NEWWTN-REC.             DC08C221
+01610                                                                   DC08C221
+01611        MOVE WTN-AREACP-CD            OF I-WTNSL-REC               DC08C221
+01612          TO WTN-AREACP-CD            OF O-NEWWTN-REC.             DC08C221
+01613        MOVE WTN-AREAPL-IND           OF I-WTNSL-REC               DC08C221
+01614          TO WTN-AREAPL-IND           OF O-NEWWTN-REC.             DC08C221
+01615        MOVE WTN-CALLCD-IND           OF I-WTNSL-REC               DC08C221
+01616          TO WTN-CALLCD-IND           OF O-NEWWTN-REC.             DC08C221
+01617        MOVE WTN-CC3-IND              OF I-WTNSL-REC               DC08C221
+01618          TO WTN-CC3-IND              OF O-NEWWTN-REC.             DC08C221
+01619        MOVE WTN-CCCCBL-IND           OF I-WTNSL-REC               DC08C221
+01620          TO WTN-CCCCBL-IND           OF O-NEWWTN-REC.             DC08C221
+01621        MOVE WTN-CCCCDA-IND           OF I-WTNSL-REC               DC08C221
+01622          TO WTN-CCCCDA-IND           OF O-NEWWTN-REC.             DC08C221
+01623        MOVE WTN-CCCF-IND             OF I-WTNSL-REC               DC08C221
+01624          TO WTN-CCCF-IND             OF O-NEWWTN-REC.             DC08C221
+01625        MOVE WTN-CCCFBL-IND           OF I-WTNSL-REC               DC08C221
+01626          TO WTN-CCCFBL-IND           OF O-NEWWTN-REC.             DC08C221
+01627        MOVE WTN-CCCFDA-IND           OF I-WTNSL-REC               DC08C221
+01628          TO WTN-CCCFDA-IND           OF O-NEWWTN-REC.             DC08C221
+01629        MOVE WTN-CCCOBR-IND           OF I-WTNSL-REC               DC08C221
+01630          TO WTN-CCCOBR-IND           OF O-NEWWTN-REC.             DC08C221
+01631        MOVE WTN-CCCW-IND             OF I-WTNSL-REC               DC08C221
+01632          TO WTN-CCCW-IND             OF O-NEWWTN-REC.             DC08C221
+01633        MOVE WTN-CCCWD-IND            OF I-WTNSL-REC               DC08C221
+01634          TO WTN-CCCWD-IND            OF O-NEWWTN-REC.             DC08C221
+01635        MOVE WTN-CCFCF-IND            OF I-WTNSL-REC               DC08C221
+01636          TO WTN-CCFCF-IND            OF O-NEWWTN-REC.             DC08C221
+01637        MOVE WTN-CCFMP-IND            OF I-WTNSL-REC               DC08C221
+01638          TO WTN-CCFMP-IND            OF O-NEWWTN-REC.             DC08C221
+01639        MOVE WTN-CCPACK-IND           OF I-WTNSL-REC               DC08C221
+01640          TO WTN-CCPACK-IND           OF O-NEWWTN-REC.             DC08C221
+01641        MOVE WTN-CCR-IND              OF I-WTNSL-REC               DC08C221
+01642          TO WTN-CCR-IND              OF O-NEWWTN-REC.             DC08C221
+01643        MOVE WTN-CCREST-IND           OF I-WTNSL-REC               DC08C221
+01644          TO WTN-CCREST-IND           OF O-NEWWTN-REC.             DC08C221
+01645        MOVE WTN-CCSC30-IND           OF I-WTNSL-REC               DC08C221
+01646          TO WTN-CCSC30-IND           OF O-NEWWTN-REC.             DC08C221
+01647        MOVE WTN-CCSC8-IND            OF I-WTNSL-REC               DC08C221
+01648          TO WTN-CCSC8-IND            OF O-NEWWTN-REC.             DC08C221
+01649        MOVE WTN-CCUNRE-IND           OF I-WTNSL-REC               DC08C221
+01650          TO WTN-CCUNRE-IND           OF O-NEWWTN-REC.             DC08C221
+01651        MOVE WTN-CPCHCL-IND           OF I-WTNSL-REC               DC08C221
+01652          TO WTN-CPCHCL-IND           OF O-NEWWTN-REC.             DC08C221
+01653        MOVE WTN-CPCHDC-IND           OF I-WTNSL-REC               DC08C221
+01654          TO WTN-CPCHDC-IND           OF O-NEWWTN-REC.             DC08C221
+01655        MOVE WTN-CPCHPK-IND           OF I-WTNSL-REC               DC08C221
+01656          TO WTN-CPCHPK-IND           OF O-NEWWTN-REC.             DC08C221
+01657        MOVE WTN-CPCHZZ-IND           OF I-WTNSL-REC               DC08C221
+01658          TO WTN-CPCHZZ-IND           OF O-NEWWTN-REC.             DC08C221
+01659        MOVE WTN-DL-IND               OF I-WTNSL-REC               DC08C221
+01660          TO WTN-DL-IND               OF O-NEWWTN-REC.             DC08C221
+01661        MOVE WTN-INWIRE-IND           OF I-WTNSL-REC               DC08C221
+01662          TO WTN-INWIRE-IND           OF O-NEWWTN-REC.             DC08C221
+01663        MOVE WTN-ISDNPK-IND           OF I-WTNSL-REC               DC08C221
+01664          TO WTN-ISDNPK-IND           OF O-NEWWTN-REC.             DC08C221
+01665        MOVE WTN-ISDNR-IND            OF I-WTNSL-REC               DC08C221
+01666          TO WTN-ISDNR-IND            OF O-NEWWTN-REC.             DC08C221
+01667        MOVE WTN-MFD-QN               OF I-WTNSL-REC               DC08C221
+01668          TO WTN-MFD-QN               OF O-NEWWTN-REC.             DC08C221
+01669        MOVE WTN-MMCAS-IND            OF I-WTNSL-REC               DC08C221
+01670          TO WTN-MMCAS-IND            OF O-NEWWTN-REC.             DC08C221
+01671        MOVE WTN-MMCASP-IND           OF I-WTNSL-REC               DC08C221
+01672          TO WTN-MMCASP-IND           OF O-NEWWTN-REC.             DC08C221
+01673        MOVE WTN-MMCASR-IND           OF I-WTNSL-REC               DC08C221
+01674          TO WTN-MMCASR-IND           OF O-NEWWTN-REC.             DC08C221
+01675        MOVE WTN-MMCML-IND            OF I-WTNSL-REC               DC08C221
+01676          TO WTN-MMCML-IND            OF O-NEWWTN-REC.             DC08C221
+01677        MOVE WTN-MMCOMB-IND           OF I-WTNSL-REC               DC08C221
+01678          TO WTN-MMCOMB-IND           OF O-NEWWTN-REC.             DC08C221
+01679        MOVE WTN-MMCSCN-IND           OF I-WTNSL-REC               DC08C221
+01680          TO WTN-MMCSCN-IND           OF O-NEWWTN-REC.             DC08C221
+01681        MOVE WTN-MMCTAS-IND           OF I-WTNSL-REC               DC08C221
+01682          TO WTN-MMCTAS-IND           OF O-NEWWTN-REC.             DC08C221
+01683        MOVE WTN-MMCTMB-IND           OF I-WTNSL-REC               DC08C221
+01684          TO WTN-MMCTMB-IND           OF O-NEWWTN-REC.             DC08C221
+01685        MOVE WTN-MMCTMF-IND           OF I-WTNSL-REC               DC08C221
+01686          TO WTN-MMCTMF-IND           OF O-NEWWTN-REC.             DC08C221
+01687        MOVE WTN-MMCTOT-IND           OF I-WTNSL-REC               DC08C221
+01688          TO WTN-MMCTOT-IND           OF O-NEWWTN-REC.             DC08C221
+01689        MOVE WTN-MMEMD-IND            OF I-WTNSL-REC               DC08C221
+01690          TO WTN-MMEMD-IND            OF O-NEWWTN-REC.             DC08C221
+01691        MOVE WTN-MWI-IND              OF I-WTNSL-REC               DC08C221
+01692          TO WTN-MWI-IND              OF O-NEWWTN-REC.             DC08C221
+01693        MOVE WTN-MWWIAV-IND           OF I-WTNSL-REC               DC08C221
+01694          TO WTN-MWWIAV-IND           OF O-NEWWTN-REC.             DC08C221
+01695        MOVE WTN-PCCFBL-IND           OF I-WTNSL-REC               DC08C221
+01696          TO WTN-PCCFBL-IND           OF O-NEWWTN-REC.             DC08C221
+01697        MOVE WTN-PCCFDA-IND           OF I-WTNSL-REC               DC08C221
+01698          TO WTN-PCCFDA-IND           OF O-NEWWTN-REC.             DC08C221
+01699        MOVE WTN-PCCFV-IND            OF I-WTNSL-REC               DC08C221
+01700          TO WTN-PCCFV-IND            OF O-NEWWTN-REC.             DC08C221
+01701        MOVE WTN-PCCHOL-IND           OF I-WTNSL-REC               DC08C221
+01702          TO WTN-PCCHOL-IND           OF O-NEWWTN-REC.             DC08C221
+01703        MOVE WTN-PCCPU-IND            OF I-WTNSL-REC               DC08C221
+01704          TO WTN-PCCPU-IND            OF O-NEWWTN-REC.             DC08C221
+01705        MOVE WTN-PCCW-IND             OF I-WTNSL-REC               DC08C221
+01706          TO WTN-PCCW-IND             OF O-NEWWTN-REC.             DC08C221
+01707        MOVE WTN-PCFOR-IND            OF I-WTNSL-REC               DC08C221
+01708          TO WTN-PCFOR-IND            OF O-NEWWTN-REC.             DC08C221
+01709        MOVE WTN-PCSC30-IND           OF I-WTNSL-REC               DC08C221
+01710          TO WTN-PCSC30-IND           OF O-NEWWTN-REC.             DC08C221
+01711        MOVE WTN-PCSC6-IND            OF I-WTNSL-REC               DC08C221
+01712          TO WTN-PCSC6-IND            OF O-NEWWTN-REC.             DC08C221
+01713        MOVE WTN-PCUT-IND             OF I-WTNSL-REC               DC08C221
+01714          TO WTN-PCUT-IND             OF O-NEWWTN-REC.             DC08C221
+01715        MOVE WTN-RACF-IND             OF I-WTNSL-REC               DC08C221
+01716          TO WTN-RACF-IND             OF O-NEWWTN-REC.             DC08C221
+01717        MOVE WTN-RCF-IND              OF I-WTNSL-REC               DC08C221
+01718          TO WTN-RCF-IND              OF O-NEWWTN-REC.             DC08C221
+01719        MOVE WTN-RM1-IND              OF I-WTNSL-REC               DC08C221
+01720          TO WTN-RM1-IND              OF O-NEWWTN-REC.             DC08C221
+01721        MOVE WTN-RM2-IND              OF I-WTNSL-REC               DC08C221
+01722          TO WTN-RM2-IND              OF O-NEWWTN-REC.             DC08C221
+01723        MOVE WTN-SAVS-IND             OF I-WTNSL-REC               DC08C221
+01724          TO WTN-SAVS-IND             OF O-NEWWTN-REC.             DC08C221
+01725        MOVE WTN-TSACR-IND            OF I-WTNSL-REC               DC08C221
+01726          TO WTN-TSACR-IND            OF O-NEWWTN-REC.             DC08C221
+01727        MOVE WTN-TSCB-IND             OF I-WTNSL-REC               DC08C221
+01728          TO WTN-TSCB-IND             OF O-NEWWTN-REC.             DC08C221
+01729        MOVE WTN-TSCIDD-IND           OF I-WTNSL-REC               DC08C221
+01730          TO WTN-TSCIDD-IND           OF O-NEWWTN-REC.             DC08C221
+01731        MOVE WTN-TSCND-IND            OF I-WTNSL-REC               DC08C221
+01732          TO WTN-TSCND-IND            OF O-NEWWTN-REC.             DC08C221
+01733        MOVE WTN-TSCR-IND             OF I-WTNSL-REC               DC08C221
+01734          TO WTN-TSCR-IND             OF O-NEWWTN-REC.             DC08C221
+01735        MOVE WTN-TSCS-IND             OF I-WTNSL-REC               DC08C221
+01736          TO WTN-TSCS-IND             OF O-NEWWTN-REC.             DC08C221
+01737        MOVE WTN-TSCT-IND             OF I-WTNSL-REC               DC08C221
+01738          TO WTN-TSCT-IND             OF O-NEWWTN-REC.             DC08C221
+01739        MOVE WTN-TSPCF-IND            OF I-WTNSL-REC               DC08C221
+01740          TO WTN-TSPCF-IND            OF O-NEWWTN-REC.             DC08C221
+01741        MOVE WTN-TSRD-IND             OF I-WTNSL-REC               DC08C221
+01742          TO WTN-TSRD-IND             OF O-NEWWTN-REC.             DC08C221
+01743        MOVE WTN-TT-IND               OF I-WTNSL-REC               DC08C221
+01744          TO WTN-TT-IND               OF O-NEWWTN-REC.             DC08C221
+01745        MOVE WTN-VI-IND               OF I-WTNSL-REC               DC08C221
+01746          TO WTN-VI-IND               OF O-NEWWTN-REC.             DC08C221
+01747        MOVE WTN-LUD-IND              OF I-WTNSL-REC               DC08C221
+01748          TO WTN-LUD-IND              OF O-NEWWTN-REC.             DC08C221
+01749                                                                   DC08C221
+01750        MOVE WTN-INTER-LATA-PIC       OF I-WTNSL-REC               DC08C221
+01751          TO WTN-INTER-LATA-PIC       OF O-NEWWTN-REC.             DC08C221
+01752        MOVE WTN-INTRA-LATA-PIC       OF I-WTNSL-REC               DC08C221
+01753          TO WTN-INTRA-LATA-PIC       OF O-NEWWTN-REC.             DC08C221
+01754        MOVE WTN-ACCT-TYPE-CD         OF I-WTNSL-REC               DC08C221
+01755          TO WTN-ACCT-TYPE-CD         OF O-NEWWTN-REC.             DC08C221
+01756                                                                   DC08C221
+01757        MOVE WTN-LNP-SERVING-NPA      OF I-WTNSL-REC               DC08C221
+01758          TO WTN-LNP-SERVING-NPA      OF O-NEWWTN-REC.             DC08C221
+01759        MOVE WTN-LNP-SERVING-NXX      OF I-WTNSL-REC               DC08C221
+01760          TO WTN-LNP-SERVING-NXX      OF O-NEWWTN-REC.             DC08C221
+01761        MOVE WTN-LNP-CD               OF I-WTNSL-REC               DC08C221
+01762          TO WTN-LNP-CD               OF O-NEWWTN-REC.             DC08C221
+01763                                                                   DC08C221
+01764  1710-WTN-MOVE-SINGLE-EXIT.   EXIT.                               DC08C221
+01765  EJECT                                                            DC08C221
+01766 ***************************************************************** DC08C221
+01767 *                                                               * DC08C221
+01768 *                     1720-WTN-MOVE-MULTI                       * DC08C221
+01769 *                                                               * DC08C221
+01770 * PURPOSE:   CHECKS EACH DATA FIELD TO SEE IF IT CONTAINS A     * DC08C221
+01771 *            VALUE OTHER THAN THE DEFAULT VALUE. IF SO, IT      * DC08C221
+01772 *            MOVES THE OTHER VALUE TO THE OUTPUT RECORD. THEN   * DC08C221
+01773 *            THE NEXT MULTI LINE RECORD IS READ AND CHECKED     * DC08C221
+01774 *            TO SEE IF IT HAS THE SAME KEY AS THE OUTPUT        * DC08C221
+01775 *            RECORD.IF SO, THE PROCESS IS REPEATED.             * DC08C221
+01776 *                                                               * DC08C221
+01777 * CALLS:     NONE.                                              * DC08C221
+01778 *                                                               * DC08C221
+01779 * CALLED BY: 1220-WTN-MULTI-PROCESS                             * DC08C221
+01780 *                                                               * DC08C221
+01781 ***************************************************************** DC08C221
+01782  1720-WTN-MOVE-MULTI.                                             DC08C221
+01783                                                                   DC08C221
+01784      IF WTN-RES-BUS-CD               OF I-WTNML-REC NOT = ' '     DC08C221
+01785        MOVE WTN-RES-BUS-CD           OF I-WTNML-REC               DC08C221
+01786          TO WTN-RES-BUS-CD           OF O-NEWWTN-REC.             DC08C221
+01787      IF WTN-ACCT-STATUS              OF I-WTNML-REC NOT = ' '     DC08C221
+01788        MOVE WTN-ACCT-STATUS          OF I-WTNML-REC               DC08C221
+01789          TO WTN-ACCT-STATUS          OF O-NEWWTN-REC.             DC08C221
+01790      IF WTN-SUPPRESSION-CD           OF I-WTNML-REC NOT = ' '     DC08C221
+01791        MOVE WTN-SUPPRESSION-CD       OF I-WTNML-REC               DC08C221
+01792          TO WTN-SUPPRESSION-CD       OF O-NEWWTN-REC.             DC08C221
+01793      IF WTN-NPA-STATE-CD             OF I-WTNML-REC NOT = ' '     DC08C221
+01794        MOVE WTN-NPA-STATE-CD         OF I-WTNML-REC               DC08C221
+01795          TO WTN-NPA-STATE-CD         OF O-NEWWTN-REC.             DC08C221
+01796      IF WTN-BUS-UNIT-CD              OF I-WTNML-REC NOT = ' '     DC08C221
+01797        MOVE WTN-BUS-UNIT-CD          OF I-WTNML-REC               DC08C221
+01798          TO WTN-BUS-UNIT-CD          OF O-NEWWTN-REC.             DC08C221
+01799      IF WTN-INTER-SUBSEG-CD-1        OF I-WTNML-REC NOT = ' '     DC08C221
+01800        MOVE WTN-INTER-SUBSEG-CD-1    OF I-WTNML-REC               DC08C221
+01801          TO WTN-INTER-SUBSEG-CD-1    OF O-NEWWTN-REC.             DC08C221
+01802      IF WTN-INTER-SUBSEG-CD-2        OF I-WTNML-REC NOT = ' '     DC08C221
+01803        MOVE WTN-INTER-SUBSEG-CD-2    OF I-WTNML-REC               DC08C221
+01804          TO WTN-INTER-SUBSEG-CD-2    OF O-NEWWTN-REC.             DC08C221
+01805                                                                   DC08C221
+01806      IF WTN-CPNI-RESTRIC-IND         OF I-WTNML-REC NOT = 'N'     DC08C221
+01807         MOVE WTN-CPNI-RESTRIC-IND    OF I-WTNML-REC               DC08C221
+01808           TO WTN-CPNI-RESTRIC-IND    OF O-NEWWTN-REC.             DC08C221
+01809      IF WTN-PUB-TYPE-CD              OF I-WTNML-REC NOT = ' '     DC08C221
+01810         MOVE WTN-PUB-TYPE-CD         OF I-WTNML-REC               DC08C221
+01811           TO WTN-PUB-TYPE-CD         OF O-NEWWTN-REC.             DC08C221
+01812      IF WTN-RAO                      OF I-WTNML-REC NOT = 0       DC08C221
+01813         MOVE WTN-RAO                 OF I-WTNML-REC               DC08C221
+01814           TO WTN-RAO                 OF O-NEWWTN-REC.             DC08C221
+01815      IF WTN-BASIC-CLASS-SVC          OF I-WTNML-REC NOT = ' '     DC08C221
+01816         MOVE WTN-BASIC-CLASS-SVC     OF I-WTNML-REC               DC08C221
+01817           TO WTN-BASIC-CLASS-SVC     OF O-NEWWTN-REC.             DC08C221
+01818                                                                   DC08C221
+01819 **** IF ALL MULTI-LINE RECORDS HAVE A TYPE CODE OF ' ',           DC08C221
+01820 **** THE RECORD WILL BE DISCARDED. IF ANY ONE HAS AN 'A' OR AN 'S'DC08C221
+01821 **** THE RECORD WILL BE WRITTEN. IF ANY ONE HAS AN 'A' THE 'A'    DC08C221
+01822 **** MUST BE THE OUTPUT VALUE.                                    DC08C221
+01823      IF WTN-WTN-TYPE-CD              OF I-WTNML-REC NOT = ' '     DC08C221
+01824         IF WTN-WTN-TYPE-CD           OF I-WTNML-REC = 'A'         DC08C221
+01825            MOVE WTN-WTN-TYPE-CD      OF I-WTNML-REC               DC08C221
+01826              TO WS-WTN-TYPE-CD                                    DC08C221
+01827         ELSE IF WTN-WTN-TYPE-CD      OF I-WTNML-REC = 'S'         DC08C221
+01828            AND WS-WTN-TYPE-CD NOT = 'A'                           DC08C221
+01829               MOVE WTN-WTN-TYPE-CD   OF I-WTNML-REC               DC08C221
+01830                 TO WS-WTN-TYPE-CD                                 DC08C221
+01831         END-IF                                                    DC08C221
+01832      END-IF.                                                      DC08C221
+01833                                                                   DC08C221
+01834      IF WTN-ADL-IND                  OF I-WTNML-REC NOT = 'N'     DC08C221
+01835         MOVE WTN-ADL-IND             OF I-WTNML-REC               DC08C221
+01836           TO WTN-ADL-IND             OF O-NEWWTN-REC.             DC08C221
+01837      IF WTN-APWCC-IND                OF I-WTNML-REC NOT = 'N'     DC08C221
+01838         MOVE WTN-APWCC-IND           OF I-WTNML-REC               DC08C221
+01839           TO WTN-APWCC-IND           OF O-NEWWTN-REC.             DC08C221
+01840                                                                   DC08C221
+01841      IF WTN-AREACP-CD                OF I-WTNML-REC NOT = '0'     DC08C221
+01842         MOVE WTN-AREACP-CD           OF I-WTNML-REC               DC08C221
+01843           TO WTN-AREACP-CD           OF O-NEWWTN-REC.             DC08C221
+01844      IF WTN-AREAPL-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01845         MOVE WTN-AREAPL-IND          OF I-WTNML-REC               DC08C221
+01846           TO WTN-AREAPL-IND          OF O-NEWWTN-REC.             DC08C221
+01847      IF WTN-CALLCD-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01848         MOVE WTN-CALLCD-IND          OF I-WTNML-REC               DC08C221
+01849           TO WTN-CALLCD-IND          OF O-NEWWTN-REC.             DC08C221
+01850      IF WTN-CC3-IND                  OF I-WTNML-REC NOT = 'N'     DC08C221
+01851         MOVE WTN-CC3-IND             OF I-WTNML-REC               DC08C221
+01852           TO WTN-CC3-IND             OF O-NEWWTN-REC.             DC08C221
+01853      IF WTN-CCCCBL-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01854         MOVE WTN-CCCCBL-IND          OF I-WTNML-REC               DC08C221
+01855           TO WTN-CCCCBL-IND          OF O-NEWWTN-REC.             DC08C221
+01856      IF WTN-CCCCDA-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01857         MOVE WTN-CCCCDA-IND          OF I-WTNML-REC               DC08C221
+01858           TO WTN-CCCCDA-IND          OF O-NEWWTN-REC.             DC08C221
+01859      IF WTN-CCCF-IND                 OF I-WTNML-REC NOT = 'N'     DC08C221
+01860         MOVE WTN-CCCF-IND            OF I-WTNML-REC               DC08C221
+01861           TO WTN-CCCF-IND            OF O-NEWWTN-REC.             DC08C221
+01862      IF WTN-CCCFBL-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01863         MOVE WTN-CCCFBL-IND          OF I-WTNML-REC               DC08C221
+01864           TO WTN-CCCFBL-IND          OF O-NEWWTN-REC.             DC08C221
+01865      IF WTN-CCCFDA-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01866         MOVE WTN-CCCFDA-IND          OF I-WTNML-REC               DC08C221
+01867           TO WTN-CCCFDA-IND          OF O-NEWWTN-REC.             DC08C221
+01868      IF WTN-CCCOBR-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01869         MOVE WTN-CCCOBR-IND          OF I-WTNML-REC               DC08C221
+01870           TO WTN-CCCOBR-IND          OF O-NEWWTN-REC.             DC08C221
+01871      IF WTN-CCCW-IND                 OF I-WTNML-REC NOT = 'N'     DC08C221
+01872         MOVE WTN-CCCW-IND            OF I-WTNML-REC               DC08C221
+01873           TO WTN-CCCW-IND            OF O-NEWWTN-REC.             DC08C221
+01874      IF WTN-CCCWD-IND                OF I-WTNML-REC NOT = 'N'     DC08C221
+01875         MOVE WTN-CCCWD-IND           OF I-WTNML-REC               DC08C221
+01876           TO WTN-CCCWD-IND           OF O-NEWWTN-REC.             DC08C221
+01877      IF WTN-CCFCF-IND                OF I-WTNML-REC NOT = 'N'     DC08C221
+01878         MOVE WTN-CCFCF-IND           OF I-WTNML-REC               DC08C221
+01879           TO WTN-CCFCF-IND           OF O-NEWWTN-REC.             DC08C221
+01880      IF WTN-CCFMP-IND                OF I-WTNML-REC NOT = 'N'     DC08C221
+01881         MOVE WTN-CCFMP-IND           OF I-WTNML-REC               DC08C221
+01882           TO WTN-CCFMP-IND           OF O-NEWWTN-REC.             DC08C221
+01883      IF WTN-CCPACK-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01884         MOVE WTN-CCPACK-IND          OF I-WTNML-REC               DC08C221
+01885           TO WTN-CCPACK-IND          OF O-NEWWTN-REC.             DC08C221
+01886      IF WTN-CCR-IND                  OF I-WTNML-REC NOT = 'N'     DC08C221
+01887         MOVE WTN-CCR-IND             OF I-WTNML-REC               DC08C221
+01888           TO WTN-CCR-IND             OF O-NEWWTN-REC.             DC08C221
+01889      IF WTN-CCREST-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01890         MOVE WTN-CCREST-IND          OF I-WTNML-REC               DC08C221
+01891           TO WTN-CCREST-IND          OF O-NEWWTN-REC.             DC08C221
+01892      IF WTN-CCSC30-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01893         MOVE WTN-CCSC30-IND          OF I-WTNML-REC               DC08C221
+01894           TO WTN-CCSC30-IND          OF O-NEWWTN-REC.             DC08C221
+01895      IF WTN-CCSC8-IND                OF I-WTNML-REC NOT = 'N'     DC08C221
+01896         MOVE WTN-CCSC8-IND           OF I-WTNML-REC               DC08C221
+01897           TO WTN-CCSC8-IND           OF O-NEWWTN-REC.             DC08C221
+01898      IF WTN-CCUNRE-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01899         MOVE WTN-CCUNRE-IND          OF I-WTNML-REC               DC08C221
+01900           TO WTN-CCUNRE-IND          OF O-NEWWTN-REC.             DC08C221
+01901      IF WTN-CPCHCL-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01902         MOVE WTN-CPCHCL-IND          OF I-WTNML-REC               DC08C221
+01903           TO WTN-CPCHCL-IND          OF O-NEWWTN-REC.             DC08C221
+01904      IF WTN-CPCHDC-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01905         MOVE WTN-CPCHDC-IND          OF I-WTNML-REC               DC08C221
+01906           TO WTN-CPCHDC-IND          OF O-NEWWTN-REC.             DC08C221
+01907      IF WTN-CPCHPK-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01908         MOVE WTN-CPCHPK-IND          OF I-WTNML-REC               DC08C221
+01909           TO WTN-CPCHPK-IND          OF O-NEWWTN-REC.             DC08C221
+01910      IF WTN-CPCHZZ-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01911         MOVE WTN-CPCHZZ-IND          OF I-WTNML-REC               DC08C221
+01912           TO WTN-CPCHZZ-IND          OF O-NEWWTN-REC.             DC08C221
+01913      IF WTN-DL-IND                   OF I-WTNML-REC NOT = 'N'     DC08C221
+01914         MOVE WTN-DL-IND              OF I-WTNML-REC               DC08C221
+01915           TO WTN-DL-IND              OF O-NEWWTN-REC.             DC08C221
+01916      IF WTN-INWIRE-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01917         MOVE WTN-INWIRE-IND          OF I-WTNML-REC               DC08C221
+01918           TO WTN-INWIRE-IND          OF O-NEWWTN-REC.             DC08C221
+01919      IF WTN-ISDNPK-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01920         MOVE WTN-ISDNPK-IND          OF I-WTNML-REC               DC08C221
+01921           TO WTN-ISDNPK-IND          OF O-NEWWTN-REC.             DC08C221
+01922      IF WTN-ISDNR-IND                OF I-WTNML-REC NOT = 'N'     DC08C221
+01923         MOVE WTN-ISDNR-IND           OF I-WTNML-REC               DC08C221
+01924           TO WTN-ISDNR-IND           OF O-NEWWTN-REC.             DC08C221
+01925      IF WTN-MFD-QN                   OF I-WTNML-REC NOT = 0       DC08C221
+01926         MOVE WTN-MFD-QN              OF I-WTNML-REC               DC08C221
+01927           TO WTN-MFD-QN              OF O-NEWWTN-REC.             DC08C221
+01928      IF WTN-MMCAS-IND                OF I-WTNML-REC NOT = 'N'     DC08C221
+01929         MOVE WTN-MMCAS-IND           OF I-WTNML-REC               DC08C221
+01930           TO WTN-MMCAS-IND           OF O-NEWWTN-REC.             DC08C221
+01931      IF WTN-MMCASP-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01932         MOVE WTN-MMCASP-IND          OF I-WTNML-REC               DC08C221
+01933           TO WTN-MMCASP-IND          OF O-NEWWTN-REC.             DC08C221
+01934      IF WTN-MMCASR-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01935         MOVE WTN-MMCASR-IND          OF I-WTNML-REC               DC08C221
+01936           TO WTN-MMCASR-IND          OF O-NEWWTN-REC.             DC08C221
+01937      IF WTN-MMCML-IND                OF I-WTNML-REC NOT = 'N'     DC08C221
+01938         MOVE WTN-MMCML-IND           OF I-WTNML-REC               DC08C221
+01939           TO WTN-MMCML-IND           OF O-NEWWTN-REC.             DC08C221
+01940      IF WTN-MMCOMB-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01941         MOVE WTN-MMCOMB-IND          OF I-WTNML-REC               DC08C221
+01942           TO WTN-MMCOMB-IND          OF O-NEWWTN-REC.             DC08C221
+01943      IF WTN-MMCSCN-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01944         MOVE WTN-MMCSCN-IND          OF I-WTNML-REC               DC08C221
+01945           TO WTN-MMCSCN-IND          OF O-NEWWTN-REC.             DC08C221
+01946      IF WTN-MMCTAS-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01947         MOVE WTN-MMCTAS-IND          OF I-WTNML-REC               DC08C221
+01948           TO WTN-MMCTAS-IND          OF O-NEWWTN-REC.             DC08C221
+01949      IF WTN-MMCTMB-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01950         MOVE WTN-MMCTMB-IND          OF I-WTNML-REC               DC08C221
+01951           TO WTN-MMCTMB-IND          OF O-NEWWTN-REC.             DC08C221
+01952      IF WTN-MMCTMF-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01953         MOVE WTN-MMCTMF-IND          OF I-WTNML-REC               DC08C221
+01954           TO WTN-MMCTMF-IND          OF O-NEWWTN-REC.             DC08C221
+01955      IF WTN-MMCTOT-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01956         MOVE WTN-MMCTOT-IND          OF I-WTNML-REC               DC08C221
+01957           TO WTN-MMCTOT-IND          OF O-NEWWTN-REC.             DC08C221
+01958      IF WTN-MMEMD-IND                OF I-WTNML-REC NOT = 'N'     DC08C221
+01959         MOVE WTN-MMEMD-IND           OF I-WTNML-REC               DC08C221
+01960           TO WTN-MMEMD-IND           OF O-NEWWTN-REC.             DC08C221
+01961      IF WTN-MWI-IND                  OF I-WTNML-REC NOT = 'N'     DC08C221
+01962         MOVE WTN-MWI-IND             OF I-WTNML-REC               DC08C221
+01963           TO WTN-MWI-IND             OF O-NEWWTN-REC.             DC08C221
+01964      IF WTN-MWWIAV-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01965         MOVE WTN-MWWIAV-IND          OF I-WTNML-REC               DC08C221
+01966           TO WTN-MWWIAV-IND          OF O-NEWWTN-REC.             DC08C221
+01967      IF WTN-PCCFBL-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01968         MOVE WTN-PCCFBL-IND          OF I-WTNML-REC               DC08C221
+01969           TO WTN-PCCFBL-IND          OF O-NEWWTN-REC.             DC08C221
+01970      IF WTN-PCCFDA-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01971         MOVE WTN-PCCFDA-IND          OF I-WTNML-REC               DC08C221
+01972           TO WTN-PCCFDA-IND          OF O-NEWWTN-REC.             DC08C221
+01973      IF WTN-PCCFV-IND                OF I-WTNML-REC NOT = 'N'     DC08C221
+01974         MOVE WTN-PCCFV-IND           OF I-WTNML-REC               DC08C221
+01975           TO WTN-PCCFV-IND           OF O-NEWWTN-REC.             DC08C221
+01976      IF WTN-PCCHOL-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01977         MOVE WTN-PCCHOL-IND          OF I-WTNML-REC               DC08C221
+01978           TO WTN-PCCHOL-IND          OF O-NEWWTN-REC.             DC08C221
+01979      IF WTN-PCCPU-IND                OF I-WTNML-REC NOT = 'N'     DC08C221
+01980         MOVE WTN-PCCPU-IND           OF I-WTNML-REC               DC08C221
+01981           TO WTN-PCCPU-IND           OF O-NEWWTN-REC.             DC08C221
+01982      IF WTN-PCCW-IND                 OF I-WTNML-REC NOT = 'N'     DC08C221
+01983         MOVE WTN-PCCW-IND            OF I-WTNML-REC               DC08C221
+01984           TO WTN-PCCW-IND            OF O-NEWWTN-REC.             DC08C221
+01985      IF WTN-PCFOR-IND                OF I-WTNML-REC NOT = 'N'     DC08C221
+01986         MOVE WTN-PCFOR-IND           OF I-WTNML-REC               DC08C221
+01987           TO WTN-PCFOR-IND           OF O-NEWWTN-REC.             DC08C221
+01988      IF WTN-PCSC30-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+01989         MOVE WTN-PCSC30-IND          OF I-WTNML-REC               DC08C221
+01990           TO WTN-PCSC30-IND          OF O-NEWWTN-REC.             DC08C221
+01991      IF WTN-PCSC6-IND                OF I-WTNML-REC NOT = 'N'     DC08C221
+01992         MOVE WTN-PCSC6-IND           OF I-WTNML-REC               DC08C221
+01993           TO WTN-PCSC6-IND           OF O-NEWWTN-REC.             DC08C221
+01994      IF WTN-PCUT-IND                 OF I-WTNML-REC NOT = 'N'     DC08C221
+01995         MOVE WTN-PCUT-IND            OF I-WTNML-REC               DC08C221
+01996           TO WTN-PCUT-IND            OF O-NEWWTN-REC.             DC08C221
+01997      IF WTN-RACF-IND                 OF I-WTNML-REC NOT = 'N'     DC08C221
+01998         MOVE WTN-RACF-IND            OF I-WTNML-REC               DC08C221
+01999           TO WTN-RACF-IND            OF O-NEWWTN-REC.             DC08C221
+02000      IF WTN-RCF-IND                  OF I-WTNML-REC NOT = 'N'     DC08C221
+02001         MOVE WTN-RCF-IND             OF I-WTNML-REC               DC08C221
+02002           TO WTN-RCF-IND             OF O-NEWWTN-REC.             DC08C221
+02003      IF WTN-RM1-IND                  OF I-WTNML-REC NOT = 'N'     DC08C221
+02004         MOVE WTN-RM1-IND             OF I-WTNML-REC               DC08C221
+02005           TO WTN-RM1-IND             OF O-NEWWTN-REC.             DC08C221
+02006      IF WTN-RM2-IND                  OF I-WTNML-REC NOT = 'N'     DC08C221
+02007         MOVE WTN-RM2-IND             OF I-WTNML-REC               DC08C221
+02008           TO WTN-RM2-IND             OF O-NEWWTN-REC.             DC08C221
+02009      IF WTN-SAVS-IND                 OF I-WTNML-REC NOT = 'N'     DC08C221
+02010         MOVE WTN-SAVS-IND            OF I-WTNML-REC               DC08C221
+02011           TO WTN-SAVS-IND            OF O-NEWWTN-REC.             DC08C221
+02012      IF WTN-TSACR-IND                OF I-WTNML-REC NOT = 'N'     DC08C221
+02013         MOVE WTN-TSACR-IND           OF I-WTNML-REC               DC08C221
+02014           TO WTN-TSACR-IND           OF O-NEWWTN-REC.             DC08C221
+02015      IF WTN-TSCB-IND                 OF I-WTNML-REC NOT = 'N'     DC08C221
+02016         MOVE WTN-TSCB-IND            OF I-WTNML-REC               DC08C221
+02017           TO WTN-TSCB-IND            OF O-NEWWTN-REC.             DC08C221
+02018      IF WTN-TSCIDD-IND               OF I-WTNML-REC NOT = 'N'     DC08C221
+02019         MOVE WTN-TSCIDD-IND          OF I-WTNML-REC               DC08C221
+02020           TO WTN-TSCIDD-IND          OF O-NEWWTN-REC.             DC08C221
+02021      IF WTN-TSCND-IND                OF I-WTNML-REC NOT = 'N'     DC08C221
+02022         MOVE WTN-TSCND-IND           OF I-WTNML-REC               DC08C221
+02023           TO WTN-TSCND-IND           OF O-NEWWTN-REC.             DC08C221
+02024      IF WTN-TSCR-IND                 OF I-WTNML-REC NOT = 'N'     DC08C221
+02025         MOVE WTN-TSCR-IND            OF I-WTNML-REC               DC08C221
+02026           TO WTN-TSCR-IND            OF O-NEWWTN-REC.             DC08C221
+02027      IF WTN-TSCS-IND                 OF I-WTNML-REC NOT = 'N'     DC08C221
+02028         MOVE WTN-TSCS-IND            OF I-WTNML-REC               DC08C221
+02029           TO WTN-TSCS-IND            OF O-NEWWTN-REC.             DC08C221
+02030      IF WTN-TSCT-IND                 OF I-WTNML-REC NOT = 'N'     DC08C221
+02031         MOVE WTN-TSCT-IND            OF I-WTNML-REC               DC08C221
+02032           TO WTN-TSCT-IND            OF O-NEWWTN-REC.             DC08C221
+02033      IF WTN-TSPCF-IND                OF I-WTNML-REC NOT = 'N'     DC08C221
+02034         MOVE WTN-TSPCF-IND           OF I-WTNML-REC               DC08C221
+02035           TO WTN-TSPCF-IND           OF O-NEWWTN-REC.             DC08C221
+02036      IF WTN-TSRD-IND                 OF I-WTNML-REC NOT = 'N'     DC08C221
+02037         MOVE WTN-TSRD-IND            OF I-WTNML-REC               DC08C221
+02038           TO WTN-TSRD-IND            OF O-NEWWTN-REC.             DC08C221
+02039      IF WTN-TT-IND                   OF I-WTNML-REC NOT = 'N'     DC08C221
+02040         MOVE WTN-TT-IND              OF I-WTNML-REC               DC08C221
+02041           TO WTN-TT-IND              OF O-NEWWTN-REC.             DC08C221
+02042      IF WTN-VI-IND                   OF I-WTNML-REC NOT = 'N'     DC08C221
+02043         MOVE WTN-VI-IND              OF I-WTNML-REC               DC08C221
+02044           TO WTN-VI-IND              OF O-NEWWTN-REC.             DC08C221
+02045      IF WTN-LUD-IND                  OF I-WTNML-REC NOT = 'N'     DC08C221
+02046         MOVE WTN-LUD-IND             OF I-WTNML-REC               DC08C221
+02047           TO WTN-LUD-IND             OF O-NEWWTN-REC.             DC08C221
+02048                                                                   DC08C221
+02049      IF WTN-INTER-LATA-PIC           OF I-WTNML-REC NOT = '    '  DC08C221
+02050         MOVE WTN-INTER-LATA-PIC      OF I-WTNML-REC               DC08C221
+02051           TO WTN-INTER-LATA-PIC      OF O-NEWWTN-REC.             DC08C221
+02052      IF WTN-INTRA-LATA-PIC           OF I-WTNML-REC NOT = '    '  DC08C221
+02053         MOVE WTN-INTRA-LATA-PIC      OF I-WTNML-REC               DC08C221
+02054           TO WTN-INTRA-LATA-PIC      OF O-NEWWTN-REC.             DC08C221
+02055                                                                   DC08C221
+02056      IF WTN-ACCT-TYPE-CD             OF I-WTNML-REC NOT = '  '    DC08C221
+02057         MOVE WTN-ACCT-TYPE-CD        OF I-WTNML-REC               DC08C221
+02058           TO WTN-ACCT-TYPE-CD        OF O-NEWWTN-REC.             DC08C221
+02059                                                                   DC08C221
+02060      IF WTN-WTN-TYPE-CD              OF I-WTNML-REC = 'A'         DC08C221
+02061         OR (WTN-WTN-TYPE-CD          OF I-WTNML-REC = 'S'         DC08C221
+02062            AND WS-WTN-TYPE-CD NOT = 'A')                          DC08C221
+02063            MOVE WTN-LNP-SERVING-NPA  OF I-WTNML-REC               DC08C221
+02064              TO WTN-LNP-SERVING-NPA  OF O-NEWWTN-REC              DC08C221
+02065            MOVE WTN-LNP-SERVING-NXX  OF I-WTNML-REC               DC08C221
+02066              TO WTN-LNP-SERVING-NXX  OF O-NEWWTN-REC              DC08C221
+02067            MOVE WTN-LNP-CD           OF I-WTNML-REC               DC08C221
+02068              TO WTN-LNP-CD           OF O-NEWWTN-REC              DC08C221
+02069      END-IF.                                                      DC08C221
+02070                                                                   DC08C221
+02071      PERFORM 1130-READ-WTNML                                      DC08C221
+02072         THRU 1130-READ-WTNML-EXIT.                                DC08C221
+02073                                                                   DC08C221
+02074  1720-WTN-MOVE-MULTI-EXIT.  EXIT.                                 DC08C221
+02075  EJECT                                                            DC08C221
+02076 ***************************************************************** DC08C221
+02077 *                                                               * DC08C221
+02078 *                     1740-WTN-MOVE-ADDR                        * DC08C221
+02079 *                                                               * DC08C221
+02080 * PURPOSE:   MOVES DATA FROM THE BILLING ADDRESS TO THE NEW     * DC08C221
+02081 *            WTN OUTPUT RECORD.                                 * DC08C221
+02082 *                                                               * DC08C221
+02083 * CALLS:     NONE.                                              * DC08C221
+02084 *                                                               * DC08C221
+02085 * CALLED BY: 1250-ADDR-PROCESS.                                 * DC08C221
+02086 *                                                               * DC08C221
+02087 ***************************************************************** DC08C221
+02088  1740-WTN-MOVE-ADDR.                                              DC08C221
+02089                                                                   DC08C221
+02090       MOVE SPACE                   TO WTN-BA-DMA-CD.              WR193027
+02091 **** START W01-0022 CHANGE 11-13-01 *************************     DC08C221
+02092       MOVE SPACE                   TO WTN-BA-ADI-CD.              DC08C221
+02093 **** END   W01-0022 CHANGE 11-13-01 *************************     DC08C221
+02094       MOVE SPACE                   TO WTN-BA-CMSA-CD.             WR193027
+02095       MOVE SPACE                   TO WTN-BA-MSA-CD.              WR193027
+02096       MOVE SPACE                   TO WTN-BA-STATE-FIPS-CD.       WR193027
+02097       MOVE SPACE                   TO WTN-BA-COUNTY-FIPS-CD.      WR193027
+02098       MOVE SPACE                   TO WTN-BA-CENSUS-TRACT.        WR193027
+02099       MOVE SPACE                   TO WTN-BA-BLOCK-GROUP.         WR193027
+02100                                                                   DC08C221
+02101  1740-WTN-MOVE-ADDR-EXIT.  EXIT.                                  DC08C221
+02102  EJECT                                                            DC08C221
+02103 ***************************************************************** DC08C221
+02104 *                                                               * DC08C221
+02105 *            1810-WRITE-NEWWTN                                  * DC08C221
+02106 *                                                               * DC08C221
+02107 * PURPOSE:   WRITES THE NEW WTN  OUTPUT RECORD                  * DC08C221
+02108 *                                                               * DC08C221
+02109 * CALLS:     9999-ABORT.                                        * DC08C221
+02110 *                                                               * DC08C221
+02111 * CALLED BY: 1210-WTN-SINGLE-PROCESS                            * DC08C221
+02112 *            1220-WTN-MULTI-PROCESS                             * DC08C221
+02113 *                                                               * DC08C221
+02114 ***************************************************************** DC08C221
+02115  1810-WRITE-NEWWTN.                                               DC08C221
+02116                                                                   DC08C221
+02117      WRITE O-NEWWTN-REC.                                          DC08C221
+02118                                                                   DC08C221
+02119      IF WS-IND-STATUS-OK                                          DC08C221
+02120         ADD 1                    TO  WS-CTR-WRITE-NEWWTN          DC08C221
+02121      ELSE                                                         DC08C221
+02122         MOVE WS-ERR-WRITE-NEWWTN                                  DC08C221
+02123                                  TO  WS-ERR-MESSAGE4              DC08C221
+02124         MOVE WS-IND-FILE-STATUS                                   DC08C221
+02125                                  TO  WS-ERR-FILE-STATUS           DC08C221
+02126         PERFORM 9999-ABORT                                        DC08C221
+02127      END-IF.                                                      DC08C221
+02128                                                                   DC08C221
+02129  1810-WRITE-NEWWTN-EXIT.    EXIT.                                 DC08C221
+02130  EJECT                                                            DC08C221
+02131 ***************************************************************** DC08C221
+02132 *                                                               * DC08C221
+02133 *                     9999-ABORT.                               * DC08C221
+02134 *                                                               * DC08C221
+02135 * PURPOSE:   ABORT THE PROGRAM WITH AN ERROR MESSAGE.           * DC08C221
+02136 *                                                               * DC08C221
+02137 * LOGIC:     DISPLAY ERROR MESSAGES PREPARED BY THE             * DC08C221
+02138 *            CALLING ROUTINE.  THEN STOP THE PROGRAM.           * DC08C221
+02139 *                                                               * DC08C221
+02140 * CALLS:     NONE.                                              * DC08C221
+02141 *                                                               * DC08C221
+02142 * CALLED BY: 0100-BUILD-PSIMS-TABLE                             * DC08C221
+02143 *            1120-READ-WTNSL                                    * DC08C221
+02144 *            1130-READ-WTNML                                    * DC08C221
+02145 *            1140-READ-MMA                                      * DC08C221
+02146 *            1150-READ-ADDR                                     * DC08C221
+02147 *            1200-WTN-COMPARE-PROCESS                           * DC08C221
+02148 *            1230-MMA-PROCESS                                   * DC08C221
+02149 *            1250-ADDR-PROCESS                                  * DC08C221
+02150 *            1810-WRITE-NEWWTN.                                 * DC08C221
+02151 *                                                               * DC08C221
+02152 ***************************************************************** DC08C221
+02153                                                                   DC08C221
+02154  9999-ABORT.                                                      DC08C221
+02155                                                                   DC08C221
+02156      PERFORM 0020-DISPLAY-STATS                                   DC08C221
+02157         THRU 0020-DISPLAY-STATS-EXIT.                             DC08C221
+02158                                                                   DC08C221
+02159      COPY DC08CPD9.                                               DC08C221
+02160                                                                   DC08C221
+02161 ******************** END OF DC08C221 *****************************DC08C221

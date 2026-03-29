@@ -1,0 +1,2395 @@
+                                                                        10/10/09
+                                                                        DC08Q501
+                                                                           LV073
+00001  IDENTIFICATION DIVISION.                                         10/10/09
+00002  PROGRAM-ID.    DC08Q501                                          DC08Q501
+00003  AUTHOR.  KEVIN GREIF                                                LV073
+00004  INSTALLATION.  AT&T SE.                                          DC08Q501
+00005  DATE-WRITTEN.  SEPTEMBER 15, 2007.                               DC08Q501
+00006  DATE-COMPILED.                                                   DC08Q501
+00007                                                                   DC08Q501
+00008 ********************* N O T I C E ****************************    DC08Q501
+00009 *NO DISCLOSURE OUTSIDE AT&T EXCEPT BY WRITTEN AGREEMENT.     *    DC08Q501
+00010 **************************************************************    DC08Q501
+00011 * OBJECTIVES:  EXTRACT DATA FROM SOCS FIX FIELDED FILE       *    DC08Q501
+00012 *              TO CREATE EN17 CUSTOMER MATCHING DAILY        *    DC08Q501
+00013 *              UPDATE FILES FOR CRIS AND CABS CUSTOMERS.     *    DC08Q501
+00014 *                                                            *    DC08Q501
+00015 *                                                            *    DC08Q501
+00016 * INPUT:  COMPLETED ORDERS EXTRACTED                         *    DC08Q501
+00017 *           SOCS FIX FIELDED FILE RH01?.PFA22.RH0130FF(0)    *    DC08Q501
+00018 *                                 (SITE CODE ONLY IN SB)     *    DC08Q501
+00019 *         SOCS CYCLE CONTROL FILE                            *    DC08Q501
+00020 *         SOCS USOC WTN SOURCING FILE                        *    DC08Q501
+00021 *                                                            *    DC08Q501
+00022 * OUTPUT: SOCS ACCOUNT EXTRACT                               *    DC08Q501
+00023 *------------------------ CHANGES ---------------------------*    DC08Q501
+00024 *                                                            *    DC08Q501
+00025 *  06/07/07  ORIGINAL CODE                           BLWSXXY *    DC08Q501
+00026 *                                                            *    DC08Q501
+00027 * 08/20/09- 30 BYTES OF NAME, ADDRESS, CITY/STATE/ZIP ARE    *    DC08Q501
+00028 *       MOVED INSTEAD 25 BYTES FROM EF-DATA OF SOCS FILE     *    DC08Q501
+00029 *                                                   SV8471   *    DC08Q501
+00030 *                                                            *    DC08Q501
+00031 * 08/20/09- O-ACCT-EXTRACT-FILE IS MODIFIED FROM 401 TO 431  *    DC08Q501
+00032 *                                                    SV8471  *    DC08Q501
+00033 *                                                            *    DC08Q501
+00034 * 08/20/09- THE INDEX VALUE RELATED TO WS-UNSTRING-FIELD     *    DC08Q501
+00035 *           WERE ALSO CHANGED INPROCEDURE DIVISION           *    DC08Q501
+00036 *                                                   SV8471   *    DC08Q501
+00037 * 08/20/09- SIZE OF WORKING STORAGE VARIABLES                *    DC08Q501
+00038 *           WS-UNSTRING-TABLE,WS-UNSTRING-FIELD,             *    DC08Q501
+00039 *           HOLD-NAME-LINES,HOLD-ADDRESS-LINES,              *    DC08Q501
+00040 *           HOLD-CITY-STATE-ZIP,RA08SBNA-BNA ARE CHANGED     *    DC08Q501
+00041 *           TO 30 BYTES.                                     *    DC08Q501
+00042 *                                                    SV8471  *    DC08Q501
+00043 *                                                            *    DC08Q501
+00044 **************************************************************    DC08Q501
+00045  ENVIRONMENT DIVISION.                                            DC08Q501
+00046  CONFIGURATION SECTION.                                           DC08Q501
+00047  SOURCE-COMPUTER. IBM-370.                                        DC08Q501
+00048  OBJECT-COMPUTER. IBM-370.                                        DC08Q501
+00049  INPUT-OUTPUT SECTION.                                            DC08Q501
+00050  FILE-CONTROL.                                                    DC08Q501
+00051      SELECT I-SOCS-FILE           ASSIGN TO SOCSFILE              DC08Q501
+00052                                   FILE STATUS WS-FILE-STATUS.     DC08Q501
+00053      SELECT I-SOCS-CYCLE-CONTROL-FILE ASSIGN TO INCYCLE           DC08Q501
+00054                                   FILE STATUS WS-FILE-STATUS.     DC08Q501
+00055      SELECT I-SOCS-WTN-FID-SOURCE     ASSIGN TO WTNFID            DC08Q501
+00056                                   FILE STATUS WS-FILE-STATUS.     DC08Q501
+00057      SELECT I-SOCS-NPA-FILE           ASSIGN TO NPAFILE           DC08Q501
+00058                                   FILE STATUS WS-FILE-STATUS.     DC08Q501
+00059      SELECT O-ACCT-EXTRACT-FILE   ASSIGN TO ACCTEXTR              DC08Q501
+00060                                   FILE STATUS WS-FILE-STATUS.     DC08Q501
+00061      SELECT O-WTN-EXTRACT-FILE    ASSIGN TO WTNEXTR               DC08Q501
+00062                                   FILE STATUS WS-FILE-STATUS.     DC08Q501
+00063      SELECT O-SOCS-CYCLE-CONTROL-FILE ASSIGN TO OUTCYCLE          DC08Q501
+00064                                   FILE STATUS WS-FILE-STATUS.     DC08Q501
+00065  DATA DIVISION.                                                   DC08Q501
+00066  FILE SECTION.                                                    DC08Q501
+00067                                                                   DC08Q501
+00068 ***************                                                   DC08Q501
+00069 * INPUT FILES *                                                   DC08Q501
+00070 ***************                                                   DC08Q501
+00071                                                                   DC08Q501
+00072  FD  I-SOCS-FILE                                                  DC08Q501
+00073      LABEL RECORDS ARE STANDARD                                   DC08Q501
+00074      BLOCK CONTAINS 0 RECORDS                                     DC08Q501
+00075      RECORDING MODE IS V                                          DC08Q501
+00076      DATA RECORD IS I-SOCS-RECORD.                                DC08Q501
+00077                                                                   DC08Q501
+00078  01  I-SOCS-RECORD            PIC X(1100).                        DC08Q501
+00079                                                                   DC08Q501
+00080  FD  I-SOCS-CYCLE-CONTROL-FILE                                    DC08Q501
+00081      LABEL RECORDS ARE STANDARD                                   DC08Q501
+00082      BLOCK CONTAINS 0 RECORDS                                     DC08Q501
+00083      RECORDING MODE IS F                                          DC08Q501
+00084      DATA RECORD IS I-CYCLE-CONTROL-RECORD.                       DC08Q501
+00085                                                                   DC08Q501
+00086  01  I-CYCLE-CONTROL-RECORD.                                      DC08Q501
+00087      COPY DC08Q501 REPLACING 'ZZZZ' BY ICYC.                      DC08Q501
+00088                                                                   DC08Q501
+00089  FD  I-SOCS-WTN-FID-SOURCE                                        DC08Q501
+00090      LABEL RECORDS ARE STANDARD                                   DC08Q501
+00091      BLOCK CONTAINS 0 RECORDS                                     DC08Q501
+00092      RECORDING MODE IS F                                          DC08Q501
+00093      DATA RECORD IS I-WTNFID-RECORD.                              DC08Q501
+00094                                                                   DC08Q501
+00095  01  I-WTNFID-RECORD.                                             DC08Q501
+00096      COPY DC08Q502.                                               DC08Q501
+00097                                                                   DC08Q501
+00098  FD  I-SOCS-NPA-FILE                                              DC08Q501
+00099      LABEL RECORDS ARE STANDARD                                   DC08Q501
+00100      BLOCK CONTAINS 0 RECORDS                                     DC08Q501
+00101      RECORDING MODE IS F                                          DC08Q501
+00102      DATA RECORD IS I-NPAFILE-RECORD.                             DC08Q501
+00103                                                                   DC08Q501
+00104  01  I-NPAFILE-RECORD.                                            DC08Q501
+00105      05   NF-NPA             PIC X(3).                            DC08Q501
+00106      05   NF-STATE           PIC X(2).                            DC08Q501
+00107                                                                   DC08Q501
+00108 ********************************                                  DC08Q501
+00109 * COMPLETED ORDER OUTPUT FILES *                                  DC08Q501
+00110 ********************************                                  DC08Q501
+00111                                                                   DC08Q501
+00112  FD  O-ACCT-EXTRACT-FILE                                          DC08Q501
+00113      RECORDING MODE IS F                                          DC08Q501
+00114      BLOCK CONTAINS 0 RECORDS                                     DC08Q501
+00115      LABEL RECORDS ARE STANDARD                                   DC08Q501
+00116      RECORD CONTAINS 431 CHARACTERS.                              DC08Q501
+00117                                                                   DC08Q501
+00118  01  ACCT-EXTRACT-REC.                                            DC08Q501
+00119      COPY DC08Q503 REPLACING 'ZZZZZ' BY ACCT.                     DC08Q501
+00120                                                                   DC08Q501
+00121                                                                   DC08Q501
+00122  FD  O-WTN-EXTRACT-FILE                                           DC08Q501
+00123      RECORDING MODE IS F                                          DC08Q501
+00124      BLOCK CONTAINS 0 RECORDS                                     DC08Q501
+00125      LABEL RECORDS ARE STANDARD                                   DC08Q501
+00126      RECORD CONTAINS 34 CHARACTERS.                               DC08Q501
+00127                                                                   DC08Q501
+00128  01  WTN-EXTRACT-REC.                                             DC08Q501
+00129      COPY DC08Q505 REPLACING 'ZZZZZ' BY WTN.                      DC08Q501
+00130                                                                   DC08Q501
+00131  FD  O-SOCS-CYCLE-CONTROL-FILE                                    DC08Q501
+00132      RECORDING MODE IS F                                          DC08Q501
+00133      BLOCK CONTAINS 0 RECORDS                                     DC08Q501
+00134      LABEL RECORDS ARE STANDARD                                   DC08Q501
+00135      RECORD CONTAINS 80 CHARACTERS.                               DC08Q501
+00136                                                                   DC08Q501
+00137  01  O-CYCLE-CONTROL-RECORD.                                      DC08Q501
+00138      COPY DC08Q501 REPLACING 'ZZZZ' BY OCYC.                      DC08Q501
+00139  EJECT                                                            DC08Q501
+00140  WORKING-STORAGE SECTION.                                         DC08Q501
+00141  01  FILLER                  PIC X(32)                            DC08Q501
+00142                      VALUE 'WORKING-STORAGE BEGINS HERE     '.    DC08Q501
+00143                                                                   DC08Q501
+00144 ***************************************************************** DC08Q501
+00145 ***                      INDICATORS                           *** DC08Q501
+00146 ***************************************************************** DC08Q501
+00147  01  WS-INDICATORS.                                               DC08Q501
+00148      05  SOCS-FILE-EOF-IND       PIC X(1)    VALUE 'N'.           DC08Q501
+00149          88  SOCS-EOF                        VALUE 'Y'.           DC08Q501
+00150      05  SOCSCNTL-FILE-EOF-IND   PIC X(1)    VALUE 'N'.           DC08Q501
+00151          88  SOCSCNTL-EOF                    VALUE 'Y'.           DC08Q501
+00152      05  WTNFID-FILE-EOF-IND     PIC X(1)    VALUE 'N'.           DC08Q501
+00153          88  WTNFID-EOF                      VALUE 'Y'.           DC08Q501
+00154      05  NPA-FILE-EOF-IND        PIC X(1)    VALUE 'N'.           DC08Q501
+00155          88  NPA-EOF                         VALUE 'Y'.           DC08Q501
+00156      05  TRACE-IND               PIC X(1)    VALUE 'N'.           DC08Q501
+00157          88  TRACE-ON                        VALUE 'Y'.           DC08Q501
+00158      05  WTNFID-IND              PIC X(1)    VALUE 'N'.           DC08Q501
+00159          88  WTNFID-FOUND                    VALUE 'Y'.           DC08Q501
+00160      05  NPA-IND                 PIC X(1)    VALUE 'N'.           DC08Q501
+00161          88  NPA-FOUND                       VALUE 'Y'.           DC08Q501
+00162      05  NON-TN-FID-IND          PIC X(1)    VALUE 'N'.           DC08Q501
+00163          88  NON-TN-FID-FOUND                VALUE 'Y'.           DC08Q501
+00164      05  BNA-INDS.                                                DC08Q501
+00165          10  BN1-IND                         PIC X(1) VALUE 'N'.  DC08Q501
+00166              88 BN1-FOUND                             VALUE 'Y'.  DC08Q501
+00167          10  BN2-IND                         PIC X(1) VALUE 'N'.  DC08Q501
+00168              88 BN2-FOUND                             VALUE 'Y'.  DC08Q501
+00169          10  BN3-IND                         PIC X(1) VALUE 'N'.  DC08Q501
+00170              88 BN3-FOUND                             VALUE 'Y'.  DC08Q501
+00171          10  BA2-IND                         PIC X(1) VALUE 'N'.  DC08Q501
+00172              88 BA2-FOUND                             VALUE 'Y'.  DC08Q501
+00173          10  BA3-IND                         PIC X(1) VALUE 'N'.  DC08Q501
+00174              88 BA3-FOUND                             VALUE 'Y'.  DC08Q501
+00175          10  BA4-IND                         PIC X(1) VALUE 'N'.  DC08Q501
+00176              88 BA4-FOUND                             VALUE 'Y'.  DC08Q501
+00177          10  PO-IND                          PIC X(1) VALUE 'N'.  DC08Q501
+00178              88 PO-FOUND                              VALUE 'Y'.  DC08Q501
+00179      05  WS-FILE-STATUS.                                          DC08Q501
+00180          10  WS-FILE-STATUS-POS1 PIC X.                           DC08Q501
+00181              88  WS-FILE-STATUS-OK      VALUES '0' '1'.           DC08Q501
+00182          10  WS-FILE-STATUS-POS2 PIC X.                           DC08Q501
+00183                                                                   DC08Q501
+00184  01  INWARD-BNA-IND                       PIC X(1).               DC08Q501
+00185      88  INWARD-BNA                       VALUE 'Y'.              DC08Q501
+00186  01  CENT-CRITERIA-IND                    PIC X(1) VALUE 'N'.     DC08Q501
+00187      88  CENT-CRITERIA-MET                         VALUE 'Y'.     DC08Q501
+00188  01  MOVED-OUT-OF-SCOPE-IND               PIC X(1) VALUE 'N'.     DC08Q501
+00189      88  MOVED-OUT-OF-SCOPE                        VALUE 'Y'.     DC08Q501
+00190  01  AECN-CRITERIA-IND                    PIC X(1) VALUE 'N'.     DC08Q501
+00191      88  AECN-CRITERIA-MET                         VALUE 'Y'.     DC08Q501
+00192  01  BTN-CRITERIA-IND                     PIC X(1) VALUE 'N'.     DC08Q501
+00193      88  BTN-CRITERIA-MET                          VALUE 'Y'.     DC08Q501
+00194  01  NEXT-DATA-FOUND-IND                  PIC X(1) VALUE 'N'.     DC08Q501
+00195      88  NEXT-DATA-FOUND                           VALUE 'Y'.     DC08Q501
+00196  01  END-ZIP-CODE-IND                     PIC X(1) VALUE 'N'.     DC08Q501
+00197      88  END-OF-ZIP-CODE                           VALUE 'Y'.     DC08Q501
+00198 ***************************************************************** DC08Q501
+00199 ***                  COMPILATION DATE                         *** DC08Q501
+00200 ***************************************************************** DC08Q501
+00201  01   PROGRAM-LAST-COMPILED      PIC X(20).                       DC08Q501
+00202 ***************************************************************** DC08Q501
+00203 ***                       CONSTANTS                           *** DC08Q501
+00204 ***************************************************************** DC08Q501
+00205  01  WS-CONSTANTS.                                                DC08Q501
+00206      05  WS-YES                  PIC X(1)    VALUE 'Y'.           DC08Q501
+00207      05  WS-NO                   PIC X(1)    VALUE 'N'.           DC08Q501
+00208                                                                   DC08Q501
+00209 ***************************************************************** DC08Q501
+00210 ***                        COUNTERS                           *** DC08Q501
+00211 ***************************************************************** DC08Q501
+00212  01  WS-COUNTERS.                                                 DC08Q501
+00213      05  SOCS-RECS-READ          PIC 9(9)    VALUE ZEROES.        DC08Q501
+00214      05  WTNFID-RECS-READ        PIC 9(9)    VALUE ZEROES.        DC08Q501
+00215      05  NPA-RECS-READ           PIC 9(9)    VALUE ZEROES.        DC08Q501
+00216      05  SOCSCNTL-RECS-READ      PIC 9(9)    VALUE ZEROES.        DC08Q501
+00217      05  ACCT-N-ORDER-WRITTEN    PIC 9(9)    VALUE ZEROES.        DC08Q501
+00218      05  ACCT-T-ORDER-WRITTEN    PIC 9(9)    VALUE ZEROES.        DC08Q501
+00219      05  ACCT-D-ORDER-WRITTEN    PIC 9(9)    VALUE ZEROES.        DC08Q501
+00220      05  ACCT-F-ORDER-WRITTEN    PIC 9(9)    VALUE ZEROES.        DC08Q501
+00221      05  ACCT-C-ORDER-WRITTEN    PIC 9(9)    VALUE ZEROES.        DC08Q501
+00222      05  ACCT-R-ORDER-WRITTEN    PIC 9(9)    VALUE ZEROES.        DC08Q501
+00223      05  WTN-RECS-WRITTEN        PIC 9(9)    VALUE ZEROES.        DC08Q501
+00224      05  CNTL-RECS-WRITTEN       PIC 9(9)    VALUE ZEROES.        DC08Q501
+00225      05  MAX-TABLE               PIC 9(9)    VALUE 100.           DC08Q501
+00226      05  RA08-COUNTER            PIC 9(9)    VALUE ZERO.          DC08Q501
+00227      05  RA08-INV-COUNTER        PIC 9(9)    VALUE ZERO.          DC08Q501
+00228  01  WS-UNSTRING-FIELD                  PIC X(30) VALUE SPACES.   DC08Q501
+00229  01  WS-UNSTRING-TABLE             REDEFINES WS-UNSTRING-FIELD.   DC08Q501
+00230      05  WS-UNSTRING-TBL-ENTRIES        OCCURS 30 TIMES           DC08Q501
+00231                                         INDEXED BY UNST-IDX,      DC08Q501
+00232                                                    UNST-IDX2,     DC08Q501
+00233                                                    UNST-IDX3,     DC08Q501
+00234                                                    UNST-IDX4,     DC08Q501
+00235                                                    UNST-IDX5.     DC08Q501
+00236          10  WS-UNSTRING-TBL-CHAR       PIC X.                    DC08Q501
+00237                                                                   DC08Q501
+00238                                                                   DC08Q501
+00239  01  WS-CITY-FIELD                      PIC X(25)  VALUE SPACES.  DC08Q501
+00240  01  WS-CITY-TABLE                      REDEFINES WS-CITY-FIELD.  DC08Q501
+00241      05  WS-CITY-TBL-ENTRIES            OCCURS 25 TIMES           DC08Q501
+00242                                         INDEXED BY CITY-IDX,      DC08Q501
+00243                                                    CITY-IDX2.     DC08Q501
+00244          10  WS-CITY-TBL-CHAR           PIC X.                    DC08Q501
+00245                                                                   DC08Q501
+00246                                                                   DC08Q501
+00247  01  WS-STATE-FIELD.                                              DC08Q501
+00248      05  WS-STATE-FIELD-1               PIC X      VALUE SPACES.  DC08Q501
+00249      05  WS-STATE-FIELD-2               PIC X      VALUE SPACES.  DC08Q501
+00250                                                                   DC08Q501
+00251  01  WS-STATE-TEST                      PIC X(2)   VALUE SPACES.  DC08Q501
+00252      88  CANADIAN-STATE-CD        VALUES 'AB'                     DC08Q501
+00253                                          'BC'                     DC08Q501
+00254                                          'MB'                     DC08Q501
+00255                                          'NB'                     DC08Q501
+00256                                          'NF'                     DC08Q501
+00257                                          'NL'                     DC08Q501
+00258                                          'NT'                     DC08Q501
+00259                                          'NS'                     DC08Q501
+00260                                          'NU'                     DC08Q501
+00261                                          'ON'                     DC08Q501
+00262                                          'PE'                     DC08Q501
+00263                                          'QC'                     DC08Q501
+00264                                          'SK'                     DC08Q501
+00265                                          'YT'.                    DC08Q501
+00266      88  US-STATE-CD              VALUES 'AL'                     DC08Q501
+00267                                          'FL'                     DC08Q501
+00268                                          'GA'                     DC08Q501
+00269                                          'KY'                     DC08Q501
+00270                                          'LA'                     DC08Q501
+00271                                          'MS'                     DC08Q501
+00272                                          'NC'                     DC08Q501
+00273                                          'SC'                     DC08Q501
+00274                                          'TN'                     DC08Q501
+00275                                          'AK'                     DC08Q501
+00276                                          'AR'                     DC08Q501
+00277                                          'AZ'                     DC08Q501
+00278                                          'CA'                     DC08Q501
+00279                                          'CO'                     DC08Q501
+00280                                          'CT'                     DC08Q501
+00281                                          'DC'                     DC08Q501
+00282                                          'DE'                     DC08Q501
+00283                                          'HI'                     DC08Q501
+00284                                          'IA'                     DC08Q501
+00285                                          'ID'                     DC08Q501
+00286                                          'IL'                     DC08Q501
+00287                                          'IN'                     DC08Q501
+00288                                          'KS'                     DC08Q501
+00289                                          'MA'                     DC08Q501
+00290                                          'MD'                     DC08Q501
+00291                                          'ME'                     DC08Q501
+00292                                          'MI'                     DC08Q501
+00293                                          'MN'                     DC08Q501
+00294                                          'MO'                     DC08Q501
+00295                                          'MT'                     DC08Q501
+00296                                          'ND'                     DC08Q501
+00297                                          'NE'                     DC08Q501
+00298                                          'NH'                     DC08Q501
+00299                                          'NJ'                     DC08Q501
+00300                                          'NM'                     DC08Q501
+00301                                          'NV'                     DC08Q501
+00302                                          'NY'                     DC08Q501
+00303                                          'OH'                     DC08Q501
+00304                                          'OK'                     DC08Q501
+00305                                          'OR'                     DC08Q501
+00306                                          'PA'                     DC08Q501
+00307                                          'RI'                     DC08Q501
+00308                                          'SD'                     DC08Q501
+00309                                          'TX'                     DC08Q501
+00310                                          'UT'                     DC08Q501
+00311                                          'VA'                     DC08Q501
+00312                                          'VT'                     DC08Q501
+00313                                          'WA'                     DC08Q501
+00314                                          'WI'                     DC08Q501
+00315                                          'WV'                     DC08Q501
+00316                                          'WY'.                    DC08Q501
+00317                                                                   DC08Q501
+00318                                                                   DC08Q501
+00319  01  WS-ZIP-FIELD                       PIC X(9)   VALUE SPACES.  DC08Q501
+00320  01  WS-ZIP-TABLE                       REDEFINES WS-ZIP-FIELD.   DC08Q501
+00321      05  WS-ZIP-TBL-ENTRIES             OCCURS 9 TIMES            DC08Q501
+00322                                         INDEXED BY ZIP-IDX,       DC08Q501
+00323                                                    ZIP-IDX2.      DC08Q501
+00324          10  WS-ZIP-TBL-CHAR            PIC X.                    DC08Q501
+00325                                                                   DC08Q501
+00326                                                                   DC08Q501
+00327                                                                   DC08Q501
+00328 ***************************************************************** DC08Q501
+00329 ***                   WTNFID TABLE                            *** DC08Q501
+00330 ***************************************************************** DC08Q501
+00331  01  WTNFID-TABLE.                                                DC08Q501
+00332      05  WTNFID-TABLE-ENTRY                                       DC08Q501
+00333              OCCURS 0 TO 100 TIMES                                DC08Q501
+00334              DEPENDING ON WTNFID-RECS-READ                        DC08Q501
+00335              ASCENDING KEY IS WTNFID-TABLE-USOC                   DC08Q501
+00336              INDEXED BY WTN-INDX.                                 DC08Q501
+00337          10  WTNFID-TABLE-USOC      PIC X(5).                     DC08Q501
+00338          10  WTNFID-TABLE-FID       PIC X(4).                     DC08Q501
+00339                                                                   DC08Q501
+00340 ***************************************************************** DC08Q501
+00341 ***                   NPA TABLE                               *** DC08Q501
+00342 ***************************************************************** DC08Q501
+00343  01  NPA-TABLE.                                                   DC08Q501
+00344      05  NPA-TABLE-ENTRY                                          DC08Q501
+00345              OCCURS 0 TO 100 TIMES                                DC08Q501
+00346              DEPENDING ON NPA-RECS-READ                           DC08Q501
+00347              ASCENDING KEY IS NPA-TABLE-NPA                       DC08Q501
+00348              INDEXED BY NPA-INDX.                                 DC08Q501
+00349          10  NPA-TABLE-NPA          PIC X(3).                     DC08Q501
+00350          10  NPA-TABLE-STATE        PIC X(2).                     DC08Q501
+00351                                                                   DC08Q501
+00352 ***************************************************************** DC08Q501
+00353 ***                HOLD DATA    AREAS                         *** DC08Q501
+00354 ***************************************************************** DC08Q501
+00355  01  WS-HOLD-DATA.                                                DC08Q501
+00356                                                                   DC08Q501
+00357      05  HOLD-CYCLE-NUMBER                   PIC 9(4).            DC08Q501
+00358      05  HOLD-ACCT-ORDER                     PIC X(8).            DC08Q501
+00359      05  HOLD-MISC-ORDER                     PIC X(8).            DC08Q501
+00360      05  HOLD-ADDR-ORDER                     PIC X(8).            DC08Q501
+00361      05  HOLD-FID-KEY.                                            DC08Q501
+00362          10  HOLD-SERVICE-ORDER-SECTION      PIC X.               DC08Q501
+00363          10  HOLD-ACTION-CODE                PIC X.               DC08Q501
+00364          10  HOLD-FID                        PIC X(4).            DC08Q501
+00365                                                                   DC08Q501
+00366      05  RX                                  PIC 9(4).            DC08Q501
+00367      05  CI-X                                PIC 9(4).            DC08Q501
+00368                                                                   DC08Q501
+00369  01  HOLD-ORDER-INFO.                                             DC08Q501
+00370      05 HOLD-ACCT.                                                DC08Q501
+00371          10 HOLD-NPA                         PIC X(3).            DC08Q501
+00372          10 HOLD-NXX                         PIC X(3).            DC08Q501
+00373          10 HOLD-LINE                        PIC X(4).            DC08Q501
+00374          10 HOLD-CUST-CD                     PIC X(3).            DC08Q501
+00375                                                                   DC08Q501
+00376      05 HOLD-ORDER-TYPE                      PIC X(1).            DC08Q501
+00377          88 NEW-ACCT                         VALUES 'N'           DC08Q501
+00378                                                     'T'.          DC08Q501
+00379          88 DISC-ACCT                        VALUES 'D'           DC08Q501
+00380                                                     'F'.          DC08Q501
+00381          88 CHG-ACCT                         VALUES 'C'           DC08Q501
+00382                                                     'R'.          DC08Q501
+00383          88 N-ORDER                          VALUE 'N'.           DC08Q501
+00384          88 T-ORDER                          VALUE 'T'.           DC08Q501
+00385          88 D-ORDER                          VALUE 'D'.           DC08Q501
+00386          88 F-ORDER                          VALUE 'F'.           DC08Q501
+00387          88 C-ORDER                          VALUE 'C'.           DC08Q501
+00388          88 R-ORDER                          VALUE 'R'.           DC08Q501
+00389      05 HOLD-ORDER-NUMBER                    PIC X(8).            DC08Q501
+00390      05 HOLD-EXTRACT-STATUS-CD               PIC X(4).            DC08Q501
+00391      05 HOLD-CENT-FIDS.                                           DC08Q501
+00392          10 HOLD-INWARD-CENT-FID             PIC X(3).            DC08Q501
+00393          10 HOLD-OUTWARD-CENT-FID            PIC X(3).            DC08Q501
+00394          10 HOLD-RECAPPED-CENT-FID           PIC X(3).            DC08Q501
+00395      05 HOLD-AECN-FIDS.                                           DC08Q501
+00396          10 HOLD-INWARD-AECN-FID             PIC X(4).            DC08Q501
+00397          10 HOLD-OUTWARD-AECN-FID            PIC X(4).            DC08Q501
+00398          10 HOLD-RECAPPED-AECN-FID           PIC X(4).            DC08Q501
+00399      05 HOLD-NAME-LINES.                                          DC08Q501
+00400          10 HOLD-BN1                         PIC X(30).           DC08Q501
+00401          10 HOLD-BN2                         PIC X(30).           DC08Q501
+00402          10 HOLD-BN3                         PIC X(30).           DC08Q501
+00403      05  HOLD-ADDRESS-LINES.                                      DC08Q501
+00404          10 HOLD-BA2                         PIC X(30).           DC08Q501
+00405          10 HOLD-BA3                         PIC X(30).           DC08Q501
+00406          10 HOLD-BA4                         PIC X(30).           DC08Q501
+00407      05  HOLD-CITY-STATE-ZIP.                                     DC08Q501
+00408          10 HOLD-PO                          PIC X(30).           DC08Q501
+00409      05 HOLD-BTN.                                                 DC08Q501
+00410          10 HOLD-INWARD-BTN-NPA              PIC X(3).            DC08Q501
+00411          10 HOLD-INWARD-BTN-NXX              PIC X(3).            DC08Q501
+00412          10 HOLD-INWARD-BTN-LINE             PIC X(4).            DC08Q501
+00413          10 HOLD-INWARD-BTN-CUST-CD          PIC X(3).            DC08Q501
+00414          10 HOLD-OUTWARD-BTN-NPA             PIC X(3).            DC08Q501
+00415          10 HOLD-OUTWARD-BTN-NXX             PIC X(3).            DC08Q501
+00416          10 HOLD-OUTWARD-BTN-LINE            PIC X(4).            DC08Q501
+00417          10 HOLD-OUTWARD-BTN-CUST-CD         PIC X(3).            DC08Q501
+00418          10 HOLD-RECAPPED-BTN-NPA            PIC X(3).            DC08Q501
+00419          10 HOLD-RECAPPED-BTN-NXX            PIC X(3).            DC08Q501
+00420          10 HOLD-RECAPPED-BTN-LINE           PIC X(4).            DC08Q501
+00421          10 HOLD-RECAPPED-BTN-CUST-CD        PIC X(3).            DC08Q501
+00422      05 HOLD-RESH.                                                DC08Q501
+00423          10 HOLD-INWARD-RESH-FID             PIC X(20).           DC08Q501
+00424          10 HOLD-OUTWARD-RESH-FID            PIC X(20).           DC08Q501
+00425          10 HOLD-RECAPPED-RESH-FID           PIC X(20).           DC08Q501
+00426      05 HOLD-USOC                            PIC X(5).            DC08Q501
+00427      05 HOLD-LINE-NUMBER.                                         DC08Q501
+00428          10 HOLD-LINE-NPA                    PIC X(3).            DC08Q501
+00429          10 HOLD-LINE-NXX                    PIC X(3).            DC08Q501
+00430          10 HOLD-LINE-LINE                   PIC X(4).            DC08Q501
+00431      05 HOLD-NAME-AND-ADDRESS.                                    DC08Q501
+00432          10 HOLD-INWARD-SERVICE-ADDRESS      PIC X(100).          DC08Q501
+00433          10 HOLD-OUTWARD-SERVICE-ADDRESS     PIC X(100).          DC08Q501
+00434          10 HOLD-RECAPPED-SERVICE-ADDRESS    PIC X(100).          DC08Q501
+00435          10 HOLD-INWARD-LISTED-ADDRESS       PIC X(100).          DC08Q501
+00436          10 HOLD-OUTWARD-LISTED-ADDRESS      PIC X(100).          DC08Q501
+00437          10 HOLD-RECAPPED-LISTED-ADDRESS     PIC X(100).          DC08Q501
+00438          10 HOLD-INWARD-LISTED-NAME          PIC X(100).          DC08Q501
+00439          10 HOLD-OUTWARD-LISTED-NAME         PIC X(100).          DC08Q501
+00440          10 HOLD-RECAPPED-LISTED-NAME        PIC X(100).          DC08Q501
+00441          10 HOLD-INWARD-LOC                  PIC X(100).          DC08Q501
+00442          10 HOLD-OUTWARD-LOC                 PIC X(100).          DC08Q501
+00443          10 HOLD-RECAPPED-LOC                PIC X(100).          DC08Q501
+00444      05  HOLD-NPA-STATE-CD                   PIC X(2).            DC08Q501
+00445      05  HOLD-SPECIAL-ACTION-IND             PIC X(1).            DC08Q501
+00446          88  CABS-ORDER                      VALUE 'F'.           DC08Q501
+00447  01  STORE-CI-X                              PIC 9(4).            DC08Q501
+00448                                                                   DC08Q501
+00449  01  WS-HOLD-HEADER-DATA.                                         DC08Q501
+00450      05  HOLD-HEADER-DATE           PIC X(8).                     DC08Q501
+00451      05  FILLER REDEFINES HOLD-HEADER-DATE.                       DC08Q501
+00452          10 HOLD-HEADER-CENT        PIC XX.                       DC08Q501
+00453          10 HOLD-HEADER-GREG-DATE.                                DC08Q501
+00454             15 HOLD-HEADER-YY       PIC XX.                       DC08Q501
+00455             15 HOLD-HEADER-MM       PIC XX.                       DC08Q501
+00456             15 HOLD-HEADER-DD       PIC XX.                       DC08Q501
+00457      05  HOLD-RAO-SITE-CD           PIC X.                        DC08Q501
+00458      05  HOLD-RAO-STATE-CD          PIC XX.                       DC08Q501
+00459                                                                   DC08Q501
+00460  01  HOLD-GROUP-FID-AREA.                                         DC08Q501
+00461      05  HOLD-GR-ESTN.                                            DC08Q501
+00462          10  HOLD-GR-ESTN-NPA       PIC X(3).                     DC08Q501
+00463          10  HOLD-GR-ESTN-NXX       PIC X(3).                     DC08Q501
+00464          10  HOLD-GR-ESTN-LINE      PIC X(4).                     DC08Q501
+00465      05  HOLD-GR-MBTN.                                            DC08Q501
+00466          10  HOLD-GR-MBTN-NPA       PIC X(3).                     DC08Q501
+00467          10  HOLD-GR-MBTN-NXX       PIC X(3).                     DC08Q501
+00468          10  HOLD-GR-MBTN-LINE      PIC X(4).                     DC08Q501
+00469      05  HOLD-GR-PN.                                              DC08Q501
+00470          10  HOLD-GR-PN-NPA         PIC X(3).                     DC08Q501
+00471          10  HOLD-GR-PN-NXX         PIC X(3).                     DC08Q501
+00472          10  HOLD-GR-PN-LINE        PIC X(4).                     DC08Q501
+00473      05  HOLD-GR-TN.                                              DC08Q501
+00474          10  HOLD-GR-TN-NPA         PIC X(3).                     DC08Q501
+00475          10  HOLD-GR-TN-NXX         PIC X(3).                     DC08Q501
+00476          10  HOLD-GR-TN-LINE        PIC X(4).                     DC08Q501
+00477      05  HOLD-GR-TTMB.                                            DC08Q501
+00478          10  HOLD-GR-TTMB-NPA       PIC X(3).                     DC08Q501
+00479          10  HOLD-GR-TTMB-NXX       PIC X(3).                     DC08Q501
+00480          10  HOLD-GR-TTMB-LINE      PIC X(4).                     DC08Q501
+00481                                                                   DC08Q501
+00482  01  HOLD-FLOATED-FID-AREA.                                       DC08Q501
+00483      05  HOLD-FL-ESTN.                                            DC08Q501
+00484          10  HOLD-FL-ESTN-NPA       PIC X(3).                     DC08Q501
+00485          10  HOLD-FL-ESTN-NXX       PIC X(3).                     DC08Q501
+00486          10  HOLD-FL-ESTN-LINE      PIC X(4).                     DC08Q501
+00487      05  HOLD-FL-MBTN.                                            DC08Q501
+00488          10  HOLD-FL-MBTN-NPA       PIC X(3).                     DC08Q501
+00489          10  HOLD-FL-MBTN-NXX       PIC X(3).                     DC08Q501
+00490          10  HOLD-FL-MBTN-LINE      PIC X(4).                     DC08Q501
+00491      05  HOLD-FL-PN.                                              DC08Q501
+00492          10  HOLD-FL-PN-NPA         PIC X(3).                     DC08Q501
+00493          10  HOLD-FL-PN-NXX         PIC X(3).                     DC08Q501
+00494          10  HOLD-FL-PN-LINE        PIC X(4).                     DC08Q501
+00495      05  HOLD-FL-TN.                                              DC08Q501
+00496          10  HOLD-FL-TN-NPA         PIC X(3).                     DC08Q501
+00497          10  HOLD-FL-TN-NXX         PIC X(3).                     DC08Q501
+00498          10  HOLD-FL-TN-LINE        PIC X(4).                     DC08Q501
+00499      05  HOLD-FL-TTMB.                                            DC08Q501
+00500          10  HOLD-FL-TTMB-NPA       PIC X(3).                     DC08Q501
+00501          10  HOLD-FL-TTMB-NXX       PIC X(3).                     DC08Q501
+00502          10  HOLD-FL-TTMB-LINE      PIC X(4).                     DC08Q501
+00503                                                                   DC08Q501
+00504  01  PREV-LINE-NUMBER               PIC X(10) VALUE SPACES.       DC08Q501
+00505      EJECT                                                        DC08Q501
+00506 ***************************************************************** DC08Q501
+00507 ***       INPUT RECORD - SOCS FIX FIELDED FILE                *** DC08Q501
+00508 ***************************************************************** DC08Q501
+00509      COPY RH0130FF.                                               DC08Q501
+00510      EJECT                                                        DC08Q501
+00511 ***************************************************************** DC08Q501
+00512 ***      OUTPUT RECORDS - COMPLETED AND PENDING ORDERS        *** DC08Q501
+00513 ***************************************************************** DC08Q501
+00514      EJECT                                                        DC08Q501
+00515 ***************************************************************** DC08Q501
+00516 ***                    PROCESSING DATA                        *** DC08Q501
+00517 ***************************************************************** DC08Q501
+00518      COPY DC08CWD2.                                               DC08Q501
+00519  01  FILLER                      PIC X(32)                        DC08Q501
+00520                      VALUE '      PROCESSING-DATA     '.          DC08Q501
+00521 *01  SN01AAB                     PIC X(8)  VALUE 'SN01AAB '.      DC08Q501
+00522 *01  SN01AJN                     PIC X(8)  VALUE 'SN01AJN '.      DC08Q501
+00523 *01  SN01ADT                     PIC X(8)  VALUE 'SN01ADT '.      DC08Q501
+00524  01  SN01ADT-AREA.                                                DC08Q501
+00525      COPY SN01ADT.                                                DC08Q501
+00526                                                                   DC08Q501
+00527  01  SEPARATE-DATE-9            PIC 9(6)     VALUE ZERO.          DC08Q501
+00528  01  SEPARATE-DATE REDEFINES SEPARATE-DATE-9.                     DC08Q501
+00529      05  SEPARATE-MONTH         PIC XX.                           DC08Q501
+00530      05  SEPARATE-DAY           PIC XX.                           DC08Q501
+00531      05  SEPARATE-YEAR          PIC XX.                           DC08Q501
+00532  01  PRESENT-DATE.                                                DC08Q501
+00533      05  PRESENT-MONTH          PIC XX       VALUE SPACES.        DC08Q501
+00534      05  FILLER                 PIC X        VALUE '/'.           DC08Q501
+00535      05  PRESENT-DAY            PIC XX       VALUE SPACES.        DC08Q501
+00536      05  FILLER                 PIC X        VALUE '/'.           DC08Q501
+00537      05  PRESENT-YEAR           PIC XX       VALUE SPACES.        DC08Q501
+00538  01  WORK-CURRENT-DATE.                                           DC08Q501
+00539      05  CURR-MONTH             PIC 99       VALUE ZERO.          DC08Q501
+00540      05  CURR-DAY               PIC 99       VALUE ZERO.          DC08Q501
+00541      05  CURR-YEAR              PIC 99       VALUE ZERO.          DC08Q501
+00542                                                                   DC08Q501
+00543  01  WORK-CURRENT-TIME          PIC 9(8) VALUE ZEROS.             DC08Q501
+00544                                                                   DC08Q501
+00545      COPY DC08CWD0.                                               DC08Q501
+00546      EJECT                                                        DC08Q501
+00547 ***************************************************************** DC08Q501
+00548 ***       RA08SBNA DATA FIELDS                                *** DC08Q501
+00549 ***************************************************************** DC08Q501
+00550  01  RA08SBNA-WORKING-STORAGE.                                    DC08Q501
+00551      05  RA08SBNA                   PIC X(8)  VALUE 'RA08SBNA'.   DC08Q501
+00552      05  RA08SBNA-FUNC-IND          PIC X(1)  VALUE SPACE.        DC08Q501
+00553          88  RA08SBNA-FUNC-OK                 VALUE 'Y'.          DC08Q501
+00554          88  RA08SBNA-FUNC-NOT-OK             VALUE 'N'.          DC08Q501
+00555  01  RA08SBNA-WORK-AREA.                                          DC08Q501
+00556      05  RA08SBNA-FUNCTION          PIC X(4)  VALUE SPACES.       DC08Q501
+00557          88  RA08SBNA-FUNC-NULL               VALUE SPACES.       DC08Q501
+00558          88  RA08SBNA-FUNC-LN                 VALUE 'LN'.         DC08Q501
+00559          88  RA08SBNA-FUNC-LA                 VALUE 'LA'.         DC08Q501
+00560          88  RA08SBNA-FUNC-LOC                VALUE 'LOC'.        DC08Q501
+00561          88  RA08SBNA-FUNC-PO                 VALUE 'PO'.         DC08Q501
+00562      05  RA08SBNA-DATA            PIC X(100)  VALUE SPACES.       DC08Q501
+00563      05  RA08SBNA-BNA             PIC X(30)   VALUE SPACES.       DC08Q501
+00564      05  RA08SBNA-RC              PIC X(1)    VALUE '0'.          DC08Q501
+00565          88  RA08SBNA-RC-OK                   VALUE '0'.          DC08Q501
+00566          88  NO-BNA-ERROR                     VALUE '0'.          DC08Q501
+00567          88  RA08SBNA-RC-TOO-LONG             VALUE '1'.          DC08Q501
+00568          88  RA08SBNA-RC-NOT-FOUND            VALUE '2'.          DC08Q501
+00569          88  RA08SBNA-RC-NO-SEMI              VALUE '3'.          DC08Q501
+00570          88  RA08SBNA-RC-INVALID-FID          VALUE '4'.          DC08Q501
+00571          88  RA08SBNA-RC-INVALID-ZIP          VALUE '5'.          DC08Q501
+00572                                                                   DC08Q501
+00573  01  HOLD-SVC-ADDR     PIC X(100) VALUE SPACES.                   DC08Q501
+00574  01  HOLD-SA.                                                     DC08Q501
+00575      05  HOLD-SA-1     PIC X(50) VALUE SPACES.                    DC08Q501
+00576      05  HOLD-SA-2     PIC X(50) VALUE SPACES.                    DC08Q501
+00577      05  HOLD-SA-3     PIC X(50) VALUE SPACES.                    DC08Q501
+00578      05  HOLD-SA-4     PIC X(50) VALUE SPACES.                    DC08Q501
+00579      05  HOLD-SA-5     PIC X(50) VALUE SPACES.                    DC08Q501
+00580  01  HOLD-SVC-ADDR-CITY PIC X(50) VALUE SPACES.                   DC08Q501
+00581  01  HOLD-SVC-ADDR-CITY-1 PIC X(50) VALUE SPACES.                 DC08Q501
+00582  01  HOLD-SVC-ADDR-CITY-2 PIC X(50) VALUE SPACES.                 DC08Q501
+00583      EJECT                                                        DC08Q501
+00584 ***************************************************************** DC08Q501
+00585 ***       DISPLAY MESSAGES                                    *** DC08Q501
+00586 ***************************************************************** DC08Q501
+00587  01  DISPLAY-MESSAGES.                                            DC08Q501
+00588      05  DM-HEADING-1.                                            DC08Q501
+00589          10  DM-HEADING-1-CC        PIC X       VALUE '1'.        DC08Q501
+00590          10  FILLER                 PIC X(30)   VALUE ' '.        DC08Q501
+00591          10  FILLER                 PIC X(21)   VALUE             DC08Q501
+00592              'CIT/SOCS EN17 PGM LOG'.                             DC08Q501
+00593      05  DM-HEADING-2.                                            DC08Q501
+00594          10  DM-HEADING-2-CC        PIC X       VALUE ' '.        DC08Q501
+00595          10  FILLER                 PIC X(18)   VALUE ' '.        DC08Q501
+00596          10  FILLER                 PIC X(43)   VALUE             DC08Q501
+00597              'DAILY SOCS TABLE EXTRACT - PROGRAM DC08Q501'.       DC08Q501
+00598      05  DM-HEADING-3.                                            DC08Q501
+00599          10  DM-HEADING-3-CC        PIC X       VALUE ' '.        DC08Q501
+00600          10  FILLER                 PIC X(11)   VALUE             DC08Q501
+00601              'RUN DATE:'.                                         DC08Q501
+00602          10  DM-RUN-MM              PIC XX.                       DC08Q501
+00603          10  FILLER                 PIC X       VALUE '/'.        DC08Q501
+00604          10  DM-RUN-DD              PIC XX.                       DC08Q501
+00605          10  FILLER                 PIC X       VALUE '/'.        DC08Q501
+00606          10  DM-RUN-YYYY            PIC XXXX.                     DC08Q501
+00607      05  DM-HEADING-4.                                            DC08Q501
+00608          10  DM-HEADING-4-CC        PIC X       VALUE ' '.        DC08Q501
+00609          10  FILLER                 PIC X(26)   VALUE             DC08Q501
+00610              'SOCS HEADER DATE        = '.                        DC08Q501
+00611          10  FORMATTED-SOCS-HDR-DATE.                             DC08Q501
+00612              15  DM-SOCS-MM             PIC XX.                   DC08Q501
+00613              15  FILLER                 PIC X       VALUE '/'.    DC08Q501
+00614              15  DM-SOCS-DD             PIC XX.                   DC08Q501
+00615              15  FILLER                 PIC X       VALUE '/'.    DC08Q501
+00616              15  DM-SOCS-CC             PIC XX.                   DC08Q501
+00617              15  DM-SOCS-YY             PIC XX.                   DC08Q501
+00618      05  DM-HEADING-5.                                            DC08Q501
+00619          10  DM-HEADING-5-CC        PIC X       VALUE ' '.        DC08Q501
+00620          10  FILLER                 PIC X(26)   VALUE             DC08Q501
+00621              'SOCS HEADER CYCLE NBR   = '.                        DC08Q501
+00622          10  DM-CYCLE-NUMBER        PIC 9999.                     DC08Q501
+00623      05  DM-HEADING-6.                                            DC08Q501
+00624          10  DM-HEADING-6-CC        PIC X       VALUE ' '.        DC08Q501
+00625          10  FILLER                 PIC X(26)   VALUE             DC08Q501
+00626              'SOCS HEADER SITE CODE   = '.                        DC08Q501
+00627          10  DM-SOCS-SITE           PIC XX.                       DC08Q501
+00628      05  DM-HEADING-7.                                            DC08Q501
+00629          10  DM-HEADING-7-CC        PIC X       VALUE ' '.        DC08Q501
+00630          10  FILLER                 PIC X(26)   VALUE             DC08Q501
+00631              'RAO STATE CODE          = '.                        DC08Q501
+00632          10  DM-RAO-STATE-CD        PIC XX.                       DC08Q501
+00633      05  DM-HEADING-8.                                            DC08Q501
+00634          10  DM-HEADING-8-CC        PIC X       VALUE ' '.        DC08Q501
+00635          10  FILLER                 PIC X(26)   VALUE             DC08Q501
+00636              'RAO SITE CODE           = '.                        DC08Q501
+00637          10  DM-RAO-SITE-CD         PIC X.                        DC08Q501
+00638      05  DM-HEADING-9.                                            DC08Q501
+00639          10  DM-HEADING-9-CC        PIC X       VALUE ' '.        DC08Q501
+00640          10  FILLER                 PIC X(26)   VALUE             DC08Q501
+00641              'WTN  FID TABLE ENTRIES  = '.                        DC08Q501
+00642          10  DM-WTNFID-RECS         PIC ZZZ,ZZZ,ZZ9.              DC08Q501
+00643      05  DM-HEADING-10.                                           DC08Q501
+00644          10  DM-HEADING-10-CC       PIC X       VALUE ' '.        DC08Q501
+00645          10  FILLER                 PIC X(26)   VALUE             DC08Q501
+00646              'NPA TABLE ENTRIES       = '.                        DC08Q501
+00647          10  DM-NPA-RECS            PIC ZZZ,ZZZ,ZZ9.              DC08Q501
+00648      05  WS-FORMAT-NUMBER           PIC ZZZ,ZZZ,ZZ9.              DC08Q501
+00649                                                                   DC08Q501
+00650 ***************************************************************** DC08Q501
+00651 ***       ERROR MESSAGES                                      *** DC08Q501
+00652 ***************************************************************** DC08Q501
+00653      COPY DC08CWS9.                                               DC08Q501
+00654      05  ERR-NO-SOCS-HEADER  PIC X(40)                            DC08Q501
+00655          VALUE '**   NO SOCS HEADER RECORD           **'.         DC08Q501
+00656      05  ERR-HDR-SITE-CODE   PIC X(40)                            DC08Q501
+00657          VALUE '**   INVALID SOCS HEADER SITE CODE   **'.         DC08Q501
+00658      05  ERR-SOCS-READ       PIC X(40)                            DC08Q501
+00659          VALUE '**   UNABLE TO READ SOCS FILE        **'.         DC08Q501
+00660      05  ERR-WTN-READ        PIC X(40)                            DC08Q501
+00661          VALUE '**   UNABLE TO READ WTN FID FILE     **'.         DC08Q501
+00662      05  ERR-NPA-READ        PIC X(40)                            DC08Q501
+00663          VALUE '**   UNABLE TO READ NPA TABLE FILE   **'.         DC08Q501
+00664      05  ERR-SOCSCNTL-READ   PIC X(40)                            DC08Q501
+00665          VALUE '**   UNABLE TO READ CYCLE CNTL FILE  **'.         DC08Q501
+00666      05  ERR-CYCLE-NUMBER-1  PIC X(40)                            DC08Q501
+00667          VALUE '**  HEADER CYCLE MUST BE 1 GREATER   **'.         DC08Q501
+00668      05  ERR-CYCLE-NUMBER-2  PIC X(40)                            DC08Q501
+00669          VALUE '**  THAN CYCLE CONTROL CYCLE NUMBER! **'.         DC08Q501
+00670      05  ERR-WTN-TABLE       PIC X(40)                            DC08Q501
+00671          VALUE '** WTN  TABLE EXCEEDS   100 ENTRIES  **'.         DC08Q501
+00672      05  ERR-NPA-TABLE       PIC X(40)                            DC08Q501
+00673          VALUE '** NPA  TABLE EXCEEDS   100 ENTRIES  **'.         DC08Q501
+00674      05  ERR-WRITE-ACCT      PIC X(40)                            DC08Q501
+00675          VALUE '**   UNABLE TO WRITE ACCT EXTRACT    **'.         DC08Q501
+00676      05  ERR-WRITE-WTN       PIC X(40)                            DC08Q501
+00677          VALUE '**   UNABLE TO WRITE WTN EXTRACT     **'.         DC08Q501
+00678      05  ERR-WRITE-CNTL      PIC X(40)                            DC08Q501
+00679          VALUE '**   UNABLE TO WRITE SOCS CYCLE CNTL **'.         DC08Q501
+00680  01  FILLER                  PIC X(32)                            DC08Q501
+00681                      VALUE 'WORKING-STORAGE *ENDS* HERE     '.    DC08Q501
+00682      EJECT                                                        DC08Q501
+00683  PROCEDURE DIVISION.                                              DC08Q501
+00684                                                                   DC08Q501
+00685 ***************************************************************** DC08Q501
+00686 ***              0000-MAINLINE.                               *** DC08Q501
+00687 ***************************************************************** DC08Q501
+00688  0000-MAINLINE.                                                   DC08Q501
+00689                                                                   DC08Q501
+00690      PERFORM 1000-INITIALIZATION.                                 DC08Q501
+00691                                                                   DC08Q501
+00692      MOVE 'N' TO TRACE-IND.                                       DC08Q501
+00693      PERFORM 2000-PROCESS-SO-DATA                                 DC08Q501
+00694             UNTIL SOCS-EOF.                                       DC08Q501
+00695                                                                   DC08Q501
+00696      PERFORM 9000-END-OF-JOB.                                     DC08Q501
+00697                                                                   DC08Q501
+00698      GOBACK.                                                      DC08Q501
+00699                                                                   DC08Q501
+00700 ***************************************************************** DC08Q501
+00701 ***               1000-INITIALIZATION.                        *** DC08Q501
+00702 ***               ********************                        *** DC08Q501
+00703 ***************************************************************** DC08Q501
+00704  1000-INITIALIZATION.                                             DC08Q501
+00705                                                                   DC08Q501
+00706      OPEN INPUT  I-SOCS-FILE                                      DC08Q501
+00707                  I-SOCS-CYCLE-CONTROL-FILE                        DC08Q501
+00708                  I-SOCS-WTN-FID-SOURCE                            DC08Q501
+00709                  I-SOCS-NPA-FILE.                                 DC08Q501
+00710                                                                   DC08Q501
+00711      OPEN OUTPUT O-ACCT-EXTRACT-FILE                              DC08Q501
+00712                  O-WTN-EXTRACT-FILE                               DC08Q501
+00713                  O-SOCS-CYCLE-CONTROL-FILE.                       DC08Q501
+00714                                                                   DC08Q501
+00715                                                                   DC08Q501
+00716      PERFORM DC08CPD0.                                            DC08Q501
+00717                                                                   DC08Q501
+00718      MOVE DC08CPD0-RUN-DATE-MM      TO DM-RUN-MM.                 DC08Q501
+00719      MOVE DC08CPD0-RUN-DATE-DD      TO DM-RUN-DD.                 DC08Q501
+00720      MOVE DC08CPD0-RUN-DATE-YYYY    TO DM-RUN-YYYY.               DC08Q501
+00721                                                                   DC08Q501
+00722      DISPLAY DM-HEADING-1.                                        DC08Q501
+00723      DISPLAY DM-HEADING-2.                                        DC08Q501
+00724      DISPLAY ' '.                                                 DC08Q501
+00725      DISPLAY DM-HEADING-3.                                        DC08Q501
+00726      MOVE WHEN-COMPILED TO PROGRAM-LAST-COMPILED.                 DC08Q501
+00727      DISPLAY ' LAST COMPILED DATE: ' PROGRAM-LAST-COMPILED.       DC08Q501
+00728                                                                   DC08Q501
+00729      MOVE PD-CALENDAR-DATE      TO  SEPARATE-DATE-9.              DC08Q501
+00730      MOVE SEPARATE-DATE-9 TO        WORK-CURRENT-DATE.            DC08Q501
+00731      MOVE PD-TIME               TO  WORK-CURRENT-TIME.            DC08Q501
+00732      MOVE SEPARATE-MONTH        TO  PRESENT-MONTH.                DC08Q501
+00733      MOVE SEPARATE-DAY          TO  PRESENT-DAY.                  DC08Q501
+00734      MOVE SEPARATE-YEAR         TO  PRESENT-YEAR.                 DC08Q501
+00735      MOVE 'N' TO TRACE-IND.                                       DC08Q501
+00736                                                                   DC08Q501
+00737      PERFORM 1210-READ-SOCS-FILE.                                 DC08Q501
+00738                                                                   DC08Q501
+00739      PERFORM 1260-READ-SOCS-CYCLE-CNTL.                           DC08Q501
+00740                                                                   DC08Q501
+00741      PERFORM 1120-PROCESS-SOCS-HEADER.                            DC08Q501
+00742      PERFORM 1130-WRITE-ACCTEXTR-HEADER.                          DC08Q501
+00743      PERFORM 1140-WRITE-WTNEXTR-HEADER.                           DC08Q501
+00744                                                                   DC08Q501
+00745      DISPLAY ' '.                                                 DC08Q501
+00746      DISPLAY DM-HEADING-4.                                        DC08Q501
+00747      DISPLAY DM-HEADING-5.                                        DC08Q501
+00748      DISPLAY DM-HEADING-6.                                        DC08Q501
+00749      DISPLAY DM-HEADING-7.                                        DC08Q501
+00750      DISPLAY DM-HEADING-8.                                        DC08Q501
+00751      DISPLAY ' '.                                                 DC08Q501
+00752                                                                   DC08Q501
+00753      MOVE 'N' TO TRACE-IND.                                       DC08Q501
+00754                                                                   DC08Q501
+00755                                                                   DC08Q501
+00756      SET WTN-INDX       TO 1.                                     DC08Q501
+00757      PERFORM 1240-READ-LOAD-WTN-FILE                              DC08Q501
+00758            UNTIL WTNFID-EOF.                                      DC08Q501
+00759                                                                   DC08Q501
+00760      SET NPA-INDX       TO 1.                                     DC08Q501
+00761      PERFORM 1250-READ-LOAD-NPA-FILE                              DC08Q501
+00762            UNTIL NPA-EOF.                                         DC08Q501
+00763                                                                   DC08Q501
+00764      CLOSE       I-SOCS-WTN-FID-SOURCE.                           DC08Q501
+00765      CLOSE       I-SOCS-NPA-FILE.                                 DC08Q501
+00766                                                                   DC08Q501
+00767      MOVE WTNFID-RECS-READ             TO DM-WTNFID-RECS.         DC08Q501
+00768      MOVE NPA-RECS-READ                TO DM-NPA-RECS.            DC08Q501
+00769      DISPLAY DM-HEADING-9.                                        DC08Q501
+00770      DISPLAY DM-HEADING-10.                                       DC08Q501
+00771      DISPLAY ' '.                                                 DC08Q501
+00772                                                                   DC08Q501
+00773      PERFORM 1210-READ-SOCS-FILE.                                 DC08Q501
+00774                                                                   DC08Q501
+00775      PERFORM 2950-WRITE-CYCLE-CNTL.                               DC08Q501
+00776                                                                   DC08Q501
+00777      EJECT                                                        DC08Q501
+00778      COPY DC08CPD0.                                               DC08Q501
+00779      EJECT                                                        DC08Q501
+00780 ***************************************************************** DC08Q501
+00781 ***                 1120-PROCESS-SOCS-HEADER                  *** DC08Q501
+00782 ***************************************************************** DC08Q501
+00783  1120-PROCESS-SOCS-HEADER.                                        DC08Q501
+00784                                                                   DC08Q501
+00785      IF TRACE-ON                                                  DC08Q501
+00786          DISPLAY '1120-PROCESS-SOCS-HEADER'                       DC08Q501
+00787      END-IF.                                                      DC08Q501
+00788                                                                   DC08Q501
+00789      IF NOT EXTRACT-FIX-HEADER                                    DC08Q501
+00790         MOVE ERR-NO-SOCS-HEADER     TO WS-ERR-MESSAGE4            DC08Q501
+00791         PERFORM 9999-ABORT                                        DC08Q501
+00792      END-IF.                                                      DC08Q501
+00793                                                                   DC08Q501
+00794 **** VERIFY CYCLE CONTROL RECORD....                              DC08Q501
+00795      MOVE EF-HDR-CYCLE-NUMBER TO HOLD-CYCLE-NUMBER.               DC08Q501
+00796      IF HOLD-CYCLE-NUMBER NOT =                                   DC08Q501
+00797        ICYC-SOCS-CYCLE  + 1                                       DC08Q501
+00798         DISPLAY 'HEADER CYCLE NUMBER =   '                        DC08Q501
+00799            EF-HDR-CYCLE-NUMBER                                    DC08Q501
+00800         DISPLAY 'CYCLE CONTROL CYCLE =   '                        DC08Q501
+00801            ICYC-SOCS-CYCLE                                        DC08Q501
+00802         MOVE ERR-CYCLE-NUMBER-1     TO WS-ERR-MESSAGE4            DC08Q501
+00803         MOVE ERR-CYCLE-NUMBER-2     TO WS-ERR-MESSAGE5            DC08Q501
+00804         PERFORM 9999-ABORT                                        DC08Q501
+00805      ELSE                                                         DC08Q501
+00806         MOVE EF-HDR-CYCLE-NUMBER    TO DM-CYCLE-NUMBER            DC08Q501
+00807      END-IF.                                                      DC08Q501
+00808                                                                   DC08Q501
+00809      MOVE EF-FULL-HDR-DATE          TO HOLD-HEADER-DATE.          DC08Q501
+00810                                                                   DC08Q501
+00811      MOVE HOLD-HEADER-CENT          TO DM-SOCS-CC.                DC08Q501
+00812      MOVE HOLD-HEADER-YY            TO DM-SOCS-YY.                DC08Q501
+00813      MOVE HOLD-HEADER-MM            TO DM-SOCS-MM.                DC08Q501
+00814      MOVE HOLD-HEADER-DD            TO DM-SOCS-DD.                DC08Q501
+00815                                                                   DC08Q501
+00816      EVALUATE TRUE                                                DC08Q501
+00817         WHEN EF-HDR-SITE-CODE = '11'                              DC08Q501
+00818            MOVE 'A'                TO HOLD-RAO-SITE-CD            DC08Q501
+00819            MOVE 'AL'               TO HOLD-RAO-STATE-CD           DC08Q501
+00820         WHEN EF-HDR-SITE-CODE = '22'                              DC08Q501
+00821            MOVE 'Y'                TO HOLD-RAO-SITE-CD            DC08Q501
+00822            MOVE 'FL'               TO HOLD-RAO-STATE-CD           DC08Q501
+00823         WHEN EF-HDR-SITE-CODE = '23'                              DC08Q501
+00824            MOVE 'Q'                TO HOLD-RAO-SITE-CD            DC08Q501
+00825            MOVE 'FL'               TO HOLD-RAO-STATE-CD           DC08Q501
+00826         WHEN EF-HDR-SITE-CODE = '24'                              DC08Q501
+00827            MOVE 'R'                TO HOLD-RAO-SITE-CD            DC08Q501
+00828            MOVE 'FL'               TO HOLD-RAO-STATE-CD           DC08Q501
+00829         WHEN EF-HDR-SITE-CODE = '31'                              DC08Q501
+00830            MOVE 'O'                TO HOLD-RAO-SITE-CD            DC08Q501
+00831            MOVE 'GA'               TO HOLD-RAO-STATE-CD           DC08Q501
+00832         WHEN EF-HDR-SITE-CODE = '32'                              DC08Q501
+00833            MOVE 'P'                TO HOLD-RAO-SITE-CD            DC08Q501
+00834            MOVE 'GA'               TO HOLD-RAO-STATE-CD           DC08Q501
+00835         WHEN EF-HDR-SITE-CODE = '41'                              DC08Q501
+00836            MOVE 'K'                TO HOLD-RAO-SITE-CD            DC08Q501
+00837            MOVE 'KY'               TO HOLD-RAO-STATE-CD           DC08Q501
+00838         WHEN EF-HDR-SITE-CODE = '51'                              DC08Q501
+00839            MOVE 'L'                TO HOLD-RAO-SITE-CD            DC08Q501
+00840            MOVE 'LA'               TO HOLD-RAO-STATE-CD           DC08Q501
+00841         WHEN EF-HDR-SITE-CODE = '61'                              DC08Q501
+00842            MOVE 'M'                TO HOLD-RAO-SITE-CD            DC08Q501
+00843            MOVE 'MS'               TO HOLD-RAO-STATE-CD           DC08Q501
+00844         WHEN EF-HDR-SITE-CODE = '71'                              DC08Q501
+00845            MOVE 'X'                TO HOLD-RAO-SITE-CD            DC08Q501
+00846            MOVE 'NC'               TO HOLD-RAO-STATE-CD           DC08Q501
+00847         WHEN EF-HDR-SITE-CODE = '81'                              DC08Q501
+00848            MOVE 'W'                TO HOLD-RAO-SITE-CD            DC08Q501
+00849            MOVE 'SC'               TO HOLD-RAO-STATE-CD           DC08Q501
+00850         WHEN EF-HDR-SITE-CODE = '91'                              DC08Q501
+00851            MOVE 'T'                TO HOLD-RAO-SITE-CD            DC08Q501
+00852            MOVE 'TN'               TO HOLD-RAO-STATE-CD           DC08Q501
+00853         WHEN OTHER                                                DC08Q501
+00854            MOVE ERR-HDR-SITE-CODE   TO WS-ERR-MESSAGE4            DC08Q501
+00855            DISPLAY '**   HEADER SITE CODE = '                     DC08Q501
+00856               EF-HDR-SITE-CODE                                    DC08Q501
+00857            PERFORM 9999-ABORT                                     DC08Q501
+00858      END-EVALUATE.                                                DC08Q501
+00859                                                                   DC08Q501
+00860      MOVE EF-HDR-SITE-CODE          TO DM-SOCS-SITE.              DC08Q501
+00861      MOVE HOLD-RAO-SITE-CD          TO DM-RAO-SITE-CD.            DC08Q501
+00862      MOVE HOLD-RAO-STATE-CD         TO DM-RAO-STATE-CD.           DC08Q501
+00863                                                                   DC08Q501
+00864      EJECT                                                        DC08Q501
+00865 ***************************************************************** DC08Q501
+00866 ***                 1130-WRITE-ACCTEXTR-HEADER                *** DC08Q501
+00867 ***************************************************************** DC08Q501
+00868  1130-WRITE-ACCTEXTR-HEADER.                                      DC08Q501
+00869      MOVE SPACES TO ACCT-EXTRACT-HDR-REC.                         DC08Q501
+00870      MOVE '0'                  TO ACCT-HDR-RECORD-TYPE.           DC08Q501
+00871      MOVE HOLD-RAO-SITE-CD     TO ACCT-RAO-CD.                    DC08Q501
+00872      MOVE HOLD-CYCLE-NUMBER    TO ACCT-SOCS-CYCLE.                DC08Q501
+00873      MOVE HOLD-HEADER-DATE     TO ACCT-SOCS-HDR-DATE.             DC08Q501
+00874      WRITE ACCT-EXTRACT-REC.                                      DC08Q501
+00875                                                                   DC08Q501
+00876      EJECT                                                        DC08Q501
+00877 ***************************************************************** DC08Q501
+00878 ***                 1140-WRITE-WTNEXTR-HEADER                 *** DC08Q501
+00879 ***************************************************************** DC08Q501
+00880  1140-WRITE-WTNEXTR-HEADER.                                       DC08Q501
+00881      MOVE SPACES TO WTN-EXTRACT-HDR-REC.                          DC08Q501
+00882      MOVE '0'                  TO WTN-HDR-REC-TYPE.               DC08Q501
+00883      MOVE HOLD-RAO-SITE-CD     TO WTN-RAO-CD.                     DC08Q501
+00884      MOVE HOLD-CYCLE-NUMBER    TO WTN-SOCS-CYCLE.                 DC08Q501
+00885      MOVE HOLD-HEADER-DATE     TO WTN-SOCS-HDR-DATE.              DC08Q501
+00886      WRITE WTN-EXTRACT-REC.                                       DC08Q501
+00887                                                                   DC08Q501
+00888      EJECT                                                        DC08Q501
+00889 ***************************************************************** DC08Q501
+00890 ***              1210-READ-SOCS-FILE                          *** DC08Q501
+00891 ***              *******************                          *** DC08Q501
+00892 ***************************************************************** DC08Q501
+00893  1210-READ-SOCS-FILE.                                             DC08Q501
+00894                                                                   DC08Q501
+00895      MOVE SPACES  TO  EXTRACT-DATA-NON-IMS-COBOL.                 DC08Q501
+00896                                                                   DC08Q501
+00897      READ I-SOCS-FILE                                             DC08Q501
+00898          INTO EXTRACT-DATA-NON-IMS-COBOL                          DC08Q501
+00899              AT END                                               DC08Q501
+00900                  MOVE WS-YES        TO  SOCS-FILE-EOF-IND.        DC08Q501
+00901                                                                   DC08Q501
+00902      IF NOT SOCS-EOF                                              DC08Q501
+00903         IF WS-FILE-STATUS-OK                                      DC08Q501
+00904            ADD 1                    TO SOCS-RECS-READ             DC08Q501
+00905         ELSE MOVE ERR-SOCS-READ     TO WS-ERR-MESSAGE4            DC08Q501
+00906            MOVE WS-FILE-STATUS      TO WS-ERR-FILE-STATUS         DC08Q501
+00907            PERFORM 9999-ABORT                                     DC08Q501
+00908         END-IF                                                    DC08Q501
+00909      END-IF.                                                      DC08Q501
+00910      IF TRACE-ON                                                  DC08Q501
+00911          DISPLAY '1210-READ-SOCS-FILE'                            DC08Q501
+00912             ' COUNT = ' SOCS-RECS-READ                            DC08Q501
+00913             ' DATA  = ' EF-DATA-PORTION(1:9)                      DC08Q501
+00914      END-IF.                                                      DC08Q501
+00915                                                                   DC08Q501
+00916 *    IF SOCS-RECS-READ LESS 10                                    DC08Q501
+00917 *       MOVE 'Y'            TO TRACE-IND                          DC08Q501
+00918 *    ELSE MOVE 'N'          TO TRACE-IND                          DC08Q501
+00919 *    END-IF.                                                      DC08Q501
+00920                                                                   DC08Q501
+00921      EJECT                                                        DC08Q501
+00922 ***************************************************************** DC08Q501
+00923 ***              1240-READ-LOAD-WTN-FILE                      *** DC08Q501
+00924 ***              ************************                     *** DC08Q501
+00925 ***************************************************************** DC08Q501
+00926  1240-READ-LOAD-WTN-FILE.                                         DC08Q501
+00927                                                                   DC08Q501
+00928      IF TRACE-ON                                                  DC08Q501
+00929          DISPLAY '1240-READ-LOAD-WTN-FILE'                        DC08Q501
+00930      END-IF.                                                      DC08Q501
+00931                                                                   DC08Q501
+00932      READ I-SOCS-WTN-FID-SOURCE                                   DC08Q501
+00933              AT END                                               DC08Q501
+00934                  MOVE WS-YES        TO WTNFID-FILE-EOF-IND.       DC08Q501
+00935                                                                   DC08Q501
+00936      IF NOT WTNFID-EOF                                            DC08Q501
+00937                                                                   DC08Q501
+00938         IF WS-FILE-STATUS-OK                                      DC08Q501
+00939            ADD 1              TO WTNFID-RECS-READ                 DC08Q501
+00940            IF WTNFID-RECS-READ GREATER MAX-TABLE                  DC08Q501
+00941               MOVE ERR-WTN-TABLE    TO WS-ERR-MESSAGE4            DC08Q501
+00942               MOVE WS-FILE-STATUS   TO WS-ERR-FILE-STATUS         DC08Q501
+00943               PERFORM 9999-ABORT                                  DC08Q501
+00944            END-IF                                                 DC08Q501
+00945            MOVE WTN-USOC-FID  TO WTNFID-TABLE-ENTRY(WTN-INDX)     DC08Q501
+00946            SET WTN-INDX       UP BY 1                             DC08Q501
+00947         ELSE MOVE ERR-WTN-READ      TO WS-ERR-MESSAGE4            DC08Q501
+00948            MOVE WS-FILE-STATUS      TO WS-ERR-FILE-STATUS         DC08Q501
+00949            PERFORM 9999-ABORT                                     DC08Q501
+00950         END-IF                                                    DC08Q501
+00951                                                                   DC08Q501
+00952      END-IF.                                                      DC08Q501
+00953                                                                   DC08Q501
+00954      EJECT                                                        DC08Q501
+00955 ***************************************************************** DC08Q501
+00956 ***              1250-READ-LOAD-NPA-FILE                      *** DC08Q501
+00957 ***              ************************                     *** DC08Q501
+00958 ***************************************************************** DC08Q501
+00959  1250-READ-LOAD-NPA-FILE.                                         DC08Q501
+00960                                                                   DC08Q501
+00961      IF TRACE-ON                                                  DC08Q501
+00962          DISPLAY '1250-READ-LOAD-WTN-FILE'                        DC08Q501
+00963      END-IF.                                                      DC08Q501
+00964                                                                   DC08Q501
+00965      READ I-SOCS-NPA-FILE                                         DC08Q501
+00966              AT END                                               DC08Q501
+00967                  MOVE WS-YES        TO NPA-FILE-EOF-IND.          DC08Q501
+00968                                                                   DC08Q501
+00969      IF NOT NPA-EOF                                               DC08Q501
+00970                                                                   DC08Q501
+00971         IF WS-FILE-STATUS-OK                                      DC08Q501
+00972            ADD 1              TO NPA-RECS-READ                    DC08Q501
+00973            IF NPA-RECS-READ GREATER MAX-TABLE                     DC08Q501
+00974               MOVE ERR-NPA-TABLE    TO WS-ERR-MESSAGE4            DC08Q501
+00975               MOVE WS-FILE-STATUS   TO WS-ERR-FILE-STATUS         DC08Q501
+00976               PERFORM 9999-ABORT                                  DC08Q501
+00977            END-IF                                                 DC08Q501
+00978            MOVE I-NPAFILE-RECORD  TO NPA-TABLE-ENTRY(NPA-INDX)    DC08Q501
+00979            SET NPA-INDX       UP BY 1                             DC08Q501
+00980         ELSE MOVE ERR-NPA-READ      TO WS-ERR-MESSAGE4            DC08Q501
+00981            MOVE WS-FILE-STATUS      TO WS-ERR-FILE-STATUS         DC08Q501
+00982            PERFORM 9999-ABORT                                     DC08Q501
+00983         END-IF                                                    DC08Q501
+00984                                                                   DC08Q501
+00985      END-IF.                                                      DC08Q501
+00986                                                                   DC08Q501
+00987      EJECT                                                        DC08Q501
+00988 ***************************************************************** DC08Q501
+00989 ***              1260-READ-SOCS-CYCLE-CNTL                    *** DC08Q501
+00990 ***              ****************************                 *** DC08Q501
+00991 ***************************************************************** DC08Q501
+00992  1260-READ-SOCS-CYCLE-CNTL.                                       DC08Q501
+00993                                                                   DC08Q501
+00994      IF TRACE-ON                                                  DC08Q501
+00995          DISPLAY '1260-READ-SOCS-CYCLE-CNTL'                      DC08Q501
+00996      END-IF.                                                      DC08Q501
+00997                                                                   DC08Q501
+00998      READ I-SOCS-CYCLE-CONTROL-FILE                               DC08Q501
+00999              AT END                                               DC08Q501
+01000                  MOVE WS-YES        TO SOCSCNTL-FILE-EOF-IND.     DC08Q501
+01001                                                                   DC08Q501
+01002      IF NOT SOCSCNTL-EOF                                          DC08Q501
+01003                                                                   DC08Q501
+01004         IF WS-FILE-STATUS-OK                                      DC08Q501
+01005            ADD 1                    TO SOCSCNTL-RECS-READ         DC08Q501
+01006         ELSE MOVE ERR-SOCSCNTL-READ TO WS-ERR-MESSAGE4            DC08Q501
+01007            MOVE WS-FILE-STATUS      TO WS-ERR-FILE-STATUS         DC08Q501
+01008            PERFORM 9999-ABORT                                     DC08Q501
+01009         END-IF                                                    DC08Q501
+01010                                                                   DC08Q501
+01011      END-IF.                                                      DC08Q501
+01012                                                                   DC08Q501
+01013      EJECT                                                        DC08Q501
+01014 ***************************************************************** DC08Q501
+01015 ***                 2000-PROCESS-SO-DATA                      *** DC08Q501
+01016 ***                 **********************                    *** DC08Q501
+01017 ***************************************************************** DC08Q501
+01018  2000-PROCESS-SO-DATA.                                            DC08Q501
+01019      IF TRACE-ON                                                  DC08Q501
+01020          DISPLAY '2000-PROCESS-SO-DATA'                           DC08Q501
+01021      END-IF.                                                      DC08Q501
+01022      PERFORM 1210-READ-SOCS-FILE                                  DC08Q501
+01023            UNTIL (EXTRACT-FIXED                                   DC08Q501
+01024 **** EXTRACT-FIXED = 'F' IN COL 2                                 DC08Q501
+01025            AND (EF-ORDER-NUMBER(1:1) =                            DC08Q501
+01026                  'C' OR 'D' OR 'F' OR 'N' OR 'R' OR 'T')          DC08Q501
+01027            AND (EF-FULL-CURRENT-STATUS = ' CPX')                  DC08Q501
+01028            AND (EF-CLASS-SERVICE NOT EQUAL 'ADFRX' OR 'ADFSX')    DC08Q501
+01029            AND (EF-CLASS-SERVICE(1:2) NOT EQUAL 'UE'))            DC08Q501
+01030                  OR SOCS-EOF.                                     DC08Q501
+01031                                                                   DC08Q501
+01032      IF NOT SOCS-EOF                                              DC08Q501
+01033         PERFORM 2100-PROCESS-FIELD-IDENT                          DC08Q501
+01034         PERFORM 1210-READ-SOCS-FILE                               DC08Q501
+01035                                                                   DC08Q501
+01036         PERFORM 2150-PROCESS-UNFIELD-IDNT                         DC08Q501
+01037               UNTIL (NOT EXTRACT-IDNT                             DC08Q501
+01038                  OR SOCS-EOF)                                     DC08Q501
+01039      END-IF.                                                      DC08Q501
+01040                                                                   DC08Q501
+01041      MOVE 'N' TO CENT-CRITERIA-IND.                               DC08Q501
+01042      MOVE 'N' TO MOVED-OUT-OF-SCOPE-IND.                          DC08Q501
+01043      EVALUATE TRUE                                                DC08Q501
+01044          WHEN HOLD-INWARD-CENT-FID NOT EQUAL SPACES AND           DC08Q501
+01045               HOLD-INWARD-CENT-FID(1:1) NOT EQUAL 'R'             DC08Q501
+01046              MOVE 'Y' TO CENT-CRITERIA-IND                        DC08Q501
+01047          WHEN HOLD-RECAPPED-CENT-FID NOT EQUAL SPACES AND         DC08Q501
+01048               HOLD-RECAPPED-CENT-FID(1:1) NOT EQUAL 'R'           DC08Q501
+01049              MOVE 'Y' TO CENT-CRITERIA-IND                        DC08Q501
+01050          WHEN HOLD-OUTWARD-CENT-FID NOT EQUAL SPACES   AND        DC08Q501
+01051               HOLD-OUTWARD-CENT-FID(1:1) NOT EQUAL 'R' AND        DC08Q501
+01052               HOLD-INWARD-CENT-FID(1:1) = 'R'                     DC08Q501
+01053              MOVE 'Y' TO CENT-CRITERIA-IND                        DC08Q501
+01054              MOVE 'Y' TO MOVED-OUT-OF-SCOPE-IND                   DC08Q501
+01055          WHEN CABS-ORDER AND HOLD-NXX(1:1) = 'N'                  DC08Q501
+01056              MOVE 'Y' TO CENT-CRITERIA-IND                        DC08Q501
+01057      END-EVALUATE.                                                DC08Q501
+01058      IF HOLD-INWARD-AECN-FID EQUAL SPACES AND                     DC08Q501
+01059         HOLD-RECAPPED-AECN-FID EQUAL SPACES                       DC08Q501
+01060             MOVE 'Y' TO AECN-CRITERIA-IND                         DC08Q501
+01061      ELSE                                                         DC08Q501
+01062             MOVE 'N' TO AECN-CRITERIA-IND                         DC08Q501
+01063      END-IF.                                                      DC08Q501
+01064      IF CENT-CRITERIA-MET AND AECN-CRITERIA-MET                   DC08Q501
+01065               AND NOT SOCS-EOF                                    DC08Q501
+01066                                                                   DC08Q501
+01067         PERFORM 2210-PROCESS-LIST-SEC                             DC08Q501
+01068               UNTIL NOT EXTRACT-LIST                              DC08Q501
+01069                  OR SOCS-EOF                                      DC08Q501
+01070                                                                   DC08Q501
+01071         PERFORM 1210-READ-SOCS-FILE                               DC08Q501
+01072               UNTIL (EXTRACT-FIXED                                DC08Q501
+01073                  OR EXTRACT-BILL                                  DC08Q501
+01074                     OR SOCS-EOF)                                  DC08Q501
+01075                                                                   DC08Q501
+01076         PERFORM 2220-PROCESS-BILL-SEC                             DC08Q501
+01077               UNTIL NOT EXTRACT-BILL                              DC08Q501
+01078                  OR SOCS-EOF                                      DC08Q501
+01079                                                                   DC08Q501
+01080         MOVE 'N' TO BTN-CRITERIA-IND                              DC08Q501
+01081         IF HOLD-INWARD-BTN-NPA = SPACES                           DC08Q501
+01082             IF HOLD-RECAPPED-BTN-NPA = SPACES                     DC08Q501
+01083                 MOVE 'Y' TO BTN-CRITERIA-IND                      DC08Q501
+01084             END-IF                                                DC08Q501
+01085         END-IF                                                    DC08Q501
+01086         IF BTN-CRITERIA-MET                                       DC08Q501
+01087             PERFORM 2250-FORMAT-BNA                               DC08Q501
+01088                                                                   DC08Q501
+01089             IF NEW-ACCT                                           DC08Q501
+01090                 PERFORM 2310-RESET-SAE-HOLD-AREA                  DC08Q501
+01091                 PERFORM 2300-PROCESS-SAE                          DC08Q501
+01092                        UNTIL NOT EXTRACT-SAE                      DC08Q501
+01093                        OR SOCS-EOF                                DC08Q501
+01094             END-IF                                                DC08Q501
+01095                                                                   DC08Q501
+01096                                                                   DC08Q501
+01097             PERFORM 2700-WRITE-SO-LEVEL-RECS                      DC08Q501
+01098                                                                   DC08Q501
+01099         END-IF                                                    DC08Q501
+01100      END-IF.                                                      DC08Q501
+01101                                                                   DC08Q501
+01102      EJECT                                                        DC08Q501
+01103 ***************************************************************** DC08Q501
+01104 ***              2100-PROCESS-FIELD-IDENT                     *** DC08Q501
+01105 ***                                                           *** DC08Q501
+01106 ***  PURPOSE: PROCESS BEGINNING OF NEW ORDER                  *** DC08Q501
+01107 ***************************************************************** DC08Q501
+01108  2100-PROCESS-FIELD-IDENT.                                        DC08Q501
+01109                                                                   DC08Q501
+01110      IF TRACE-ON                                                  DC08Q501
+01111          DISPLAY '2100-PROCESS-FIELD-IDENT'                       DC08Q501
+01112      END-IF.                                                      DC08Q501
+01113                                                                   DC08Q501
+01114      MOVE SPACES         TO HOLD-ORDER-INFO.                      DC08Q501
+01115      INITIALIZE BNA-INDS.                                         DC08Q501
+01116                                                                   DC08Q501
+01117      MOVE EF-TELEPHONE-NUMBER(1:3) TO HOLD-NPA.                   DC08Q501
+01118      MOVE EF-TELEPHONE-NUMBER(5:3) TO HOLD-NXX.                   DC08Q501
+01119      MOVE EF-TELEPHONE-NUMBER(9:4) TO HOLD-LINE.                  DC08Q501
+01120      MOVE EF-CUSTOMER-CODE         TO HOLD-CUST-CD.               DC08Q501
+01121      MOVE EF-ORDER-NUMBER(1:1)    TO HOLD-ORDER-TYPE.             DC08Q501
+01122      MOVE EF-ORDER-NUMBER         TO HOLD-ORDER-NUMBER.           DC08Q501
+01123      MOVE EF-FULL-CURRENT-STATUS  TO HOLD-EXTRACT-STATUS-CD.      DC08Q501
+01124      MOVE EF-SPECIAL-ACTION-IND   TO HOLD-SPECIAL-ACTION-IND.     DC08Q501
+01125                                                                   DC08Q501
+01126      PERFORM 2180-LOOKUP-NPA.                                     DC08Q501
+01127                                                                   DC08Q501
+01128      MOVE 'N' TO INWARD-BNA-IND.                                  DC08Q501
+01129      EJECT                                                        DC08Q501
+01130 ***************************************************************** DC08Q501
+01131 ***                2150-PROCESS-UNFIELD-IDNT                  *** DC08Q501
+01132 ***                *************************                  *** DC08Q501
+01133 ***  FIDS PROCESSED HERE: CENT, TN, SD, FDD, TDD, NTN,        *** DC08Q501
+01134 ***                       ZRTI, CRO, RO, ZDDD, ZOSD           *** DC08Q501
+01135 ***                       QSN, ZTM, DSA                       *** DC08Q501
+01136 ***************************************************************** DC08Q501
+01137  2150-PROCESS-UNFIELD-IDNT.                                       DC08Q501
+01138                                                                   DC08Q501
+01139      IF TRACE-ON                                                  DC08Q501
+01140          DISPLAY '2150-PROCESS-UNFIELD-IDNT'                      DC08Q501
+01141      END-IF.                                                      DC08Q501
+01142                                                                   DC08Q501
+01143      EVALUATE TRUE                                                DC08Q501
+01144         WHEN EF-FID = 'CENT'                                      DC08Q501
+01145            IF INWARD-ACTION                                       DC08Q501
+01146               MOVE EF-DATA(1:3)  TO HOLD-INWARD-CENT-FID          DC08Q501
+01147            ELSE IF OUTWARD-ACTION                                 DC08Q501
+01148               MOVE EF-DATA(1:3)  TO HOLD-OUTWARD-CENT-FID         DC08Q501
+01149            ELSE IF RECAP-ACTION OR EF-ACTION = SPACE              DC08Q501
+01150               MOVE EF-DATA(1:3)  TO HOLD-RECAPPED-CENT-FID        DC08Q501
+01151               END-IF                                              DC08Q501
+01152             END-IF                                                DC08Q501
+01153            END-IF                                                 DC08Q501
+01154         WHEN EF-FID = 'AECN'                                      DC08Q501
+01155            IF INWARD-ACTION                                       DC08Q501
+01156               MOVE EF-DATA(1:4)  TO HOLD-INWARD-AECN-FID          DC08Q501
+01157            ELSE IF OUTWARD-ACTION                                 DC08Q501
+01158               MOVE EF-DATA(1:4)  TO HOLD-OUTWARD-AECN-FID         DC08Q501
+01159            ELSE IF RECAP-ACTION OR EF-ACTION = SPACE              DC08Q501
+01160               MOVE EF-DATA(1:4)  TO HOLD-RECAPPED-AECN-FID        DC08Q501
+01161               END-IF                                              DC08Q501
+01162             END-IF                                                DC08Q501
+01163            END-IF                                                 DC08Q501
+01164      END-EVALUATE.                                                DC08Q501
+01165                                                                   DC08Q501
+01166      PERFORM 1210-READ-SOCS-FILE.                                 DC08Q501
+01167                                                                   DC08Q501
+01168      EJECT                                                        DC08Q501
+01169      COPY DC08CPD2.                                               DC08Q501
+01170      EJECT                                                        DC08Q501
+01171 ***************************************************************** DC08Q501
+01172 ***                2180-LOOKUP-NPA                            *** DC08Q501
+01173 ***                ***************                            *** DC08Q501
+01174 ***  THIS PROCESS CHECKS THE NPA AGAINST THE NPA  TABLE       *** DC08Q501
+01175 ***  TO FIND THE NPA STATE CODE.                              *** DC08Q501
+01176 ***************************************************************** DC08Q501
+01177  2180-LOOKUP-NPA.                                                 DC08Q501
+01178                                                                   DC08Q501
+01179      IF TRACE-ON                                                  DC08Q501
+01180          DISPLAY '2180-LOOKUP-NPA'                                DC08Q501
+01181          DISPLAY 'NPA          =      ' HOLD-NPA                  DC08Q501
+01182      END-IF.                                                      DC08Q501
+01183                                                                   DC08Q501
+01184      SEARCH ALL NPA-TABLE-ENTRY                                   DC08Q501
+01185                                                                   DC08Q501
+01186         AT END                                                    DC08Q501
+01187            MOVE 'N'            TO NPA-IND                         DC08Q501
+01188                                                                   DC08Q501
+01189         WHEN NPA-TABLE-NPA (NPA-INDX) = HOLD-NPA                  DC08Q501
+01190            MOVE 'Y'            TO NPA-IND                         DC08Q501
+01191      END-SEARCH.                                                  DC08Q501
+01192                                                                   DC08Q501
+01193      IF NPA-FOUND                                                 DC08Q501
+01194         MOVE NPA-TABLE-STATE (NPA-INDX)  TO HOLD-NPA-STATE-CD     DC08Q501
+01195      ELSE                                                         DC08Q501
+01196         MOVE SPACES TO HOLD-NPA-STATE-CD                          DC08Q501
+01197      END-IF.                                                      DC08Q501
+01198                                                                   DC08Q501
+01199      EJECT                                                        DC08Q501
+01200 ***************************************************************** DC08Q501
+01201 ***                2210-PROCESS-LIST-SEC                      *** DC08Q501
+01202 ***                *********************                      *** DC08Q501
+01203 ***  FIDS PROCESSED HERE: LA, LN, LOC, SA                     *** DC08Q501
+01204 ***  UPDATED FOR W04-0190 07-06-04:                           *** DC08Q501
+01205 ***          ADDED I,O,R SERVICE-ADDRESSES            PZKQRCQ *** DC08Q501
+01206 ***************************************************************** DC08Q501
+01207  2210-PROCESS-LIST-SEC.                                           DC08Q501
+01208                                                                   DC08Q501
+01209      IF TRACE-ON                                                  DC08Q501
+01210          DISPLAY '2210-PROCESS-LIST-SEC'                          DC08Q501
+01211      END-IF.                                                      DC08Q501
+01212                                                                   DC08Q501
+01213      EVALUATE TRUE                                                DC08Q501
+01214         WHEN EF-FID = 'LA  '                                      DC08Q501
+01215            IF INWARD-ACTION                                       DC08Q501
+01216               MOVE EF-DATA(1:100)                                 DC08Q501
+01217                                   TO HOLD-INWARD-LISTED-ADDRESS   DC08Q501
+01218            ELSE IF OUTWARD-ACTION                                 DC08Q501
+01219               MOVE EF-DATA(1:100)                                 DC08Q501
+01220                                   TO HOLD-OUTWARD-LISTED-ADDRESS  DC08Q501
+01221            ELSE IF RECAP-ACTION OR EF-ACTION = SPACE              DC08Q501
+01222               MOVE EF-DATA(1:100)                                 DC08Q501
+01223                                   TO HOLD-RECAPPED-LISTED-ADDRESS DC08Q501
+01224               END-IF                                              DC08Q501
+01225              END-IF                                               DC08Q501
+01226            END-IF                                                 DC08Q501
+01227         WHEN EF-FID = 'LN  ' OR 'NP  ' OR 'NLST'                  DC08Q501
+01228            IF INWARD-ACTION                                       DC08Q501
+01229               MOVE EF-DATA(1:100)                                 DC08Q501
+01230                                   TO HOLD-INWARD-LISTED-NAME      DC08Q501
+01231            ELSE IF OUTWARD-ACTION                                 DC08Q501
+01232               MOVE EF-DATA(1:100)                                 DC08Q501
+01233                                   TO HOLD-OUTWARD-LISTED-NAME     DC08Q501
+01234            ELSE IF RECAP-ACTION OR EF-ACTION = SPACE              DC08Q501
+01235               MOVE EF-DATA(1:100)                                 DC08Q501
+01236                                   TO HOLD-RECAPPED-LISTED-NAME    DC08Q501
+01237               END-IF                                              DC08Q501
+01238              END-IF                                               DC08Q501
+01239            END-IF                                                 DC08Q501
+01240         WHEN EF-FID = 'LOC '                                      DC08Q501
+01241            IF INWARD-ACTION                                       DC08Q501
+01242               MOVE EF-DATA(1:100)                                 DC08Q501
+01243                                   TO HOLD-INWARD-LOC              DC08Q501
+01244            ELSE IF OUTWARD-ACTION                                 DC08Q501
+01245               MOVE EF-DATA(1:100)                                 DC08Q501
+01246                                   TO HOLD-OUTWARD-LOC             DC08Q501
+01247            ELSE IF RECAP-ACTION OR EF-ACTION = SPACE              DC08Q501
+01248               MOVE EF-DATA(1:100)                                 DC08Q501
+01249                                   TO HOLD-RECAPPED-LOC            DC08Q501
+01250               END-IF                                              DC08Q501
+01251              END-IF                                               DC08Q501
+01252            END-IF                                                 DC08Q501
+01253         WHEN EF-FID = 'SA  '                                      DC08Q501
+01254            IF INWARD-ACTION                                       DC08Q501
+01255               MOVE EF-DATA(1:100)                                 DC08Q501
+01256                                   TO HOLD-INWARD-SERVICE-ADDRESS  DC08Q501
+01257            ELSE IF OUTWARD-ACTION                                 DC08Q501
+01258               MOVE EF-DATA(1:100)                                 DC08Q501
+01259                                   TO HOLD-OUTWARD-SERVICE-ADDRESS DC08Q501
+01260            ELSE IF RECAP-ACTION OR EF-ACTION = SPACE              DC08Q501
+01261               MOVE EF-DATA(1:100)                                 DC08Q501
+01262                                   TO HOLD-RECAPPED-SERVICE-ADDRESSDC08Q501
+01263               END-IF                                              DC08Q501
+01264              END-IF                                               DC08Q501
+01265            END-IF                                                 DC08Q501
+01266      END-EVALUATE.                                                DC08Q501
+01267                                                                   DC08Q501
+01268      PERFORM 1210-READ-SOCS-FILE.                                 DC08Q501
+01269                                                                   DC08Q501
+01270      EJECT                                                        DC08Q501
+01271 ***************************************************************** DC08Q501
+01272 ***                2220-PROCESS-BILL-SEC                      *** DC08Q501
+01273 ***                *********************                      *** DC08Q501
+01274 ***  FIDS PROCESSED HERE: BI, BTN, CC, CSN, EBD, RESH, DCR    *** DC08Q501
+01275 ***                       BA2, BA3, BA4, BN1, BN2, BN3, PO    *** DC08Q501
+01276 ***                       FSC                                 *** DC08Q501
+01277 ***************************************************************** DC08Q501
+01278  2220-PROCESS-BILL-SEC.                                           DC08Q501
+01279                                                                   DC08Q501
+01280      IF TRACE-ON                                                  DC08Q501
+01281          DISPLAY '2220-PROCESS-BILL-SEC'                          DC08Q501
+01282      END-IF.                                                      DC08Q501
+01283                                                                   DC08Q501
+01284      EVALUATE TRUE                                                DC08Q501
+01285         WHEN EF-FID = 'BN1 '                                      DC08Q501
+01286            MOVE EF-DATA(1:30)    TO HOLD-BN1                      DC08Q501
+01287            IF INWARD-ACTION                                       DC08Q501
+01288                MOVE 'Y' TO INWARD-BNA-IND                         DC08Q501
+01289            END-IF                                                 DC08Q501
+01290         WHEN EF-FID = 'BN2 '                                      DC08Q501
+01291            MOVE EF-DATA(1:30)    TO HOLD-BN2                      DC08Q501
+01292            IF INWARD-ACTION                                       DC08Q501
+01293                MOVE 'Y' TO INWARD-BNA-IND                         DC08Q501
+01294            END-IF                                                 DC08Q501
+01295         WHEN EF-FID = 'BN3 '                                      DC08Q501
+01296            MOVE EF-DATA(1:30)    TO HOLD-BN3                      DC08Q501
+01297            IF INWARD-ACTION                                       DC08Q501
+01298                MOVE 'Y' TO INWARD-BNA-IND                         DC08Q501
+01299            END-IF                                                 DC08Q501
+01300         WHEN EF-FID = 'BA2 '                                      DC08Q501
+01301            MOVE EF-DATA(1:30)    TO HOLD-BA2                      DC08Q501
+01302            IF INWARD-ACTION                                       DC08Q501
+01303                MOVE 'Y' TO INWARD-BNA-IND                         DC08Q501
+01304            END-IF                                                 DC08Q501
+01305         WHEN EF-FID = 'BA3 '                                      DC08Q501
+01306            MOVE EF-DATA(1:30)    TO HOLD-BA3                      DC08Q501
+01307            IF INWARD-ACTION                                       DC08Q501
+01308                MOVE 'Y' TO INWARD-BNA-IND                         DC08Q501
+01309            END-IF                                                 DC08Q501
+01310         WHEN EF-FID = 'BA4 '                                      DC08Q501
+01311            MOVE EF-DATA(1:30)    TO HOLD-BA4                      DC08Q501
+01312            IF INWARD-ACTION                                       DC08Q501
+01313                MOVE 'Y' TO INWARD-BNA-IND                         DC08Q501
+01314            END-IF                                                 DC08Q501
+01315         WHEN EF-FID = 'PO  '                                      DC08Q501
+01316            MOVE EF-DATA(1:30)    TO HOLD-PO                       DC08Q501
+01317            IF INWARD-ACTION                                       DC08Q501
+01318                MOVE 'Y' TO INWARD-BNA-IND                         DC08Q501
+01319            END-IF                                                 DC08Q501
+01320         WHEN EF-FID = 'BTN '                                      DC08Q501
+01321            IF INWARD-ACTION                                       DC08Q501
+01322               MOVE EF-DATA(1:3)  TO HOLD-INWARD-BTN-NPA           DC08Q501
+01323               MOVE EF-DATA(5:3)  TO HOLD-INWARD-BTN-NXX           DC08Q501
+01324               MOVE EF-DATA(9:4)  TO HOLD-INWARD-BTN-LINE          DC08Q501
+01325               MOVE EF-DATA(14:3) TO HOLD-INWARD-BTN-CUST-CD       DC08Q501
+01326            ELSE IF OUTWARD-ACTION                                 DC08Q501
+01327               MOVE EF-DATA(1:3)  TO HOLD-OUTWARD-BTN-NPA          DC08Q501
+01328               MOVE EF-DATA(5:3)  TO HOLD-OUTWARD-BTN-NXX          DC08Q501
+01329               MOVE EF-DATA(9:4)  TO HOLD-OUTWARD-BTN-LINE         DC08Q501
+01330               MOVE EF-DATA(14:3) TO HOLD-OUTWARD-BTN-CUST-CD      DC08Q501
+01331            ELSE IF RECAP-ACTION OR EF-ACTION = SPACE              DC08Q501
+01332               MOVE EF-DATA(1:3)  TO HOLD-RECAPPED-BTN-NPA         DC08Q501
+01333               MOVE EF-DATA(5:3)  TO HOLD-RECAPPED-BTN-NXX         DC08Q501
+01334               MOVE EF-DATA(9:4)  TO HOLD-RECAPPED-BTN-LINE        DC08Q501
+01335               MOVE EF-DATA(14:3) TO HOLD-RECAPPED-BTN-CUST-CD     DC08Q501
+01336               END-IF                                              DC08Q501
+01337              END-IF                                               DC08Q501
+01338            END-IF                                                 DC08Q501
+01339         WHEN EF-FID = 'RESH'                                      DC08Q501
+01340            IF INWARD-ACTION                                       DC08Q501
+01341               MOVE EF-DATA(1:20) TO HOLD-INWARD-RESH-FID          DC08Q501
+01342            ELSE IF OUTWARD-ACTION                                 DC08Q501
+01343               MOVE EF-DATA(1:20) TO HOLD-OUTWARD-RESH-FID         DC08Q501
+01344            ELSE IF RECAP-ACTION OR EF-ACTION = SPACE              DC08Q501
+01345               MOVE EF-DATA(1:20) TO HOLD-RECAPPED-RESH-FID        DC08Q501
+01346               END-IF                                              DC08Q501
+01347              END-IF                                               DC08Q501
+01348            END-IF                                                 DC08Q501
+01349      END-EVALUATE.                                                DC08Q501
+01350                                                                   DC08Q501
+01351      PERFORM 1210-READ-SOCS-FILE.                                 DC08Q501
+01352                                                                   DC08Q501
+01353      EJECT                                                        DC08Q501
+01354 ***************************************************************** DC08Q501
+01355 ***              2250-FORMAT-BNA                              *** DC08Q501
+01356 ***  THIS SECTION FORMATS THE BILLING NAME AND ADDRESS FROM   *** DC08Q501
+01357 ***  THE LISTING SECTION IF THERE WERE NO BNA FIDS FOUND.     *** DC08Q501
+01358 ***  IT USES CRIS STANDARD SUBROUTINE RA08SBNA.               *** DC08Q501
+01359 ***************************************************************** DC08Q501
+01360  2250-FORMAT-BNA.                                                 DC08Q501
+01361                                                                   DC08Q501
+01362      IF TRACE-ON                                                  DC08Q501
+01363          DISPLAY '2250-FORMAT-BNA'                                DC08Q501
+01364      END-IF.                                                      DC08Q501
+01365                                                                   DC08Q501
+01366      IF HOLD-NAME-LINES EQUAL SPACES AND NEW-ACCT                 DC08Q501
+01367        SET RA08SBNA-FUNC-LN TO TRUE                               DC08Q501
+01368         IF HOLD-INWARD-LISTED-NAME NOT EQUAL SPACES               DC08Q501
+01369            MOVE HOLD-INWARD-LISTED-NAME  TO RA08SBNA-DATA         DC08Q501
+01370            PERFORM 2260-CALL-RA08SBNA                             DC08Q501
+01371            IF RA08SBNA-RC-OK                                      DC08Q501
+01372               MOVE RA08SBNA-BNA TO HOLD-BN1                       DC08Q501
+01373 *           ELSE DISPLAY ' CALL 01 '                              DC08Q501
+01374 *               HOLD-INWARD-LISTED-NAME                           DC08Q501
+01375            END-IF                                                 DC08Q501
+01376         ELSE IF HOLD-RECAPPED-LISTED-NAME NOT EQUAL SPACES        DC08Q501
+01377            MOVE HOLD-RECAPPED-LISTED-NAME  TO RA08SBNA-DATA       DC08Q501
+01378            PERFORM 2260-CALL-RA08SBNA                             DC08Q501
+01379            IF RA08SBNA-RC-OK                                      DC08Q501
+01380               MOVE RA08SBNA-BNA TO HOLD-BN1                       DC08Q501
+01381 *           ELSE DISPLAY ' CALL 02 '                              DC08Q501
+01382 *               HOLD-RECAPPED-LISTED-NAME                         DC08Q501
+01383            END-IF                                                 DC08Q501
+01384         ELSE IF HOLD-OUTWARD-LISTED-NAME NOT EQUAL SPACES         DC08Q501
+01385            MOVE HOLD-OUTWARD-LISTED-NAME  TO RA08SBNA-DATA        DC08Q501
+01386            PERFORM 2260-CALL-RA08SBNA                             DC08Q501
+01387            IF RA08SBNA-RC-OK                                      DC08Q501
+01388               MOVE RA08SBNA-BNA TO HOLD-BN1                       DC08Q501
+01389 *           ELSE DISPLAY ' CALL 03 '                              DC08Q501
+01390 *               HOLD-OUTWARD-LISTED-NAME                          DC08Q501
+01391            END-IF                                                 DC08Q501
+01392           END-IF                                                  DC08Q501
+01393          END-IF                                                   DC08Q501
+01394         END-IF                                                    DC08Q501
+01395      END-IF.                                                      DC08Q501
+01396                                                                   DC08Q501
+01397      IF HOLD-ADDRESS-LINES EQUAL SPACES AND NEW-ACCT              DC08Q501
+01398        SET RA08SBNA-FUNC-LA TO TRUE                               DC08Q501
+01399         IF HOLD-INWARD-SERVICE-ADDRESS NOT EQUAL SPACES           DC08Q501
+01400 *          DISPLAY ' HIS-ADDR = ' HOLD-INWARD-SERVICE-ADDRESS     DC08Q501
+01401            MOVE HOLD-INWARD-SERVICE-ADDRESS  TO RA08SBNA-DATA     DC08Q501
+01402            PERFORM 2260-CALL-RA08SBNA                             DC08Q501
+01403            IF RA08SBNA-RC-OK                                      DC08Q501
+01404               MOVE RA08SBNA-BNA TO HOLD-BA2                       DC08Q501
+01405 *           ELSE DISPLAY ' CALL 04 '                              DC08Q501
+01406 *               HOLD-INWARD-SERVICE-ADDRESS                       DC08Q501
+01407            END-IF                                                 DC08Q501
+01408         ELSE IF HOLD-RECAPPED-SERVICE-ADDRESS NOT EQUAL SPACES    DC08Q501
+01409            MOVE HOLD-RECAPPED-SERVICE-ADDRESS TO RA08SBNA-DATA    DC08Q501
+01410            PERFORM 2260-CALL-RA08SBNA                             DC08Q501
+01411            IF RA08SBNA-RC-OK                                      DC08Q501
+01412               MOVE RA08SBNA-BNA TO HOLD-BA2                       DC08Q501
+01413 *           ELSE DISPLAY ' CALL 05 '                              DC08Q501
+01414 *               HOLD-RECAPPED-SERVICE-ADDRESS                     DC08Q501
+01415            END-IF                                                 DC08Q501
+01416         ELSE IF HOLD-INWARD-LISTED-ADDRESS NOT EQUAL SPACES       DC08Q501
+01417            MOVE HOLD-INWARD-LISTED-ADDRESS TO RA08SBNA-DATA       DC08Q501
+01418            PERFORM 2260-CALL-RA08SBNA                             DC08Q501
+01419            IF RA08SBNA-RC-OK                                      DC08Q501
+01420               MOVE RA08SBNA-BNA TO HOLD-BA2                       DC08Q501
+01421 *           ELSE DISPLAY ' CALL 06 '                              DC08Q501
+01422 *               HOLD-INWARD-LISTED-ADDRESS                        DC08Q501
+01423            END-IF                                                 DC08Q501
+01424         ELSE IF HOLD-RECAPPED-LISTED-ADDRESS NOT EQUAL SPACES     DC08Q501
+01425            MOVE HOLD-RECAPPED-LISTED-ADDRESS TO RA08SBNA-DATA     DC08Q501
+01426            PERFORM 2260-CALL-RA08SBNA                             DC08Q501
+01427            IF RA08SBNA-RC-OK                                      DC08Q501
+01428               MOVE RA08SBNA-BNA TO HOLD-BA2                       DC08Q501
+01429 *           ELSE DISPLAY ' CALL 07 '                              DC08Q501
+01430 *               HOLD-RECAPPED-LISTED-ADDRESS                      DC08Q501
+01431            END-IF                                                 DC08Q501
+01432         ELSE IF HOLD-OUTWARD-SERVICE-ADDRESS NOT EQUAL SPACES     DC08Q501
+01433            MOVE HOLD-OUTWARD-SERVICE-ADDRESS TO RA08SBNA-DATA     DC08Q501
+01434            PERFORM 2260-CALL-RA08SBNA                             DC08Q501
+01435            IF RA08SBNA-RC-OK                                      DC08Q501
+01436               MOVE RA08SBNA-BNA TO HOLD-BA2                       DC08Q501
+01437 *           ELSE DISPLAY ' CALL 08 '                              DC08Q501
+01438 *               HOLD-RECAPPED-LISTED-ADDRESS                      DC08Q501
+01439            END-IF                                                 DC08Q501
+01440         ELSE IF HOLD-OUTWARD-LISTED-ADDRESS NOT EQUAL SPACES      DC08Q501
+01441            MOVE HOLD-OUTWARD-LISTED-ADDRESS TO RA08SBNA-DATA      DC08Q501
+01442            PERFORM 2260-CALL-RA08SBNA                             DC08Q501
+01443            IF RA08SBNA-RC-OK                                      DC08Q501
+01444               MOVE RA08SBNA-BNA TO HOLD-BA2                       DC08Q501
+01445 *            ELSE DISPLAY ' CALL 09 '                             DC08Q501
+01446 *               HOLD-OUTWARD-LISTED-ADDRESS                       DC08Q501
+01447             END-IF                                                DC08Q501
+01448            END-IF                                                 DC08Q501
+01449           END-IF                                                  DC08Q501
+01450          END-IF                                                   DC08Q501
+01451         END-IF                                                    DC08Q501
+01452        END-IF                                                     DC08Q501
+01453       END-IF                                                      DC08Q501
+01454        SET RA08SBNA-FUNC-LOC TO TRUE                              DC08Q501
+01455         IF HOLD-INWARD-LOC         NOT EQUAL SPACES               DC08Q501
+01456         AND HOLD-INWARD-LOC(1:3)   NOT EQUAL 'DES'                DC08Q501
+01457            MOVE HOLD-INWARD-LOC    TO RA08SBNA-DATA               DC08Q501
+01458            PERFORM 2260-CALL-RA08SBNA                             DC08Q501
+01459            IF RA08SBNA-RC-OK                                      DC08Q501
+01460               MOVE RA08SBNA-BNA TO HOLD-BA3                       DC08Q501
+01461 *           ELSE DISPLAY ' CALL 10 '                              DC08Q501
+01462 *               SOAD-INWARD-LOC                                   DC08Q501
+01463            END-IF                                                 DC08Q501
+01464         ELSE IF HOLD-RECAPPED-LOC  NOT EQUAL SPACES               DC08Q501
+01465           AND HOLD-RECAPPED-LOC(1:3)  NOT EQUAL 'DES'             DC08Q501
+01466            MOVE HOLD-RECAPPED-LOC       TO RA08SBNA-DATA          DC08Q501
+01467            PERFORM 2260-CALL-RA08SBNA                             DC08Q501
+01468            IF RA08SBNA-RC-OK                                      DC08Q501
+01469               MOVE RA08SBNA-BNA TO HOLD-BA3                       DC08Q501
+01470 *           ELSE DISPLAY ' CALL 11 '                              DC08Q501
+01471 *               HOLD-RECAPPED-LOC                                 DC08Q501
+01472            END-IF                                                 DC08Q501
+01473         ELSE IF HOLD-OUTWARD-LOC NOT EQUAL SPACES                 DC08Q501
+01474         AND HOLD-OUTWARD-LOC(1:3) NOT EQUAL 'DES'                 DC08Q501
+01475            MOVE HOLD-OUTWARD-LOC  TO RA08SBNA-DATA                DC08Q501
+01476            PERFORM 2260-CALL-RA08SBNA                             DC08Q501
+01477            IF RA08SBNA-RC-OK                                      DC08Q501
+01478               MOVE RA08SBNA-BNA TO HOLD-BA3                       DC08Q501
+01479 *           ELSE DISPLAY ' CALL 12'                               DC08Q501
+01480 *               HOLD-OUTWARD-LOC                                  DC08Q501
+01481            END-IF                                                 DC08Q501
+01482           END-IF                                                  DC08Q501
+01483          END-IF                                                   DC08Q501
+01484         END-IF                                                    DC08Q501
+01485      END-IF.                                                      DC08Q501
+01486                                                                   DC08Q501
+01487                                                                   DC08Q501
+01488      EJECT                                                        DC08Q501
+01489 ***************************************************************** DC08Q501
+01490 ***              2260-CALL-RA08SBNA                           *** DC08Q501
+01491 ***************************************************************** DC08Q501
+01492  2260-CALL-RA08SBNA.                                              DC08Q501
+01493                                                                   DC08Q501
+01494 *    IF TRACE-ON                                                  DC08Q501
+01495 *        DISPLAY '2260-CALL-RA08SBNA'                             DC08Q501
+01496 *           ' ACCT = ' HOLD-ACCT                                  DC08Q501
+01497 *           ' DATA = ' RA08SBNA-DATA(1:30)                        DC08Q501
+01498 *    END-IF.                                                      DC08Q501
+01499                                                                   DC08Q501
+01500      INITIALIZE RA08SBNA-BNA                                      DC08Q501
+01501                 RA08SBNA-RC.                                      DC08Q501
+01502                                                                   DC08Q501
+01503      CALL RA08SBNA USING RA08SBNA-FUNCTION                        DC08Q501
+01504                          RA08SBNA-DATA                            DC08Q501
+01505                          RA08SBNA-BNA                             DC08Q501
+01506                          RA08SBNA-RC.                             DC08Q501
+01507                                                                   DC08Q501
+01508                                                                   DC08Q501
+01509      ADD 1               TO RA08-COUNTER.                         DC08Q501
+01510      IF NOT RA08SBNA-RC-OK                                        DC08Q501
+01511         ADD 1            TO RA08-INV-COUNTER                      DC08Q501
+01512      END-IF.                                                      DC08Q501
+01513                                                                   DC08Q501
+01514 *    DISPLAY ' '                                                  DC08Q501
+01515 *    DISPLAY                                                      DC08Q501
+01516 *       ' ORDER = ' HOLD-ORDER-NUMBER                             DC08Q501
+01517 *       ' DATA = ' RA08SBNA-BNA                                   DC08Q501
+01518 *       ' RA08SBNA-RC = ' RA08SBNA-RC.                            DC08Q501
+01519                                                                   DC08Q501
+01520      EJECT                                                        DC08Q501
+01521 ***************************************************************** DC08Q501
+01522 ***              2300-PROCESS-SAE                             *** DC08Q501
+01523 ***************************************************************** DC08Q501
+01524  2300-PROCESS-SAE.                                                DC08Q501
+01525                                                                   DC08Q501
+01526      IF TRACE-ON                                                  DC08Q501
+01527 *    IF EF-FID-USOC NOT = 'G' AND EF-FID-USOC NOT = 'U'           DC08Q501
+01528          DISPLAY '2300-PROCESS-SAE -- EF-FID-USOC = '             DC08Q501
+01529             EF-FID-USOC ' TYPE = ' HOLD-ORDER-TYPE                DC08Q501
+01530             ' ACTION = ' EF-ACTION                                DC08Q501
+01531             ' ORDER  = ' HOLD-ORDER-NUMBER                        DC08Q501
+01532      END-IF.                                                      DC08Q501
+01533                                                                   DC08Q501
+01534      IF EF-FID-USOC = 'G'                                         DC08Q501
+01535         PERFORM 2310-RESET-SAE-HOLD-AREA                          DC08Q501
+01536         PERFORM 1210-READ-SOCS-FILE                               DC08Q501
+01537         PERFORM 2380-SAVE-GROUP-FIDS                              DC08Q501
+01538               UNTIL NOT EXTRACT-SAE OR SOCS-EOF                   DC08Q501
+01539                  OR EF-FID-USOC = 'G' OR 'U'                      DC08Q501
+01540      END-IF.                                                      DC08Q501
+01541                                                                   DC08Q501
+01542      IF EF-FID-USOC = 'U'                                         DC08Q501
+01543         PERFORM 2340-PROCESS-USOC                                 DC08Q501
+01544      END-IF.                                                      DC08Q501
+01545                                                                   DC08Q501
+01546      IF EF-FID-USOC = 'F'                                         DC08Q501
+01547         PERFORM 1210-READ-SOCS-FILE                               DC08Q501
+01548      END-IF.                                                      DC08Q501
+01549                                                                   DC08Q501
+01550      EJECT                                                        DC08Q501
+01551 ***************************************************************** DC08Q501
+01552 ***                2310-RESET-SAE-HOLD-AREA                   *** DC08Q501
+01553 ***                ************************                   *** DC08Q501
+01554 ***************************************************************** DC08Q501
+01555  2310-RESET-SAE-HOLD-AREA.                                        DC08Q501
+01556                                                                   DC08Q501
+01557      IF TRACE-ON                                                  DC08Q501
+01558          DISPLAY '2310-RESET-SAE-HOLD-AREA'                       DC08Q501
+01559      END-IF.                                                      DC08Q501
+01560                                                                   DC08Q501
+01561      MOVE 'N'    TO NON-TN-FID-IND.                               DC08Q501
+01562      MOVE SPACES TO HOLD-GROUP-FID-AREA.                          DC08Q501
+01563                                                                   DC08Q501
+01564      EJECT                                                        DC08Q501
+01565 ***************************************************************** DC08Q501
+01566 ***                2340-PROCESS-USOC                          *** DC08Q501
+01567 ***                *****************                          *** DC08Q501
+01568 ***************************************************************** DC08Q501
+01569  2340-PROCESS-USOC.                                               DC08Q501
+01570                                                                   DC08Q501
+01571      IF TRACE-ON                                                  DC08Q501
+01572          DISPLAY '2340-PROCESS-USOC'                              DC08Q501
+01573             ' ACCOUNT = ' HOLD-ACCT                               DC08Q501
+01574             ' USOC = ' EF-USOC                                    DC08Q501
+01575      END-IF.                                                      DC08Q501
+01576                                                                   DC08Q501
+01577      MOVE EF-USOC TO HOLD-USOC.                                   DC08Q501
+01578      INITIALIZE HOLD-FLOATED-FID-AREA.                            DC08Q501
+01579                                                                   DC08Q501
+01580                                                                   DC08Q501
+01581      PERFORM 1210-READ-SOCS-FILE.                                 DC08Q501
+01582                                                                   DC08Q501
+01583      PERFORM 2350-PROCESS-FLOATED-FID                             DC08Q501
+01584            UNTIL NOT EXTRACT-SAE OR EF-FID-USOC NOT = 'F'         DC08Q501
+01585               OR SOCS-EOF.                                        DC08Q501
+01586                                                                   DC08Q501
+01587      PERFORM 2440-POPULATE-WTN.                                   DC08Q501
+01588                                                                   DC08Q501
+01589      MOVE SPACES TO HOLD-FLOATED-FID-AREA.                        DC08Q501
+01590                                                                   DC08Q501
+01591                                                                   DC08Q501
+01592      EJECT                                                        DC08Q501
+01593 ***************************************************************** DC08Q501
+01594 ***                2350-PROCESS-FLOATED-FID                   *** DC08Q501
+01595 ***                ************************                   *** DC08Q501
+01596 ***************************************************************** DC08Q501
+01597  2350-PROCESS-FLOATED-FID.                                        DC08Q501
+01598                                                                   DC08Q501
+01599      IF TRACE-ON                                                  DC08Q501
+01600          DISPLAY '2350-PROCESS-FLOATED-FID'                       DC08Q501
+01601      END-IF.                                                      DC08Q501
+01602                                                                   DC08Q501
+01603      EVALUATE TRUE                                                DC08Q501
+01604         WHEN EF-FID = 'ESTN'                                      DC08Q501
+01605            MOVE 'Y'                TO NON-TN-FID-IND              DC08Q501
+01606            EVALUATE TRUE                                          DC08Q501
+01607             WHEN EF-DATA(4:1) = '-'                               DC08Q501
+01608                MOVE HOLD-NPA       TO HOLD-FL-ESTN-NPA            DC08Q501
+01609                MOVE EF-DATA(1:3)   TO HOLD-FL-ESTN-NXX            DC08Q501
+01610                MOVE EF-DATA(5:4)   TO HOLD-FL-ESTN-LINE           DC08Q501
+01611             WHEN EF-DATA(4:1) = ' '                               DC08Q501
+01612                MOVE EF-DATA(1:3)   TO HOLD-FL-ESTN-NPA            DC08Q501
+01613                MOVE EF-DATA(5:3)   TO HOLD-FL-ESTN-NXX            DC08Q501
+01614                MOVE EF-DATA(9:4)   TO HOLD-FL-ESTN-LINE           DC08Q501
+01615            END-EVALUATE                                           DC08Q501
+01616         WHEN EF-FID = 'MBTN'                                      DC08Q501
+01617            MOVE 'Y'                TO NON-TN-FID-IND              DC08Q501
+01618            EVALUATE TRUE                                          DC08Q501
+01619             WHEN EF-DATA(4:1) = '-'                               DC08Q501
+01620                MOVE HOLD-NPA       TO HOLD-FL-MBTN-NPA            DC08Q501
+01621                MOVE EF-DATA(1:3)   TO HOLD-FL-MBTN-NXX            DC08Q501
+01622                MOVE EF-DATA(5:4)   TO HOLD-FL-MBTN-LINE           DC08Q501
+01623             WHEN EF-DATA(4:1) = ' '                               DC08Q501
+01624                MOVE EF-DATA(1:3)   TO HOLD-FL-MBTN-NPA            DC08Q501
+01625                MOVE EF-DATA(5:3)   TO HOLD-FL-MBTN-NXX            DC08Q501
+01626                MOVE EF-DATA(9:4)   TO HOLD-FL-MBTN-LINE           DC08Q501
+01627            END-EVALUATE                                           DC08Q501
+01628         WHEN EF-FID = 'PN  '                                      DC08Q501
+01629            MOVE 'Y'                TO NON-TN-FID-IND              DC08Q501
+01630            EVALUATE TRUE                                          DC08Q501
+01631             WHEN EF-DATA(4:1) = '-'                               DC08Q501
+01632                MOVE HOLD-NPA       TO HOLD-FL-PN-NPA              DC08Q501
+01633                MOVE EF-DATA(1:3)   TO HOLD-FL-PN-NXX              DC08Q501
+01634                MOVE EF-DATA(5:4)   TO HOLD-FL-PN-LINE             DC08Q501
+01635             WHEN EF-DATA(4:1) = ' '                               DC08Q501
+01636                MOVE EF-DATA(1:3)   TO HOLD-FL-PN-NPA              DC08Q501
+01637                MOVE EF-DATA(5:3)   TO HOLD-FL-PN-NXX              DC08Q501
+01638                MOVE EF-DATA(9:4)   TO HOLD-FL-PN-LINE             DC08Q501
+01639            END-EVALUATE                                           DC08Q501
+01640         WHEN EF-FID = 'TN  '                                      DC08Q501
+01641            EVALUATE TRUE                                          DC08Q501
+01642             WHEN EF-DATA(4:1) = '-'                               DC08Q501
+01643                MOVE HOLD-NPA       TO HOLD-FL-TN-NPA              DC08Q501
+01644                MOVE EF-DATA(1:3)   TO HOLD-FL-TN-NXX              DC08Q501
+01645                MOVE EF-DATA(5:4)   TO HOLD-FL-TN-LINE             DC08Q501
+01646             WHEN EF-DATA(4:1) = ' '                               DC08Q501
+01647                MOVE EF-DATA(1:3)   TO HOLD-FL-TN-NPA              DC08Q501
+01648                MOVE EF-DATA(5:3)   TO HOLD-FL-TN-NXX              DC08Q501
+01649                MOVE EF-DATA(9:4)   TO HOLD-FL-TN-LINE             DC08Q501
+01650            END-EVALUATE                                           DC08Q501
+01651         WHEN EF-FID = 'TTMB'                                      DC08Q501
+01652            MOVE 'Y'                TO NON-TN-FID-IND              DC08Q501
+01653            EVALUATE TRUE                                          DC08Q501
+01654             WHEN EF-DATA(4:1) = '-'                               DC08Q501
+01655                MOVE HOLD-NPA       TO HOLD-FL-TTMB-NPA            DC08Q501
+01656                MOVE EF-DATA(1:3)   TO HOLD-FL-TTMB-NXX            DC08Q501
+01657                MOVE EF-DATA(5:4)   TO HOLD-FL-TTMB-LINE           DC08Q501
+01658             WHEN EF-DATA(4:1) = ' '                               DC08Q501
+01659                MOVE EF-DATA(1:3)   TO HOLD-FL-TTMB-NPA            DC08Q501
+01660                MOVE EF-DATA(5:3)   TO HOLD-FL-TTMB-NXX            DC08Q501
+01661                MOVE EF-DATA(9:4)   TO HOLD-FL-TTMB-LINE           DC08Q501
+01662            END-EVALUATE                                           DC08Q501
+01663      END-EVALUATE.                                                DC08Q501
+01664                                                                   DC08Q501
+01665                                                                   DC08Q501
+01666      PERFORM 1210-READ-SOCS-FILE.                                 DC08Q501
+01667                                                                   DC08Q501
+01668      EJECT                                                        DC08Q501
+01669 ***************************************************************** DC08Q501
+01670 ***                2380-SAVE-GROUP-FIDS                       *** DC08Q501
+01671 ***                ********************                       *** DC08Q501
+01672 ***************************************************************** DC08Q501
+01673  2380-SAVE-GROUP-FIDS.                                            DC08Q501
+01674                                                                   DC08Q501
+01675      IF TRACE-ON                                                  DC08Q501
+01676          DISPLAY '2380-SAVE-GROUP-FIDS'                           DC08Q501
+01677                 ' EF-FID  = ' EF-FID                              DC08Q501
+01678                 ' EFDATA = ' EF-DATA(1:20)                        DC08Q501
+01679      END-IF.                                                      DC08Q501
+01680                                                                   DC08Q501
+01681      EVALUATE TRUE                                                DC08Q501
+01682         WHEN EF-FID = 'ESTN'                                      DC08Q501
+01683            MOVE 'Y'                TO NON-TN-FID-IND              DC08Q501
+01684            EVALUATE TRUE                                          DC08Q501
+01685             WHEN EF-DATA(4:1) = '-'                               DC08Q501
+01686                MOVE HOLD-NPA       TO HOLD-GR-ESTN-NPA            DC08Q501
+01687                MOVE EF-DATA(1:3)   TO HOLD-GR-ESTN-NXX            DC08Q501
+01688                MOVE EF-DATA(5:4)   TO HOLD-GR-ESTN-LINE           DC08Q501
+01689             WHEN EF-DATA(4:1) = ' '                               DC08Q501
+01690                MOVE EF-DATA(1:3)   TO HOLD-GR-ESTN-NPA            DC08Q501
+01691                MOVE EF-DATA(5:3)   TO HOLD-GR-ESTN-NXX            DC08Q501
+01692                MOVE EF-DATA(9:4)   TO HOLD-GR-ESTN-LINE           DC08Q501
+01693            END-EVALUATE                                           DC08Q501
+01694         WHEN EF-FID = 'MBTN'                                      DC08Q501
+01695            MOVE 'Y'                TO NON-TN-FID-IND              DC08Q501
+01696            EVALUATE TRUE                                          DC08Q501
+01697             WHEN EF-DATA(4:1) = '-'                               DC08Q501
+01698                MOVE HOLD-NPA       TO HOLD-GR-MBTN-NPA            DC08Q501
+01699                MOVE EF-DATA(1:3)   TO HOLD-GR-MBTN-NXX            DC08Q501
+01700                MOVE EF-DATA(5:4)   TO HOLD-GR-MBTN-LINE           DC08Q501
+01701             WHEN EF-DATA(4:1) = ' '                               DC08Q501
+01702                MOVE EF-DATA(1:3)   TO HOLD-GR-MBTN-NPA            DC08Q501
+01703                MOVE EF-DATA(5:3)   TO HOLD-GR-MBTN-NXX            DC08Q501
+01704                MOVE EF-DATA(9:4)   TO HOLD-GR-MBTN-LINE           DC08Q501
+01705            END-EVALUATE                                           DC08Q501
+01706         WHEN EF-FID = 'PN  '                                      DC08Q501
+01707            MOVE 'Y'                TO NON-TN-FID-IND              DC08Q501
+01708            EVALUATE TRUE                                          DC08Q501
+01709             WHEN EF-DATA(4:1) = '-'                               DC08Q501
+01710                MOVE HOLD-NPA       TO HOLD-GR-PN-NPA              DC08Q501
+01711                MOVE EF-DATA(1:3)   TO HOLD-GR-PN-NXX              DC08Q501
+01712                MOVE EF-DATA(5:4)   TO HOLD-GR-PN-LINE             DC08Q501
+01713             WHEN EF-DATA(4:1) = ' '                               DC08Q501
+01714                MOVE EF-DATA(1:3)   TO HOLD-GR-PN-NPA              DC08Q501
+01715                MOVE EF-DATA(5:3)   TO HOLD-GR-PN-NXX              DC08Q501
+01716                MOVE EF-DATA(9:4)   TO HOLD-GR-PN-LINE             DC08Q501
+01717            END-EVALUATE                                           DC08Q501
+01718         WHEN EF-FID = 'TN  '                                      DC08Q501
+01719            EVALUATE TRUE                                          DC08Q501
+01720             WHEN EF-DATA(4:1) = '-'                               DC08Q501
+01721                MOVE HOLD-NPA       TO HOLD-GR-TN-NPA              DC08Q501
+01722                MOVE EF-DATA(1:3)   TO HOLD-GR-TN-NXX              DC08Q501
+01723                MOVE EF-DATA(5:4)   TO HOLD-GR-TN-LINE             DC08Q501
+01724             WHEN EF-DATA(4:1) = ' '                               DC08Q501
+01725                MOVE EF-DATA(1:3)   TO HOLD-GR-TN-NPA              DC08Q501
+01726                MOVE EF-DATA(5:3)   TO HOLD-GR-TN-NXX              DC08Q501
+01727                MOVE EF-DATA(9:4)   TO HOLD-GR-TN-LINE             DC08Q501
+01728            END-EVALUATE                                           DC08Q501
+01729         WHEN EF-FID = 'TTMB'                                      DC08Q501
+01730            MOVE 'Y'                TO NON-TN-FID-IND              DC08Q501
+01731            EVALUATE TRUE                                          DC08Q501
+01732             WHEN EF-DATA(4:1) = '-'                               DC08Q501
+01733                MOVE HOLD-NPA       TO HOLD-GR-TTMB-NPA            DC08Q501
+01734                MOVE EF-DATA(1:3)   TO HOLD-GR-TTMB-NXX            DC08Q501
+01735                MOVE EF-DATA(5:4)   TO HOLD-GR-TTMB-LINE           DC08Q501
+01736             WHEN EF-DATA(4:1) = ' '                               DC08Q501
+01737                MOVE EF-DATA(1:3)   TO HOLD-GR-TTMB-NPA            DC08Q501
+01738                MOVE EF-DATA(5:3)   TO HOLD-GR-TTMB-NXX            DC08Q501
+01739                MOVE EF-DATA(9:4)   TO HOLD-GR-TTMB-LINE           DC08Q501
+01740            END-EVALUATE                                           DC08Q501
+01741      END-EVALUATE.                                                DC08Q501
+01742                                                                   DC08Q501
+01743      PERFORM 1210-READ-SOCS-FILE.                                 DC08Q501
+01744      EJECT                                                        DC08Q501
+01745 ***************************************************************** DC08Q501
+01746 ***                2430-SEARCH-WTNFID-TABLE                   *** DC08Q501
+01747 ***                ************************                   *** DC08Q501
+01748 ***   PERFORM BINARY SEARCH ON WTNFID TABLE USING THE USOC    *** DC08Q501
+01749 ***   AS THE KEY.  IF THE USOC IS NOT IN THE TABLE, NO ACTION *** DC08Q501
+01750 ***   IS NEEDED.  IF THE USOC IS FOUND, EXAMINE THE FID TO    *** DC08Q501
+01751 ***   DETERMINE WHICH HOLD FIELD TO USE FOR THE WTN.          *** DC08Q501
+01752 ***************************************************************** DC08Q501
+01753  2430-SEARCH-WTNFID-TABLE.                                        DC08Q501
+01754                                                                   DC08Q501
+01755      IF TRACE-ON                                                  DC08Q501
+01756          DISPLAY '2430-SEARCH-WTNFID-TABLE'                       DC08Q501
+01757          DISPLAY 'FID KEY = ' HOLD-FID-KEY                        DC08Q501
+01758      END-IF.                                                      DC08Q501
+01759                                                                   DC08Q501
+01760      SEARCH ALL WTNFID-TABLE-ENTRY                                DC08Q501
+01761                                                                   DC08Q501
+01762         AT END                                                    DC08Q501
+01763            MOVE 'N'            TO WTNFID-IND                      DC08Q501
+01764                                                                   DC08Q501
+01765         WHEN WTNFID-TABLE-USOC (WTN-INDX) = HOLD-USOC             DC08Q501
+01766            MOVE 'Y'            TO WTNFID-IND                      DC08Q501
+01767                                                                   DC08Q501
+01768      END-SEARCH.                                                  DC08Q501
+01769                                                                   DC08Q501
+01770      IF TRACE-ON                                                  DC08Q501
+01771          DISPLAY 'WTNFID   IND = ' WTNFID-IND                     DC08Q501
+01772      END-IF.                                                      DC08Q501
+01773                                                                   DC08Q501
+01774      EJECT                                                        DC08Q501
+01775 ***************************************************************** DC08Q501
+01776 ***                2440-POPULATE-WTN                          *** DC08Q501
+01777 ***                *****************                          *** DC08Q501
+01778 ***  THIS SECTION DETERMINES WHICH LINE NUMBER TO USE:        *** DC08Q501
+01779 ***    A FLOATED NUMBER TAKES PRECEDENCE OVER A GROUP NUMBER. *** DC08Q501
+01780 ***    IF THERE WAS A NON TN FID, THE ABOVE NUMBER MAY BE     *** DC08Q501
+01781 ***      REPLACED IF THE USOC IS FOUND IN THE WTN TABLE.      *** DC08Q501
+01782 ***************************************************************** DC08Q501
+01783  2440-POPULATE-WTN.                                               DC08Q501
+01784                                                                   DC08Q501
+01785      IF TRACE-ON                                                  DC08Q501
+01786          DISPLAY '2440-POPULATE-WTN'                              DC08Q501
+01787             ' HOLD-USOC = ' HOLD-USOC                             DC08Q501
+01788          DISPLAY 'HOLD-FL-TN = ' HOLD-FL-TN                       DC08Q501
+01789          DISPLAY 'HOLD-GR-TN = ' HOLD-GR-TN                       DC08Q501
+01790          DISPLAY 'NON-TN-FID-IND = ' NON-TN-FID-IND               DC08Q501
+01791      END-IF.                                                      DC08Q501
+01792                                                                   DC08Q501
+01793      EVALUATE TRUE                                                DC08Q501
+01794         WHEN HOLD-FL-TN NOT = SPACES                              DC08Q501
+01795            MOVE HOLD-FL-TN    TO HOLD-LINE-NUMBER                 DC08Q501
+01796         WHEN HOLD-GR-TN NOT = SPACES                              DC08Q501
+01797            MOVE HOLD-GR-TN    TO HOLD-LINE-NUMBER                 DC08Q501
+01798        END-EVALUATE.                                              DC08Q501
+01799                                                                   DC08Q501
+01800      EVALUATE TRUE                                                DC08Q501
+01801         WHEN NON-TN-FID-FOUND                                     DC08Q501
+01802            PERFORM 2430-SEARCH-WTNFID-TABLE                       DC08Q501
+01803            IF WTNFID-FOUND                                        DC08Q501
+01804               EVALUATE TRUE                                       DC08Q501
+01805                  WHEN WTNFID-TABLE-FID (WTN-INDX) = 'PN  '        DC08Q501
+01806                     IF HOLD-FL-PN GREATER SPACES                  DC08Q501
+01807                        MOVE HOLD-FL-PN   TO HOLD-LINE-NUMBER      DC08Q501
+01808                     ELSE IF HOLD-GR-PN GREATER SPACES             DC08Q501
+01809                        MOVE HOLD-GR-PN   TO HOLD-LINE-NUMBER      DC08Q501
+01810                     END-IF                                        DC08Q501
+01811                     END-IF                                        DC08Q501
+01812                  WHEN WTNFID-TABLE-FID (WTN-INDX) = 'TTMB'        DC08Q501
+01813                     IF HOLD-FL-TTMB GREATER SPACES                DC08Q501
+01814                        MOVE HOLD-FL-TTMB TO HOLD-LINE-NUMBER      DC08Q501
+01815                     ELSE IF HOLD-GR-TTMB GREATER SPACES           DC08Q501
+01816                        MOVE HOLD-GR-TTMB TO HOLD-LINE-NUMBER      DC08Q501
+01817                     END-IF                                        DC08Q501
+01818                     END-IF                                        DC08Q501
+01819                  WHEN WTNFID-TABLE-FID (WTN-INDX) = 'MBTN'        DC08Q501
+01820                     IF HOLD-FL-MBTN GREATER SPACES                DC08Q501
+01821                        MOVE HOLD-FL-MBTN TO HOLD-LINE-NUMBER      DC08Q501
+01822                     ELSE IF HOLD-GR-MBTN GREATER SPACES           DC08Q501
+01823                        MOVE HOLD-GR-MBTN TO HOLD-LINE-NUMBER      DC08Q501
+01824                     END-IF                                        DC08Q501
+01825                     END-IF                                        DC08Q501
+01826                  WHEN WTNFID-TABLE-FID (WTN-INDX) = 'ESTN'        DC08Q501
+01827                     IF HOLD-FL-ESTN GREATER SPACES                DC08Q501
+01828                        MOVE HOLD-FL-ESTN TO HOLD-LINE-NUMBER      DC08Q501
+01829                     ELSE IF HOLD-GR-ESTN GREATER SPACES           DC08Q501
+01830                        MOVE HOLD-GR-ESTN TO HOLD-LINE-NUMBER      DC08Q501
+01831                     END-IF                                        DC08Q501
+01832                     END-IF                                        DC08Q501
+01833               END-EVALUATE                                        DC08Q501
+01834            END-IF                                                 DC08Q501
+01835        END-EVALUATE.                                              DC08Q501
+01836                                                                   DC08Q501
+01837        IF HOLD-LINE-NUMBER = SPACES                               DC08Q501
+01838           IF HOLD-NXX NUMERIC                                     DC08Q501
+01839              MOVE HOLD-NPA      TO HOLD-LINE-NPA                  DC08Q501
+01840              MOVE HOLD-NXX      TO HOLD-LINE-NXX                  DC08Q501
+01841              MOVE HOLD-LINE     TO HOLD-LINE-LINE                 DC08Q501
+01842           END-IF                                                  DC08Q501
+01843        END-IF.                                                    DC08Q501
+01844        IF HOLD-LINE-NUMBER NOT EQUAL PREV-LINE-NUMBER AND         DC08Q501
+01845           HOLD-LINE-NUMBER NOT EQUAL SPACES                       DC08Q501
+01846            MOVE HOLD-LINE-NUMBER TO PREV-LINE-NUMBER              DC08Q501
+01847            MOVE '1'       TO WTN-DET-REC-TYPE                     DC08Q501
+01848            MOVE HOLD-ACCT TO WTN-ACCT-NUMBER                      DC08Q501
+01849            MOVE 'BC' TO      WTN-BILLER-CD                        DC08Q501
+01850            MOVE HOLD-LINE-NUMBER TO WTN-WTN                       DC08Q501
+01851            MOVE HOLD-HEADER-DATE   TO WTN-EFFECTIVE-DATE          DC08Q501
+01852            WRITE WTN-EXTRACT-REC                                  DC08Q501
+01853        END-IF.                                                    DC08Q501
+01854                                                                   DC08Q501
+01855 ***************************************************************** DC08Q501
+01856 ***              2700-WRITE-SO-LEVEL-RECS                     *** DC08Q501
+01857 ***************************************************************** DC08Q501
+01858  2700-WRITE-SO-LEVEL-RECS.                                        DC08Q501
+01859                                                                   DC08Q501
+01860      IF TRACE-ON                                                  DC08Q501
+01861          DISPLAY '2700-WRITE-SO-LEVEL-RECS'                       DC08Q501
+01862      END-IF.                                                      DC08Q501
+01863                                                                   DC08Q501
+01864      MOVE '1'                 TO ACCT-DET-RECORD-TYPE.            DC08Q501
+01865      MOVE HOLD-ORDER-TYPE     TO ACCT-ORD-TYPE.                   DC08Q501
+01866      MOVE HOLD-ACCT           TO ACCT-ACCT-NUMBER.                DC08Q501
+01867      MOVE 'BC'                TO ACCT-BILLER-CD.                  DC08Q501
+01868      EVALUATE TRUE                                                DC08Q501
+01869          WHEN NEW-ACCT                                            DC08Q501
+01870              MOVE 'L'         TO ACCT-ACCOUNT-STATUS              DC08Q501
+01871          WHEN DISC-ACCT                                           DC08Q501
+01872              MOVE 'D'         TO ACCT-ACCOUNT-STATUS              DC08Q501
+01873          WHEN CHG-ACCT AND MOVED-OUT-OF-SCOPE                     DC08Q501
+01874              MOVE 'D'         TO ACCT-ACCOUNT-STATUS              DC08Q501
+01875          WHEN CHG-ACCT                                            DC08Q501
+01876              MOVE 'L'         TO ACCT-ACCOUNT-STATUS              DC08Q501
+01877      END-EVALUATE.                                                DC08Q501
+01878      EVALUATE TRUE                                                DC08Q501
+01879          WHEN HOLD-INWARD-CENT-FID(1:1) = 'I'                     DC08Q501
+01880              MOVE 'W'         TO ACCT-ACCOUNT-TYPE                DC08Q501
+01881          WHEN HOLD-INWARD-CENT-FID(3:1) = 'X'                     DC08Q501
+01882              MOVE 'W'         TO ACCT-ACCOUNT-TYPE                DC08Q501
+01883          WHEN HOLD-INWARD-CENT-FID(1:2) = 'CK' OR 'CQ' OR 'CU'    DC08Q501
+01884                                        OR 'CX' OR 'CY' OR 'CZ'    DC08Q501
+01885              MOVE 'W'         TO ACCT-ACCOUNT-TYPE                DC08Q501
+01886          WHEN HOLD-RECAPPED-CENT-FID(1:1) = 'I'                   DC08Q501
+01887              MOVE 'W'         TO ACCT-ACCOUNT-TYPE                DC08Q501
+01888          WHEN HOLD-RECAPPED-CENT-FID(3:1) = 'X'                   DC08Q501
+01889              MOVE 'W'         TO ACCT-ACCOUNT-TYPE                DC08Q501
+01890          WHEN HOLD-RECAPPED-CENT-FID(1:2) = 'CK' OR 'CQ' OR 'CU'  DC08Q501
+01891                                          OR 'CX' OR 'CY' OR 'CZ'  DC08Q501
+01892              MOVE 'W'         TO ACCT-ACCOUNT-TYPE                DC08Q501
+01893          WHEN HOLD-OUTWARD-CENT-FID(1:1) = 'I' AND                DC08Q501
+01894               HOLD-INWARD-CENT-FID = SPACES                       DC08Q501
+01895              MOVE 'W'         TO ACCT-ACCOUNT-TYPE                DC08Q501
+01896          WHEN HOLD-OUTWARD-CENT-FID(3:1) = 'X' AND                DC08Q501
+01897               HOLD-INWARD-CENT-FID = SPACES                       DC08Q501
+01898              MOVE 'W'         TO ACCT-ACCOUNT-TYPE                DC08Q501
+01899          WHEN HOLD-OUTWARD-CENT-FID(1:2) = ('CK' OR 'CQ' OR 'CU'  DC08Q501
+01900                                         OR 'CX' OR 'CY' OR 'CZ')  DC08Q501
+01901               AND HOLD-INWARD-CENT-FID = SPACES                   DC08Q501
+01902              MOVE 'W'         TO ACCT-ACCOUNT-TYPE                DC08Q501
+01903          WHEN CABS-ORDER                                          DC08Q501
+01904              MOVE 'W'         TO ACCT-ACCOUNT-TYPE                DC08Q501
+01905              MOVE 'BW'        TO ACCT-BILLER-CD                   DC08Q501
+01906          WHEN OTHER                                               DC08Q501
+01907              MOVE 'D'         TO ACCT-ACCOUNT-TYPE                DC08Q501
+01908      END-EVALUATE.                                                DC08Q501
+01909      MOVE HOLD-BN1              TO ACCT-BN1.                      DC08Q501
+01910      MOVE HOLD-BN2              TO ACCT-BN2.                      DC08Q501
+01911      MOVE HOLD-BN3              TO ACCT-BN3.                      DC08Q501
+01912      MOVE HOLD-BA2              TO ACCT-BA2.                      DC08Q501
+01913      MOVE HOLD-BA3              TO ACCT-BA3.                      DC08Q501
+01914      MOVE HOLD-BA4              TO ACCT-BA4.                      DC08Q501
+01915      MOVE HOLD-PO               TO WS-UNSTRING-FIELD.             DC08Q501
+01916      PERFORM 2920-PARSE-PO.                                       DC08Q501
+01917      MOVE WS-CITY-FIELD        TO ACCT-BILLING-CITY.              DC08Q501
+01918      MOVE WS-STATE-FIELD       TO ACCT-BILLING-STATE.             DC08Q501
+01919      MOVE WS-ZIP-FIELD         TO ACCT-BILLING-ZIP.               DC08Q501
+01920      MOVE SPACES               TO ACCT-SERVICE-ADDRESS            DC08Q501
+01921                                   ACCT-SERVICE-CITY               DC08Q501
+01922                                   ACCT-SERVICE-STATE              DC08Q501
+01923                                   ACCT-SERVICE-ZIP                DC08Q501
+01924                                   HOLD-SVC-ADDR.                  DC08Q501
+01925      EVALUATE TRUE                                                DC08Q501
+01926          WHEN HOLD-INWARD-SERVICE-ADDRESS NOT EQUAL SPACES        DC08Q501
+01927              MOVE HOLD-INWARD-SERVICE-ADDRESS TO HOLD-SVC-ADDR    DC08Q501
+01928          WHEN HOLD-RECAPPED-SERVICE-ADDRESS NOT EQUAL SPACES      DC08Q501
+01929              MOVE HOLD-RECAPPED-SERVICE-ADDRESS TO HOLD-SVC-ADDR  DC08Q501
+01930          WHEN HOLD-OUTWARD-SERVICE-ADDRESS NOT EQUAL SPACES       DC08Q501
+01931              MOVE HOLD-OUTWARD-SERVICE-ADDRESS TO HOLD-SVC-ADDR   DC08Q501
+01932      END-EVALUATE.                                                DC08Q501
+01933      IF HOLD-SVC-ADDR NOT EQUAL SPACES                            DC08Q501
+01934          PERFORM 2930-PARSE-SA                                    DC08Q501
+01935      END-IF.                                                      DC08Q501
+01936      MOVE FORMATTED-SOCS-HDR-DATE TO ACCT-EFFECTIVE-DATE.         DC08Q501
+01937      IF C-ORDER OR R-ORDER                                        DC08Q501
+01938          IF INWARD-BNA                                            DC08Q501
+01939              PERFORM 2710-WRITE-ACCT-REC                          DC08Q501
+01940          END-IF                                                   DC08Q501
+01941      ELSE                                                         DC08Q501
+01942          PERFORM 2710-WRITE-ACCT-REC                              DC08Q501
+01943      END-IF.                                                      DC08Q501
+01944                                                                   DC08Q501
+01945 ***************************************************************** DC08Q501
+01946 ***                2710-WRITE-ACCT-REC                        *** DC08Q501
+01947 ***                ***********************                    *** DC08Q501
+01948 ***************************************************************** DC08Q501
+01949  2710-WRITE-ACCT-REC.                                             DC08Q501
+01950      WRITE ACCT-EXTRACT-REC                                       DC08Q501
+01951      IF WS-FILE-STATUS-OK                                         DC08Q501
+01952         EVALUATE TRUE                                             DC08Q501
+01953             WHEN N-ORDER                                          DC08Q501
+01954                 ADD 1 TO ACCT-N-ORDER-WRITTEN                     DC08Q501
+01955             WHEN T-ORDER                                          DC08Q501
+01956                 ADD 1 TO ACCT-T-ORDER-WRITTEN                     DC08Q501
+01957             WHEN D-ORDER                                          DC08Q501
+01958                 ADD 1 TO ACCT-D-ORDER-WRITTEN                     DC08Q501
+01959             WHEN F-ORDER                                          DC08Q501
+01960                 ADD 1 TO ACCT-F-ORDER-WRITTEN                     DC08Q501
+01961             WHEN C-ORDER                                          DC08Q501
+01962                 ADD 1 TO ACCT-C-ORDER-WRITTEN                     DC08Q501
+01963             WHEN R-ORDER                                          DC08Q501
+01964                 ADD 1 TO ACCT-R-ORDER-WRITTEN                     DC08Q501
+01965         END-EVALUATE                                              DC08Q501
+01966      ELSE MOVE ERR-WRITE-ACCT     TO WS-ERR-MESSAGE4              DC08Q501
+01967         MOVE WS-FILE-STATUS    TO WS-ERR-FILE-STATUS              DC08Q501
+01968         PERFORM 9999-ABORT                                        DC08Q501
+01969      END-IF.                                                      DC08Q501
+01970                                                                   DC08Q501
+01971                                                                   DC08Q501
+01972      EJECT                                                        DC08Q501
+01973 ***************************************************************** DC08Q501
+01974 ***                2920-PARSE-PO                              *** DC08Q501
+01975 ***                *************                              *** DC08Q501
+01976 ***************************************************************** DC08Q501
+01977  2920-PARSE-PO.                                                   DC08Q501
+01978      INITIALIZE WS-CITY-FIELD,                                    DC08Q501
+01979                 WS-STATE-FIELD,                                   DC08Q501
+01980                 WS-ZIP-FIELD.                                     DC08Q501
+01981                                                                   DC08Q501
+01982      PERFORM 2921-EXAMINE-FIELD                                   DC08Q501
+01983         VARYING UNST-IDX FROM 30 BY -1                            DC08Q501
+01984           UNTIL UNST-IDX = 0.                                     DC08Q501
+01985                                                                   DC08Q501
+01986  EJECT                                                            DC08Q501
+01987 ***************************************************************** DC08Q501
+01988 *                                                               * DC08Q501
+01989 *                   2921-EXAMINE-FIELD                          * DC08Q501
+01990 *                                                               * DC08Q501
+01991 ***************************************************************** DC08Q501
+01992                                                                   DC08Q501
+01993  2921-EXAMINE-FIELD.                                              DC08Q501
+01994                                                                   DC08Q501
+01995      IF WS-UNSTRING-TBL-CHAR(UNST-IDX) = SPACES                   DC08Q501
+01996         NEXT SENTENCE                                             DC08Q501
+01997      ELSE                                                         DC08Q501
+01998         SET UNST-IDX5 TO UNST-IDX                                 DC08Q501
+01999         PERFORM 2922-FIND-ZIP-CODE                                DC08Q501
+02000         PERFORM 2927-EXAMINE-ZIP                                  DC08Q501
+02001                                                                   DC08Q501
+02002         MOVE 'N' TO NEXT-DATA-FOUND-IND                           DC08Q501
+02003         SET UNST-IDX2 TO UNST-IDX                                 DC08Q501
+02004         SET UNST-IDX4 TO UNST-IDX2                                DC08Q501
+02005         PERFORM 2928-FIND-NEXT-DATA                               DC08Q501
+02006            VARYING UNST-IDX2 FROM UNST-IDX4 BY -1                 DC08Q501
+02007              UNTIL UNST-IDX2 = ZERO                               DC08Q501
+02008                 OR NEXT-DATA-FOUND                                DC08Q501
+02009                                                                   DC08Q501
+02010         IF NEXT-DATA-FOUND AND UNST-IDX2 NOT EQUAL ZERO           DC08Q501
+02011            SET UNST-IDX2 UP BY 1                                  DC08Q501
+02012            MOVE WS-UNSTRING-TBL-CHAR(UNST-IDX2)                   DC08Q501
+02013              TO WS-STATE-FIELD-2                                  DC08Q501
+02014            SET UNST-IDX2 DOWN BY 1                                DC08Q501
+02015            MOVE WS-UNSTRING-TBL-CHAR(UNST-IDX2)                   DC08Q501
+02016              TO WS-STATE-FIELD-1                                  DC08Q501
+02017            SET UNST-IDX2 DOWN BY 1                                DC08Q501
+02018                                                                   DC08Q501
+02019            MOVE 'N' TO NEXT-DATA-FOUND-IND                        DC08Q501
+02020            SET UNST-IDX4 TO UNST-IDX2                             DC08Q501
+02021            PERFORM 2928-FIND-NEXT-DATA                            DC08Q501
+02022               VARYING UNST-IDX2 FROM UNST-IDX4 BY -1              DC08Q501
+02023                 UNTIL UNST-IDX2 = ZERO                            DC08Q501
+02024                    OR NEXT-DATA-FOUND                             DC08Q501
+02025                                                                   DC08Q501
+02026            IF NEXT-DATA-FOUND                                     DC08Q501
+02027               SET UNST-IDX, CITY-IDX TO 1                         DC08Q501
+02028               SET UNST-IDX2 UP BY 1                               DC08Q501
+02029               PERFORM 2929-MOVE-CITY                              DC08Q501
+02030                  VARYING UNST-IDX FROM 1 BY 1                     DC08Q501
+02031                    UNTIL UNST-IDX GREATER THAN UNST-IDX2          DC08Q501
+02032                       OR UNST-IDX GREATER THAN 25                 DC08Q501
+02033                       OR CITY-IDX GREATER THAN 25                 DC08Q501
+02034                                                                   DC08Q501
+02035               SET UNST-IDX TO 1                                   DC08Q501
+02036                                                                   DC08Q501
+02037            END-IF                                                 DC08Q501
+02038         END-IF                                                    DC08Q501
+02039      END-IF.                                                      DC08Q501
+02040                                                                   DC08Q501
+02041  EJECT                                                            DC08Q501
+02042 ***************************************************************** DC08Q501
+02043 *                                                               * DC08Q501
+02044 *                   2922-FIND-ZIP-CODE                          * DC08Q501
+02045 *                                                               * DC08Q501
+02046 ***************************************************************** DC08Q501
+02047                                                                   DC08Q501
+02048  2922-FIND-ZIP-CODE.                                              DC08Q501
+02049                                                                   DC08Q501
+02050      MOVE 'N' TO END-ZIP-CODE-IND.                                DC08Q501
+02051      SET UNST-IDX2, UNST-IDX3, UNST-IDX4 TO UNST-IDX.             DC08Q501
+02052      PERFORM 2923-FIND-ZIP-BEGINNING                              DC08Q501
+02053            VARYING UNST-IDX2 FROM UNST-IDX4 BY -1                 DC08Q501
+02054              UNTIL UNST-IDX2 = 0                                  DC08Q501
+02055                 OR END-OF-ZIP-CODE.                               DC08Q501
+02056                                                                   DC08Q501
+02057      IF END-OF-ZIP-CODE                                           DC08Q501
+02058         SET UNST-IDX2 UP BY 1                                     DC08Q501
+02059         SET UNST-IDX TO UNST-IDX2                                 DC08Q501
+02060         SET UNST-IDX2 UP BY 1                                     DC08Q501
+02061         SET UNST-IDX4 TO UNST-IDX2                                DC08Q501
+02062         SET ZIP-IDX TO 1                                          DC08Q501
+02063         PERFORM 2926-MOVE-ZIP-CODE                                DC08Q501
+02064            VARYING UNST-IDX2 FROM UNST-IDX4 BY 1                  DC08Q501
+02065              UNTIL UNST-IDX2 GREATER THAN UNST-IDX3               DC08Q501
+02066                 OR ZIP-IDX   GREATER THAN 9                       DC08Q501
+02067      ELSE                                                         DC08Q501
+02068         SET UNST-IDX2 UP BY 1                                     DC08Q501
+02069         SET UNST-IDX TO UNST-IDX2                                 DC08Q501
+02070         SET UNST-IDX4 TO UNST-IDX2                                DC08Q501
+02071         SET ZIP-IDX TO 1                                          DC08Q501
+02072         PERFORM 2926-MOVE-ZIP-CODE                                DC08Q501
+02073            VARYING UNST-IDX2 FROM UNST-IDX4 BY 1                  DC08Q501
+02074              UNTIL UNST-IDX2 GREATER THAN UNST-IDX3               DC08Q501
+02075                 OR ZIP-IDX   GREATER THAN 9                       DC08Q501
+02076      END-IF.                                                      DC08Q501
+02077  EJECT                                                            DC08Q501
+02078 ***************************************************************** DC08Q501
+02079 *                                                               * DC08Q501
+02080 *                   2923-FIND-ZIP-BEGINNING                     * DC08Q501
+02081 *                                                               * DC08Q501
+02082 ***************************************************************** DC08Q501
+02083                                                                   DC08Q501
+02084  2923-FIND-ZIP-BEGINNING.                                         DC08Q501
+02085      IF WS-UNSTRING-TBL-CHAR(UNST-IDX2) NOT EQUAL ' '             DC08Q501
+02086         NEXT SENTENCE                                             DC08Q501
+02087      ELSE                                                         DC08Q501
+02088         MOVE 'Y' TO END-ZIP-CODE-IND                              DC08Q501
+02089      END-IF.                                                      DC08Q501
+02090                                                                   DC08Q501
+02091  EJECT                                                            DC08Q501
+02092                                                                   DC08Q501
+02093 ***************************************************************** DC08Q501
+02094 *                                                               * DC08Q501
+02095 *                   2924-US-ONLY-ZIP-PARSE                      * DC08Q501
+02096 *                                                               * DC08Q501
+02097 ***************************************************************** DC08Q501
+02098                                                                   DC08Q501
+02099  2924-US-ONLY-ZIP-PARSE.                                          DC08Q501
+02100      INITIALIZE WS-CITY-FIELD,                                    DC08Q501
+02101                 WS-STATE-FIELD,                                   DC08Q501
+02102                 WS-ZIP-FIELD.                                     DC08Q501
+02103      MOVE 'N' TO END-ZIP-CODE-IND.                                DC08Q501
+02104      SET UNST-IDX2, UNST-IDX3, UNST-IDX4 TO UNST-IDX5.            DC08Q501
+02105      PERFORM 2925-FIND-US-ZIP-BEGINNING                           DC08Q501
+02106            VARYING UNST-IDX2 FROM UNST-IDX4 BY -1                 DC08Q501
+02107              UNTIL UNST-IDX2 = 0                                  DC08Q501
+02108                 OR END-OF-ZIP-CODE.                               DC08Q501
+02109                                                                   DC08Q501
+02110      IF END-OF-ZIP-CODE                                           DC08Q501
+02111         SET UNST-IDX2 UP BY 1                                     DC08Q501
+02112         SET UNST-IDX TO UNST-IDX2                                 DC08Q501
+02113         SET UNST-IDX2 UP BY 1                                     DC08Q501
+02114         SET UNST-IDX4 TO UNST-IDX2                                DC08Q501
+02115         SET ZIP-IDX TO 1                                          DC08Q501
+02116         PERFORM 2926-MOVE-ZIP-CODE                                DC08Q501
+02117            VARYING UNST-IDX2 FROM UNST-IDX4 BY 1                  DC08Q501
+02118              UNTIL UNST-IDX2 GREATER THAN UNST-IDX3               DC08Q501
+02119                 OR ZIP-IDX   GREATER THAN 9                       DC08Q501
+02120      ELSE                                                         DC08Q501
+02121         SET UNST-IDX2 UP BY 1                                     DC08Q501
+02122         SET UNST-IDX TO UNST-IDX2                                 DC08Q501
+02123         SET UNST-IDX4 TO UNST-IDX2                                DC08Q501
+02124         SET ZIP-IDX TO 1                                          DC08Q501
+02125         PERFORM 2926-MOVE-ZIP-CODE                                DC08Q501
+02126            VARYING UNST-IDX2 FROM UNST-IDX4 BY 1                  DC08Q501
+02127              UNTIL UNST-IDX2 GREATER THAN UNST-IDX3               DC08Q501
+02128                 OR ZIP-IDX   GREATER THAN 9                       DC08Q501
+02129      END-IF.                                                      DC08Q501
+02130                                                                   DC08Q501
+02131  EJECT                                                            DC08Q501
+02132 ***************************************************************** DC08Q501
+02133 *                                                               * DC08Q501
+02134 *                   2925-FIND-US-ZIP-BEGINNING                  * DC08Q501
+02135 *                                                               * DC08Q501
+02136 ***************************************************************** DC08Q501
+02137  2925-FIND-US-ZIP-BEGINNING.                                      DC08Q501
+02138      IF WS-UNSTRING-TBL-CHAR(UNST-IDX2) NUMERIC OR                DC08Q501
+02139         WS-UNSTRING-TBL-CHAR(UNST-IDX2) = '-'                     DC08Q501
+02140         NEXT SENTENCE                                             DC08Q501
+02141      ELSE                                                         DC08Q501
+02142         MOVE 'Y' TO END-ZIP-CODE-IND                              DC08Q501
+02143      END-IF.                                                      DC08Q501
+02144                                                                   DC08Q501
+02145 ***************************************************************** DC08Q501
+02146 *                                                               * DC08Q501
+02147 *                   2926-MOVE-ZIP-CODE                          * DC08Q501
+02148 *                                                               * DC08Q501
+02149 ***************************************************************** DC08Q501
+02150                                                                   DC08Q501
+02151  2926-MOVE-ZIP-CODE.                                              DC08Q501
+02152                                                                   DC08Q501
+02153      IF WS-UNSTRING-TBL-CHAR(UNST-IDX2) = '-'                     DC08Q501
+02154         NEXT SENTENCE                                             DC08Q501
+02155      ELSE                                                         DC08Q501
+02156         MOVE WS-UNSTRING-TBL-CHAR(UNST-IDX2)                      DC08Q501
+02157           TO WS-ZIP-TBL-CHAR(ZIP-IDX)                             DC08Q501
+02158         SET ZIP-IDX UP BY 1                                       DC08Q501
+02159      END-IF.                                                      DC08Q501
+02160                                                                   DC08Q501
+02161  EJECT                                                            DC08Q501
+02162                                                                   DC08Q501
+02163 ***************************************************************** DC08Q501
+02164 *                                                               * DC08Q501
+02165 *                   2927-EXAMINE-ZIP                            * DC08Q501
+02166 *                                                               * DC08Q501
+02167 ***************************************************************** DC08Q501
+02168                                                                   DC08Q501
+02169  2927-EXAMINE-ZIP.                                                DC08Q501
+02170                                                                   DC08Q501
+02171      EVALUATE TRUE                                                DC08Q501
+02172          WHEN WS-ZIP-FIELD(1:9) NUMERIC                           DC08Q501
+02173              CONTINUE                                             DC08Q501
+02174          WHEN WS-ZIP-FIELD(1:5) NUMERIC                           DC08Q501
+02175              CONTINUE                                             DC08Q501
+02176          WHEN WS-UNSTRING-FIELD(1:6)= 'CANADA' AND                DC08Q501
+02177               WS-UNSTRING-FIELD(8:1) NOT NUMERIC AND              DC08Q501
+02178               WS-UNSTRING-FIELD(9:1) NUMERIC AND                  DC08Q501
+02179               WS-UNSTRING-FIELD(10:1) NOT NUMERIC AND             DC08Q501
+02180               WS-UNSTRING-FIELD(11:1) = SPACES AND                DC08Q501
+02181               WS-UNSTRING-FIELD(12:1) NUMERIC AND                 DC08Q501
+02182               WS-UNSTRING-FIELD(13:1) NOT NUMERIC AND             DC08Q501
+02183               WS-UNSTRING-FIELD(14:1) NUMERIC                     DC08Q501
+02184              MOVE SPACES TO WS-ZIP-FIELD                          DC08Q501
+02185              MOVE WS-UNSTRING-FIELD(8:7) TO WS-ZIP-FIELD          DC08Q501
+02186          WHEN WS-UNSTRING-FIELD(1:6)= 'CANADA' AND                DC08Q501
+02187               WS-UNSTRING-FIELD(7:1) NOT NUMERIC AND              DC08Q501
+02188               WS-UNSTRING-FIELD(8:1) NUMERIC AND                  DC08Q501
+02189               WS-UNSTRING-FIELD(9:1) NOT NUMERIC AND              DC08Q501
+02190               WS-UNSTRING-FIELD(10:1) = SPACES AND                DC08Q501
+02191               WS-UNSTRING-FIELD(11:1) NUMERIC AND                 DC08Q501
+02192               WS-UNSTRING-FIELD(12:1) NOT NUMERIC AND             DC08Q501
+02193               WS-UNSTRING-FIELD(13:1) NUMERIC                     DC08Q501
+02194              MOVE SPACES TO WS-ZIP-FIELD                          DC08Q501
+02195              MOVE WS-UNSTRING-FIELD(7:7) TO WS-ZIP-FIELD          DC08Q501
+02196          WHEN WS-UNSTRING-FIELD(1:1) NOT NUMERIC AND              DC08Q501
+02197               WS-UNSTRING-FIELD(2:1) NUMERIC AND                  DC08Q501
+02198               WS-UNSTRING-FIELD(3:1) NOT NUMERIC AND              DC08Q501
+02199               WS-UNSTRING-FIELD(4:1) = SPACES AND                 DC08Q501
+02200               WS-UNSTRING-FIELD(5:1) NUMERIC AND                  DC08Q501
+02201               WS-UNSTRING-FIELD(6:1) NOT NUMERIC AND              DC08Q501
+02202               WS-UNSTRING-FIELD(7:1) NUMERIC                      DC08Q501
+02203              MOVE SPACES TO WS-ZIP-FIELD                          DC08Q501
+02204              MOVE WS-UNSTRING-FIELD(1:7) TO WS-ZIP-FIELD          DC08Q501
+02205          WHEN WS-UNSTRING-FIELD(1:1) NOT NUMERIC AND              DC08Q501
+02206               WS-UNSTRING-FIELD(2:1) NUMERIC AND                  DC08Q501
+02207               WS-UNSTRING-FIELD(3:1) NOT NUMERIC AND              DC08Q501
+02208               WS-UNSTRING-FIELD(4:1) NUMERIC AND                  DC08Q501
+02209               WS-UNSTRING-FIELD(5:1) NOT NUMERIC AND              DC08Q501
+02210               WS-UNSTRING-FIELD(6:1) NUMERIC                      DC08Q501
+02211              MOVE SPACES TO WS-ZIP-FIELD                          DC08Q501
+02212              MOVE WS-UNSTRING-FIELD(1:3) TO WS-ZIP-FIELD          DC08Q501
+02213              MOVE WS-UNSTRING-FIELD(4:3) TO WS-ZIP-FIELD(5:3)     DC08Q501
+02214          WHEN WS-ZIP-FIELD(1:1) NOT NUMERIC AND                   DC08Q501
+02215              WS-ZIP-FIELD(2:1) NUMERIC AND                        DC08Q501
+02216              WS-ZIP-FIELD(3:1) NOT NUMERIC AND                    DC08Q501
+02217              WS-ZIP-FIELD(4:1) NUMERIC AND                        DC08Q501
+02218              WS-ZIP-FIELD(5:1) NOT NUMERIC AND                    DC08Q501
+02219              WS-ZIP-FIELD(6:1) NUMERIC                            DC08Q501
+02220              MOVE WS-ZIP-FIELD(6:1) TO WS-ZIP-FIELD(7:1)          DC08Q501
+02221              MOVE WS-ZIP-FIELD(5:1) TO WS-ZIP-FIELD(6:1)          DC08Q501
+02222              MOVE WS-ZIP-FIELD(4:1) TO WS-ZIP-FIELD(5:1)          DC08Q501
+02223              MOVE SPACES TO WS-ZIP-FIELD(4:1)                     DC08Q501
+02224              MOVE SPACES TO WS-ZIP-FIELD(8:2)                     DC08Q501
+02225          WHEN WS-ZIP-FIELD(1:1) NUMERIC AND                       DC08Q501
+02226             WS-ZIP-FIELD(2:1) NOT NUMERIC AND                     DC08Q501
+02227             WS-ZIP-FIELD(3:1) NUMERIC                             DC08Q501
+02228             IF UNST-IDX > 3 AND UNST-IDX < 28                     DC08Q501
+02229                 SET UNST-IDX2 TO UNST-IDX                         DC08Q501
+02230                 SET UNST-IDX4 TO UNST-IDX                         DC08Q501
+02231                 SET UNST-IDX2 DOWN BY 3                           DC08Q501
+02232                 SET UNST-IDX4 UP BY 3                             DC08Q501
+02233                 SET ZIP-IDX TO 1                                  DC08Q501
+02234                 PERFORM 2926-MOVE-ZIP-CODE                        DC08Q501
+02235                    VARYING UNST-IDX2 FROM UNST-IDX2 BY 1          DC08Q501
+02236                    UNTIL UNST-IDX2 GREATER UNST-IDX4              DC08Q501
+02237                 SET UNST-IDX DOWN BY 4                            DC08Q501
+02238             END-IF                                                DC08Q501
+02239         WHEN OTHER                                                DC08Q501
+02240             PERFORM 2924-US-ONLY-ZIP-PARSE                        DC08Q501
+02241      END-EVALUATE.                                                DC08Q501
+02242                                                                   DC08Q501
+02243  EJECT                                                            DC08Q501
+02244                                                                   DC08Q501
+02245 ***************************************************************** DC08Q501
+02246 *                                                               * DC08Q501
+02247 *                   2928-FIND-NEXT-DATA                         * DC08Q501
+02248 *                                                               * DC08Q501
+02249 ***************************************************************** DC08Q501
+02250                                                                   DC08Q501
+02251  2928-FIND-NEXT-DATA.                                             DC08Q501
+02252                                                                   DC08Q501
+02253      IF WS-UNSTRING-TBL-CHAR(UNST-IDX2) = SPACES OR               DC08Q501
+02254         WS-UNSTRING-TBL-CHAR(UNST-IDX2) = ','    OR               DC08Q501
+02255         WS-UNSTRING-TBL-CHAR(UNST-IDX2) = '.'                     DC08Q501
+02256         NEXT SENTENCE                                             DC08Q501
+02257      ELSE                                                         DC08Q501
+02258         MOVE 'Y' TO NEXT-DATA-FOUND-IND                           DC08Q501
+02259      END-IF.                                                      DC08Q501
+02260                                                                   DC08Q501
+02261  EJECT                                                            DC08Q501
+02262                                                                   DC08Q501
+02263 ***************************************************************** DC08Q501
+02264 *                                                               * DC08Q501
+02265 *                   2929-MOVE-CITY                              * DC08Q501
+02266 *                                                               * DC08Q501
+02267 ***************************************************************** DC08Q501
+02268                                                                   DC08Q501
+02269  2929-MOVE-CITY.                                                  DC08Q501
+02270                                                                   DC08Q501
+02271      MOVE WS-UNSTRING-TBL-CHAR(UNST-IDX)                          DC08Q501
+02272        TO WS-CITY-TBL-CHAR(CITY-IDX).                             DC08Q501
+02273                                                                   DC08Q501
+02274      SET CITY-IDX UP BY 1.                                        DC08Q501
+02275                                                                   DC08Q501
+02276 ***************************************************************** DC08Q501
+02277 ***                2930-PARSE-SA                              *** DC08Q501
+02278 ***                *************                              *** DC08Q501
+02279 ***************************************************************** DC08Q501
+02280  2930-PARSE-SA.                                                   DC08Q501
+02281       MOVE SPACES TO HOLD-SA                                      DC08Q501
+02282                      HOLD-SVC-ADDR-CITY                           DC08Q501
+02283                      HOLD-SVC-ADDR-CITY-1.                        DC08Q501
+02284       UNSTRING HOLD-SVC-ADDR                                      DC08Q501
+02285                DELIMITED BY ALL ','                               DC08Q501
+02286                INTO HOLD-SA-1,                                    DC08Q501
+02287                     HOLD-SA-2,                                    DC08Q501
+02288                     HOLD-SA-3,                                    DC08Q501
+02289                     HOLD-SA-4,                                    DC08Q501
+02290                     HOLD-SA-5.                                    DC08Q501
+02291       INSPECT HOLD-SA-1 CONVERTING '\' TO SPACES.                 DC08Q501
+02292       MOVE HOLD-SA-1               TO ACCT-SERVICE-ADDRESS.       DC08Q501
+02293       IF HOLD-SA-2(1:1) = ' ' OR '\' OR '/'                       DC08Q501
+02294           MOVE HOLD-SA-2(2:49) TO HOLD-SVC-ADDR-CITY              DC08Q501
+02295       ELSE                                                        DC08Q501
+02296           MOVE HOLD-SA-2       TO HOLD-SVC-ADDR-CITY              DC08Q501
+02297       END-IF.                                                     DC08Q501
+02298       INSPECT HOLD-SVC-ADDR-CITY CONVERTING '\' TO SPACES.        DC08Q501
+02299       UNSTRING HOLD-SVC-ADDR-CITY                                 DC08Q501
+02300            DELIMITED BY ALL '/'                                   DC08Q501
+02301            INTO HOLD-SVC-ADDR-CITY-1                              DC08Q501
+02302                 HOLD-SVC-ADDR-CITY-2.                             DC08Q501
+02303       MOVE HOLD-SVC-ADDR-CITY-1 TO ACCT-SERVICE-CITY.             DC08Q501
+02304       IF HOLD-SA-3(1:1) = ' ' OR '\' OR '/'                       DC08Q501
+02305           MOVE HOLD-SA-3(2:49) TO ACCT-SERVICE-STATE              DC08Q501
+02306       ELSE                                                        DC08Q501
+02307           MOVE HOLD-SA-3              TO ACCT-SERVICE-STATE       DC08Q501
+02308       END-IF.                                                     DC08Q501
+02309       MOVE ACCT-SERVICE-STATE TO WS-STATE-TEST.                   DC08Q501
+02310       IF US-STATE-CD                                              DC08Q501
+02311           CONTINUE                                                DC08Q501
+02312       ELSE                                                        DC08Q501
+02313           MOVE HOLD-NPA-STATE-CD TO ACCT-SERVICE-STATE            DC08Q501
+02314       END-IF.                                                     DC08Q501
+02315       IF ACCT-SERVICE-ADDRESS = SPACES OR                         DC08Q501
+02316          ACCT-SERVICE-CITY = SPACES OR                            DC08Q501
+02317          ACCT-SERVICE-STATE = SPACES                              DC08Q501
+02318              MOVE SPACES TO ACCT-SERVICE-ADDRESS                  DC08Q501
+02319                             ACCT-SERVICE-CITY                     DC08Q501
+02320                             ACCT-SERVICE-STATE                    DC08Q501
+02321       END-IF.                                                     DC08Q501
+02322 ***************************************************************** DC08Q501
+02323 ***                2950-WRITE-CYCLE-CNTL                      *** DC08Q501
+02324 ***                *********************                      *** DC08Q501
+02325 ***************************************************************** DC08Q501
+02326  2950-WRITE-CYCLE-CNTL.                                           DC08Q501
+02327                                                                   DC08Q501
+02328      IF TRACE-ON                                                  DC08Q501
+02329          DISPLAY '2950-WRITE-CYCLE-CNTL'                          DC08Q501
+02330      END-IF.                                                      DC08Q501
+02331                                                                   DC08Q501
+02332      INITIALIZE O-CYCLE-CONTROL-RECORD.                           DC08Q501
+02333                                                                   DC08Q501
+02334      COMPUTE OCYC-SOCS-CYCLE                                      DC08Q501
+02335         = ICYC-SOCS-CYCLE + 1.                                    DC08Q501
+02336                                                                   DC08Q501
+02337      WRITE O-CYCLE-CONTROL-RECORD.                                DC08Q501
+02338                                                                   DC08Q501
+02339      IF WS-FILE-STATUS-OK                                         DC08Q501
+02340         ADD 1                  TO CNTL-RECS-WRITTEN               DC08Q501
+02341      ELSE MOVE ERR-WRITE-CNTL  TO WS-ERR-MESSAGE4                 DC08Q501
+02342         MOVE WS-FILE-STATUS    TO WS-ERR-FILE-STATUS              DC08Q501
+02343         PERFORM 9999-ABORT                                        DC08Q501
+02344      END-IF.                                                      DC08Q501
+02345                                                                   DC08Q501
+02346      EJECT                                                        DC08Q501
+02347 ***************************************************************** DC08Q501
+02348 ***                9000-END-OF-JOB                            *** DC08Q501
+02349 ***                *********************                      *** DC08Q501
+02350 ***************************************************************** DC08Q501
+02351  9000-END-OF-JOB.                                                 DC08Q501
+02352                                                                   DC08Q501
+02353      IF TRACE-ON                                                  DC08Q501
+02354          DISPLAY '9000-END-OF-JOB'                                DC08Q501
+02355      END-IF.                                                      DC08Q501
+02356                                                                   DC08Q501
+02357      CLOSE       I-SOCS-FILE                                      DC08Q501
+02358                  I-SOCS-CYCLE-CONTROL-FILE                        DC08Q501
+02359                  O-ACCT-EXTRACT-FILE                              DC08Q501
+02360                  O-WTN-EXTRACT-FILE.                              DC08Q501
+02361                                                                   DC08Q501
+02362      MOVE ACCT-N-ORDER-WRITTEN         TO WS-FORMAT-NUMBER.       DC08Q501
+02363      DISPLAY ' ACCT N ORDERS WRITTEN   = ' WS-FORMAT-NUMBER.      DC08Q501
+02364      MOVE ACCT-T-ORDER-WRITTEN         TO WS-FORMAT-NUMBER.       DC08Q501
+02365      DISPLAY ' ACCT T ORDERS WRITTEN   = ' WS-FORMAT-NUMBER.      DC08Q501
+02366      MOVE ACCT-D-ORDER-WRITTEN         TO WS-FORMAT-NUMBER.       DC08Q501
+02367      DISPLAY ' ACCT D ORDERS WRITTEN   = ' WS-FORMAT-NUMBER.      DC08Q501
+02368      MOVE ACCT-F-ORDER-WRITTEN         TO WS-FORMAT-NUMBER.       DC08Q501
+02369      DISPLAY ' ACCT F ORDERS WRITTEN   = ' WS-FORMAT-NUMBER.      DC08Q501
+02370      MOVE ACCT-C-ORDER-WRITTEN         TO WS-FORMAT-NUMBER.       DC08Q501
+02371      DISPLAY ' ACCT C ORDERS WRITTEN   = ' WS-FORMAT-NUMBER.      DC08Q501
+02372      MOVE ACCT-R-ORDER-WRITTEN         TO WS-FORMAT-NUMBER.       DC08Q501
+02373      DISPLAY ' '.                                                 DC08Q501
+02374      MOVE RA08-COUNTER                 TO WS-FORMAT-NUMBER.       DC08Q501
+02375      DISPLAY ' CALLS TO RA08SBNA       = ' WS-FORMAT-NUMBER.      DC08Q501
+02376      MOVE RA08-INV-COUNTER             TO WS-FORMAT-NUMBER.       DC08Q501
+02377      DISPLAY ' RA08SBNA RC NOT OK      = ' WS-FORMAT-NUMBER.      DC08Q501
+02378      DISPLAY ' '.                                                 DC08Q501
+02379      DISPLAY ' *** END OF JOB ***'.                               DC08Q501
+02380                                                                   DC08Q501
+02381      EJECT                                                        DC08Q501
+02382 ***************************************************************** DC08Q501
+02383 ***                    9999-ABORT                             *** DC08Q501
+02384 ***************************************************************** DC08Q501
+02385  9999-ABORT.                                                      DC08Q501
+02386                                                                   DC08Q501
+02387      PERFORM 9000-END-OF-JOB.                                     DC08Q501
+02388                                                                   DC08Q501
+02389      COPY DC08CPD9.                                               DC08Q501
+02390                                                                   DC08Q501
+02391 ************************ END OF DC08H101 *************************DC08Q501
+  

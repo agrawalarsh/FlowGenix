@@ -1,0 +1,1028 @@
+//* ********************************************************************
+//* *  DC08CR3                VERSION 1.0                    05/12/03  *
+//* ********************************************************************
+//* *                                                                  *
+//* *               STRATEGIC INFORMATION WAREHOUSE                    *
+//* *                      AR FILES PROCESSING                         *
+//* *                                                                  *
+//* *  PURPOSE:   PERFORM NPA SPLIT LOGIC AND MATCH TO ICD.            *
+//* *                                                                  *
+//* * S010 : DELETE INTERMEDIATE FILES FROM PREVIOUS RUN               *
+//* * S020 : SORT NPA SPLIT FILE BY OLD NPA (A) AND NXX (A)            *
+//* * S030 : SORT SPECIAL NPA SPLIT FILE BY OLD NPA NXX AND LINE (A)   *
+//* * S041 : PERFORM NPASPLIT CONVERSIONS - PGM=DC08CR31 PAYMENT       *
+//* * S042 : PERFORM NPASPLIT CONVERSIONS - PGM=DC08CR32 CASH          *
+//* * S043 : PERFORM NPASPLIT CONVERSIONS - PGM=DC08CR33 ARACCT        *
+//* * S044 : PERFORM NPASPLIT CONVERSIONS - PGM=DC08CR34 WRITEOFF      *
+//* * S045 : PERFORM NPASPLIT CONVERSIONS - PGM=DC08CR35 IBPLAN        *
+//* * S046 : PERFORM NPASPLIT CONVERSIONS - PGM=DC08CR36 CHARGE        *
+//* * S047 : PERFORM NPASPLIT CONVERSIONS - PGM=DC08CR37 IBCHARGE      *
+//* * S048 : PERFORM NPASPLIT CONVERSIONS - PGM=DC08CR38 CREDIT        *
+//* * S050 : DELETE BKPTDATA FILE FROM PREVIOUS RUN                    *
+//* * S051 : ALLOCATE BKPTDATA FILE - FOR CHARGE MAXSORT               *
+//* * S052 : MAXSORT CHARGE FILE BY ACCOUNT NUMBER                     *
+//* * S061 : SORT PAYMENT FILE BY ACCOUNT NUMBER                       *
+//* * S062 : SORT CASH FILE BY ACCOUNT NUMBER                          *
+//* * S063 : SORT ARACCT FILE BY ACCOUNT NUMBER                        *
+//* * S064 : SORT WRITEOFF FILE BY ACCOUNT NUMBER                      *
+//* * S065 : SORT IBPLAN FILE BY ACCOUNT NUMBER                        *
+//* * S067 : SORT IBCHARGE FILE BY ACCOUNT NUMBER                      *
+//* * S068 : SORT CREDIT FILE BY ACCOUNT NUMBER                        *
+//* * S071 : MATCH RECORDS TO ICD ACCOUNT FILE - PGM=DC08CR3A PAYMENT  *
+//* * S072 : MATCH RECORDS TO ICD ACCOUNT FILE - PGM=DC08CR3B CASH     *
+//* * S073 : MATCH RECORDS TO ICD ACCOUNT FILE - PGM=DC08CR3C ARACCT   *
+//* * S074 : MATCH RECORDS TO ICD ACCOUNT FILE - PGM=DC08CR3D WRITEOFF *
+//* * S075 : MATCH RECORDS TO ICD ACCOUNT FILE - PGM=DC08CR3E IBPLAN   *
+//* * S076 : MATCH RECORDS TO ICD ACCOUNT FILE - PGM=DC08CR3F CHARGE   *
+//* * S077 : MATCH RECORDS TO ICD ACCOUNT FILE - PGM=DC08CR3G IBCHARGE *
+//* * S078 : MATCH RECORDS TO ICD ACCOUNT FILE - PGM=DC08CR3H CREDIT   *
+//* *                                                                  *
+//* *   DATE     REASON                                        USERID  *
+//* *  08/28/00  ORIGINAL CODE                                 GYPGYQR *
+//* *  06/04/01  CHANGED OLD TO SHR ON ACCTFILE.DISK           BWPKRCQ *
+//* *  01/20/03  REARRANGE STEPS FOR EASIER MAXSORT RESTART    PZKQRCQ *
+//* *  05/12/03  INCREASE CHARGE LRECL FOR DAY TO DATE CHANGE  PZKQRCQ *
+//**********************************************************************
+//*
+//DC08CR3  PROC CLASSA='A',              /* PRT CLASS OF A           */
+//             CLASSD='D,HOLD=YES',      /* PRT CLASS OF D           */
+//             DATACLAS='DCTPILRG',      /* TAPE DATA CLASS          */
+//             FSIZE0=E500,              /* NPASPLIT SORT FILE SIZE  */
+//             FSIZE9=E50000,            /* NPASPECL SORT FILE SIZE  */
+//             FSIZE1=E2000000,          /* PAYMENT SORT FILE SIZE   */
+//             FSIZE2=E200000,           /* CASH SORT FILE SIZE      */
+//             FSIZE3=E3000000,          /* ARACCT SORT FILE SIZE    */
+//             FSIZE4=E30000,            /* WRITEOFF SORT FILE SIZE  */
+//*            FSIZE5=E40000,            /* IBPLAN SORT FILE SIZE    */
+//             FSIZE6=20000000,          /* CHARGE MAXSORT FILE SIZE */
+//*            FSIZE7=E150000,           /* IBCHARGE SORT FILE SIZE  */
+//             FSIZE8=E450000,           /* CREDIT SORT FILE SIZE    */
+//             GDG0='0',                 /* CURRENT MONTH            */
+//             GDG1='+1',                /* PREVIOUS MONTH           */
+//             LPL=LP,                   /* PROD LIB NODE            */
+//             LTL=LP,                   /* TEST LIB NODE            */
+//             PRG041=DC08CR31,          /* PRG041 DEFAULT           */
+//             PRG042=DC08CR32,          /* PRG042 DEFAULT           */
+//             PRG043=DC08CR33,          /* PRG043 DEFAULT           */
+//             PRG044=DC08CR34,          /* PRG044 DEFAULT           */
+//*            PRG045=DC08CR35,          /* PRG045 DEFAULT           */
+//             PRG046=DC08CR36,          /* PRG046 DEFAULT           */
+//*            PRG047=DC08CR37,          /* PRG047 DEFAULT           */
+//             PRG048=DC08CR38,          /* PRG048 DEFAULT           */
+//             PRG071=DC08CR3A,          /* PRG071 DEFAULT           */
+//             PRG072=DC08CR3B,          /* PRG072 DEFAULT           */
+//             PRG073=DC08CR3C,          /* PRG073 DEFAULT           */
+//             PRG074=DC08CR3D,          /* PRG074 DEFAULT           */
+//*            PRG075=DC08CR3E,          /* PRG075 DEFAULT           */
+//             PRG076=DC08CR3F,          /* PRG076 DEFAULT           */
+//*            PRG077=DC08CR3G,          /* PRG077 DEFAULT           */
+//             PRG078=DC08CR3H,          /* PRG078 DEFAULT           */
+//             REG=40M,                  /* SORT REGION              */
+//             RMTHOST='?',              /* REMOTE HOST NODE         */
+//             RMTLIB='',                /* REMOTE HOST LIBRARY      */
+//             SRTPARM1=DC08CR31,        /* SORT PARM                */
+//             SRTPARM2=DC08CR32,        /* SORT ORDER FOR NPASPLIT  */
+//             SRTPARM3=DC08CR33,        /* SORT ORDER FOR NPASPECL  */
+//             SRTPARM4=DC08CR34,        /* SORT ORDER FOR AR FILES  */
+//             SRTPARM5=DC08CR35,        /* SORT ORDER - CHARGE FILE */
+//             SRTPARM6=DC08CR36,        /* MAXSORT PARM             */
+//             TRETPD=100                /* DEFAULT RETENTION PERIOD */
+//*
+//*===================================================================+
+//* S010 : DELETE INTERMEDIATE FILES FROM PREVIOUS RUN                +
+//*===================================================================+
+//S010     EXEC PGM=IEFBR14
+//DD1      DD  DSN=DC08&RMTHOST..IFCR3.NPASPLIT.SORTED,
+//             DISP=(MOD,DELETE,DELETE),
+//             UNIT=SYSDA,
+//             SPACE=(TRK,(1,1))
+//DD2      DD  DSN=DC08&RMTHOST..IFCR3.NPASPECL.SORTED,
+//             DISP=(MOD,DELETE,DELETE),
+//             UNIT=SYSDA,
+//             SPACE=(TRK,(1,1))
+//DD3      DD  DSN=DC08&RMTHOST..IFCR3.PAYMENT.NPASPLIT,
+//             DISP=(MOD,DELETE,DELETE),
+//             UNIT=SYSDA,
+//             SPACE=(TRK,(1,1))
+//DD4      DD  DSN=DC08&RMTHOST..IFCR3.CASH.NPASPLIT,
+//             DISP=(MOD,DELETE,DELETE),
+//             UNIT=SYSDA,
+//             SPACE=(TRK,(1,1))
+//DD5      DD  DSN=DC08&RMTHOST..IFCR3.ARACCT.NPASPLIT,
+//             DISP=(MOD,DELETE,DELETE),
+//             UNIT=SYSDA,
+//             SPACE=(TRK,(1,1))
+//DD6      DD  DSN=DC08&RMTHOST..IFCR3.WRITEOFF.NPASPLIT,
+//             DISP=(MOD,DELETE,DELETE),
+//             UNIT=SYSDA,
+//             SPACE=(TRK,(1,1))
+//*DD7      DD  DSN=DC08&RMTHOST..IFCR3.IBPLAN.NPASPLIT,
+//*             DISP=(MOD,DELETE,DELETE),
+//*             UNIT=SYSDA,
+//*             SPACE=(TRK,(1,1))
+//DD8      DD  DSN=DC08&RMTHOST..IFCR3.CHARGE.NPASPLIT,
+//             DISP=(MOD,DELETE,DELETE),
+//             UNIT=SYSDA,
+//             SPACE=(TRK,(1,1))
+//*DD9      DD  DSN=DC08&RMTHOST..IFCR3.IBCHARGE.NPASPLIT,
+//*             DISP=(MOD,DELETE,DELETE),
+//*             UNIT=SYSDA,
+//*             SPACE=(TRK,(1,1))
+//DD10     DD  DSN=DC08&RMTHOST..IFCR3.CREDIT.NPASPLIT,
+//             DISP=(MOD,DELETE,DELETE),
+//             UNIT=SYSDA,
+//             SPACE=(TRK,(1,1))
+//DD11     DD  DSN=DC08&RMTHOST..IFCR3.PAYMENT.NPASPLIT.SORTED,
+//             DISP=(MOD,DELETE,DELETE),
+//             UNIT=SYSDA,
+//             SPACE=(TRK,(1,1))
+//DD12     DD  DSN=DC08&RMTHOST..IFCR3.CASH.NPASPLIT.SORTED,
+//             DISP=(MOD,DELETE,DELETE),
+//             UNIT=SYSDA,
+//             SPACE=(TRK,(1,1))
+//DD13     DD  DSN=DC08&RMTHOST..IFCR3.ARACCT.NPASPLIT.SORTED,
+//             DISP=(MOD,DELETE,DELETE),
+//             UNIT=SYSDA,
+//             SPACE=(TRK,(1,1))
+//DD14     DD  DSN=DC08&RMTHOST..IFCR3.WRITEOFF.NPASPLIT.SORTED,
+//             DISP=(MOD,DELETE,DELETE),
+//             UNIT=SYSDA,
+//             SPACE=(TRK,(1,1))
+//*DD15     DD  DSN=DC08&RMTHOST..IFCR3.IBPLAN.NPASPLIT.SORTED,
+//*             DISP=(MOD,DELETE,DELETE),
+//*             UNIT=SYSDA,
+//*             SPACE=(TRK,(1,1))
+//DD16     DD  DSN=DC08&RMTHOST..IFCR3.CHARGE.NPASPLIT.SORTED,
+//             DISP=(MOD,DELETE,DELETE),
+//             UNIT=SYSDA,
+//             SPACE=(TRK,(1,1))
+//*DD17     DD  DSN=DC08&RMTHOST..IFCR3.IBCHARGE.NPASPLIT.SORTED,
+//*             DISP=(MOD,DELETE,DELETE),
+//*             UNIT=SYSDA,
+//*             SPACE=(TRK,(1,1))
+//DD18     DD  DSN=DC08&RMTHOST..IFCR3.CREDIT.NPASPLIT.SORTED,
+//             DISP=(MOD,DELETE,DELETE),
+//             UNIT=SYSDA,
+//             SPACE=(TRK,(1,1))
+//DD20     DD  DSN=DC08&RMTHOST..IFCR3.SORTOU00,
+//             DISP=(MOD,DELETE,DELETE),
+//             UNIT=SYSDA,
+//             SPACE=(TRK,(1,1))
+//DD21     DD  DSN=DC08&RMTHOST..IFCR3.SORTOU01,
+//             DISP=(MOD,DELETE,DELETE),
+//             UNIT=SYSDA,
+//             SPACE=(TRK,(1,1))
+//DD22     DD  DSN=DC08&RMTHOST..IFCR3.SORTOU02,
+//             DISP=(MOD,DELETE,DELETE),
+//             UNIT=SYSDA,
+//             SPACE=(TRK,(1,1))
+//DD23     DD  DSN=DC08&RMTHOST..IFCR3.SORTOU03,
+//             DISP=(MOD,DELETE,DELETE),
+//             UNIT=SYSDA,
+//             SPACE=(TRK,(1,1))
+//*===================================================================+
+//* S020 : SORT NPA SPLIT FILE BY OLD NPA (A) AND NXX (A)             +
+//*===================================================================+
+//S020     EXEC PGM=SORT,REGION=&REG,PARM='FILSZ=&FSIZE0',
+//             COND=(0,NE)
+//SYSOUT   DD  SYSOUT=&CLASSA
+//SYSOUC   DD  SYSOUT=&CLASSA
+//SYSPRINT DD  SYSOUT=*
+//SYSUDUMP DD  SYSOUT=&CLASSD
+//SORTIN   DD  DSN=DC08&RMTHOST..PFCG0.NPASPLIT(&GDG0),
+//             DISP=OLD
+//SORTOUT  DD  DSN=DC08&RMTHOST..IFCR3.NPASPLIT.SORTED,
+//             DISP=(,CATLG,DELETE),
+//             UNIT=SYSDA,
+//             RECFM=FB,
+//             LRECL=9,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             SPACE=(9,(1,1),RLSE),
+//             AVGREC=K
+//*
+//STATOUT  DD  SYSOUT=&CLASSA
+//$ORTPARM DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM1),
+//             DISP=SHR
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM2),
+//             DISP=SHR
+//*===================================================================+
+//* S030 : SORT SPECIAL NPA SPLIT FILE BY OLD NPA NXX AND LINE (A)    +
+//*===================================================================+
+//S030     EXEC PGM=SORT,REGION=&REG,PARM='FILSZ=&FSIZE9',
+//             COND=(0,NE)
+//SYSOUT   DD  SYSOUT=&CLASSA
+//SYSOUC   DD  SYSOUT=&CLASSA
+//SYSPRINT DD  SYSOUT=*
+//SYSUDUMP DD  SYSOUT=&CLASSD
+//SORTIN   DD  DSN=DC08&RMTHOST..PFCG0.NPASPECL(&GDG0),
+//             DISP=OLD
+//SORTOUT  DD  DSN=DC08&RMTHOST..IFCR3.NPASPECL.SORTED,
+//             DISP=(,CATLG,DELETE),
+//             UNIT=SYSDA,
+//             RECFM=FB,
+//             LRECL=13,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             SPACE=(13,(8,8),RLSE),
+//             AVGREC=K
+//*
+//STATOUT  DD  SYSOUT=&CLASSA
+//$ORTPARM DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM1),
+//             DISP=SHR
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM3),
+//             DISP=SHR
+//*===================================================================+
+//* S041 : PERFORM NPASPLIT CONVERSIONS                               +
+//*        PGM=DC08CR31 - PAYMENT                                     +
+//*===================================================================+
+//S041     EXEC PGM=&PRG041,
+//             COND=(0,NE)
+//STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,
+//             DISP=SHR
+//         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,
+//             DISP=SHR
+//SYSOUT   DD  SYSOUT=&CLASSA
+//SYSOUC   DD  SYSOUT=&CLASSA
+//SYSUDUMP DD  SYSOUT=&CLASSD
+//INPAYMT  DD  DSN=DC08&RMTHOST..PFCR1.PAYMENT(&GDG0),
+//             DISP=OLD
+//         DD  DSN=DC08&RMTHOST..PFCR3.PAYMENT.RECIRC(&GDG0),
+//             DISP=OLD,
+//             UNIT=AFF=INPAYMT
+//NPASPLIT DD  DSN=DC08&RMTHOST..IFCR3.NPASPLIT.SORTED,
+//             DISP=OLD
+//NPASPECL DD  DSN=DC08&RMTHOST..IFCR3.NPASPECL.SORTED,
+//             DISP=OLD
+//OUTPAYMT DD  DSN=DC08&RMTHOST..IFCR3.PAYMENT.NPASPLIT,
+//             DISP=(,CATLG,DELETE),
+//             UNIT=CTAPE,
+//             VOL=(,,,10),
+//             RECFM=FB,
+//             LRECL=39,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             RETPD=5,
+//             DATACLAS=&DATACLAS
+//*===================================================================+
+//* S042 : PERFORM NPASPLIT CONVERSIONS                               +
+//*        PGM=DC08CR32 - CASH                                        +
+//*===================================================================+
+//S042     EXEC PGM=&PRG042,
+//             COND=(0,NE)
+//STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,
+//             DISP=SHR
+//         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,
+//             DISP=SHR
+//SYSOUT   DD  SYSOUT=&CLASSA
+//SYSOUC   DD  SYSOUT=&CLASSA
+//SYSUDUMP DD  SYSOUT=&CLASSD
+//INCASH   DD  DSN=DC08&RMTHOST..PFCR1.CASH(&GDG0),
+//             DISP=OLD
+//         DD  DSN=DC08&RMTHOST..PFCR3.CASH.RECIRC(&GDG0),
+//             DISP=OLD,
+//             UNIT=AFF=INCASH
+//NPASPLIT DD  DSN=DC08&RMTHOST..IFCR3.NPASPLIT.SORTED,
+//             DISP=OLD
+//NPASPECL DD  DSN=DC08&RMTHOST..IFCR3.NPASPECL.SORTED,
+//             DISP=OLD
+//OUTCASH  DD  DSN=DC08&RMTHOST..IFCR3.CASH.NPASPLIT,
+//             DISP=(,CATLG,DELETE),
+//             UNIT=CTAPE,
+//             VOL=(,,,10),
+//             RECFM=FB,
+//             LRECL=67,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             RETPD=5,
+//             DATACLAS=&DATACLAS
+//*===================================================================+
+//* S043 : PERFORM NPASPLIT CONVERSIONS                               +
+//*        PGM=DC08CR33 - ARACCT                                      +
+//*===================================================================+
+//S043     EXEC PGM=&PRG043,
+//             COND=(0,NE)
+//STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,
+//             DISP=SHR
+//         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,
+//             DISP=SHR
+//SYSOUT   DD  SYSOUT=&CLASSA
+//SYSOUC   DD  SYSOUT=&CLASSA
+//SYSUDUMP DD  SYSOUT=&CLASSD
+//INARACC  DD  DSN=DC08&RMTHOST..PFCR2.ARACCT(&GDG0),
+//             DISP=OLD
+//         DD  DSN=DC08&RMTHOST..PFCR3.ARACCT.RECIRC(&GDG0),
+//             DISP=OLD,
+//             UNIT=AFF=INARACC
+//NPASPLIT DD  DSN=DC08&RMTHOST..IFCR3.NPASPLIT.SORTED,
+//             DISP=OLD
+//NPASPECL DD  DSN=DC08&RMTHOST..IFCR3.NPASPECL.SORTED,
+//             DISP=OLD
+//OUTARACC DD  DSN=DC08&RMTHOST..IFCR3.ARACCT.NPASPLIT,
+//             DISP=(,CATLG,DELETE),
+//             UNIT=CTAPE,
+//             VOL=(,,,10),
+//             RECFM=FB,
+//             LRECL=67,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             RETPD=5,
+//             DATACLAS=&DATACLAS
+//*===================================================================+
+//* S044 : PERFORM NPASPLIT CONVERSIONS                               +
+//*        PGM=DC08CR34 - WRITEOFF                                    +
+//*===================================================================+
+//S044     EXEC PGM=&PRG044,
+//             COND=(0,NE)
+//STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,
+//             DISP=SHR
+//         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,
+//             DISP=SHR
+//SYSOUT   DD  SYSOUT=&CLASSA
+//SYSOUC   DD  SYSOUT=&CLASSA
+//SYSUDUMP DD  SYSOUT=&CLASSD
+//INWTOFF  DD  DSN=DC08&RMTHOST..PFCR2.WRITEOFF(&GDG0),
+//             DISP=OLD
+//         DD  DSN=DC08&RMTHOST..PFCR3.WRITEOFF.RECIRC(&GDG0),
+//             DISP=OLD
+//NPASPLIT DD  DSN=DC08&RMTHOST..IFCR3.NPASPLIT.SORTED,
+//             DISP=OLD
+//NPASPECL DD  DSN=DC08&RMTHOST..IFCR3.NPASPECL.SORTED,
+//             DISP=OLD
+//OUTWTOFF DD  DSN=DC08&RMTHOST..IFCR3.WRITEOFF.NPASPLIT,
+//             DISP=(,CATLG,DELETE),
+//             UNIT=SYSDA,
+//             RECFM=FB,
+//             LRECL=70,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             SPACE=(70,(4,4),RLSE),
+//             AVGREC=K
+//*===================================================================+
+//* S045 : PERFORM NPASPLIT CONVERSIONS                               +
+//*        PGM=DC08CR35 - IBPLAN                                      +
+//*===================================================================+
+//*S045     EXEC PGM=&PRG045,
+//*             COND=(0,NE)
+//*STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,
+//*             DISP=SHR
+//*         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,
+//*             DISP=SHR
+//*SYSOUT   DD  SYSOUT=&CLASSA
+//*SYSOUC   DD  SYSOUT=&CLASSA
+//*SYSUDUMP DD  SYSOUT=&CLASSD
+//*INIBPLN  DD  DSN=DC08&RMTHOST..PFCR2.IBPLAN(&GDG0),
+//*             DISP=OLD
+//*         DD  DSN=DC08&RMTHOST..PFCR3.IBPLAN.RECIRC(&GDG0),
+//*             DISP=OLD
+//*NPASPLIT DD  DSN=DC08&RMTHOST..IFCR3.NPASPLIT.SORTED,
+//*             DISP=OLD
+//*NPASPECL DD  DSN=DC08&RMTHOST..IFCR3.NPASPECL.SORTED,
+//*             DISP=OLD
+//*OUTIBPLN DD  DSN=DC08&RMTHOST..IFCR3.IBPLAN.NPASPLIT,
+//*             DISP=(,CATLG,DELETE),
+//*             UNIT=SYSDA,
+//*             RECFM=FB,
+//*             LRECL=70,
+//*             BLKSIZE=0,
+//*             DSORG=PS,
+//*             SPACE=(70,(5,5),RLSE),
+//*             AVGREC=K
+//*===================================================================+
+//* S046 : PERFORM NPASPLIT CONVERSIONS                               +
+//*        PGM=DC08CR36 - CHARGE                                      +
+//*===================================================================+
+//S046     EXEC PGM=&PRG046,
+//             COND=(0,NE)
+//STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,
+//             DISP=SHR
+//         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,
+//             DISP=SHR
+//SYSOUT   DD  SYSOUT=&CLASSA
+//SYSOUC   DD  SYSOUT=&CLASSA
+//SYSUDUMP DD  SYSOUT=&CLASSD
+//INCHARG  DD  DSN=DC08&RMTHOST..PFCR2.CHARGE(&GDG0),
+//             DISP=OLD
+//         DD  DSN=DC08&RMTHOST..PFCR3.CHARGE.RECIRC(&GDG0),
+//             DISP=OLD,
+//             UNIT=AFF=INCHARG
+//NPASPLIT DD  DSN=DC08&RMTHOST..IFCR3.NPASPLIT.SORTED,
+//             DISP=OLD
+//NPASPECL DD  DSN=DC08&RMTHOST..IFCR3.NPASPECL.SORTED,
+//             DISP=OLD
+//OUTCHARG DD  DSN=DC08&RMTHOST..IFCR3.CHARGE.NPASPLIT,
+//             DISP=(,CATLG,DELETE),
+//             UNIT=CTAPE,
+//             VOL=(,,,10),
+//             RECFM=FB,
+//             LRECL=59,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             RETPD=5,
+//             DATACLAS=&DATACLAS
+//*===================================================================+
+//* S047 : PERFORM NPASPLIT CONVERSIONS                               +
+//*        PGM=DC08CR37 - IBCHARGE                                    +
+//*===================================================================+
+//*S047     EXEC PGM=&PRG047,
+//*             COND=(0,NE)
+//*STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,
+//*             DISP=SHR
+//*         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,
+//*             DISP=SHR
+//*SYSOUT   DD  SYSOUT=&CLASSA
+//*SYSOUC   DD  SYSOUT=&CLASSA
+//*SYSUDUMP DD  SYSOUT=&CLASSD
+//*INIBCHG  DD  DSN=DC08&RMTHOST..PFCR2.IBCHARGE(&GDG0),
+//*             DISP=OLD
+//*         DD  DSN=DC08&RMTHOST..PFCR3.IBCHARGE.RECIRC(&GDG0),
+//*             DISP=OLD
+//*NPASPLIT DD  DSN=DC08&RMTHOST..IFCR3.NPASPLIT.SORTED,
+//*             DISP=OLD
+//*NPASPECL DD  DSN=DC08&RMTHOST..IFCR3.NPASPECL.SORTED,
+//*             DISP=OLD
+//*OUTIBCHG DD  DSN=DC08&RMTHOST..IFCR3.IBCHARGE.NPASPLIT,
+//*             DISP=(,CATLG,DELETE),
+//*             UNIT=SYSDA,
+//*             RECFM=FB,
+//*             LRECL=56,
+//*             BLKSIZE=0,
+//*             DSORG=PS,
+//*             SPACE=(56,(20,20),RLSE),
+//*             AVGREC=K
+//*===================================================================+
+//* S048 : PERFORM NPASPLIT CONVERSIONS                               +
+//*        PGM=DC08CR38 - CREDIT                                      +
+//*===================================================================+
+//S048     EXEC PGM=&PRG048,
+//             COND=(0,NE)
+//STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,
+//             DISP=SHR
+//         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,
+//             DISP=SHR
+//SYSOUT   DD  SYSOUT=&CLASSA
+//SYSOUC   DD  SYSOUT=&CLASSA
+//SYSUDUMP DD  SYSOUT=&CLASSD
+//INCREDT  DD  DSN=DC08&RMTHOST..PFCR2.CREDIT(&GDG0),
+//             DISP=OLD
+//         DD  DSN=DC08&RMTHOST..PFCR3.CREDIT.RECIRC(&GDG0),
+//             DISP=OLD,
+//             UNIT=AFF=INCREDT
+//NPASPLIT DD  DSN=DC08&RMTHOST..IFCR3.NPASPLIT.SORTED,
+//             DISP=OLD
+//NPASPECL DD  DSN=DC08&RMTHOST..IFCR3.NPASPECL.SORTED,
+//             DISP=OLD
+//OUTCREDT DD  DSN=DC08&RMTHOST..IFCR3.CREDIT.NPASPLIT,
+//             DISP=(,CATLG,DELETE),
+//             UNIT=CTAPE,
+//             VOL=(,,,10),
+//             RECFM=FB,
+//             LRECL=61,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             RETPD=5,
+//             DATACLAS=&DATACLAS
+//*===================================================================+
+//* S050 : DELETE BKPTDATA FILE (FOR CHARGE MAXSORT)                  +
+//*===================================================================+
+//S050     EXEC PGM=IEFBR14,
+//         COND=(0,NE)
+//DD19     DD  DSN=DC08&RMTHOST..IFCR3.BKPTDATA,
+//             DISP=(MOD,DELETE,DELETE),
+//             UNIT=SYSDA,
+//             SPACE=(TRK,(1,1))
+//*===================================================================+
+//* S051 : ALLOCATE BKPTDATA FILE (FOR CHARGE MAXSORT)                +
+//*===================================================================+
+//S051     EXEC PGM=IEFBR14,
+//         COND=(0,NE)
+//BKPTDATA DD  DSN=DC08&RMTHOST..IFCR3.BKPTDATA,
+//             DISP=(NEW,CATLG,CATLG),
+//             UNIT=SYSDA,
+//             SPACE=(1000,(100,100))
+//*===================================================================+
+//* S052 : SORT CHARGE FILE BY CRIS ACCOUNT NUMBER                    +
+//*===================================================================+
+//S052     EXEC PGM=SORT,REGION=&REG,
+//         PARM='MAXSORT,SORTSIZE=&FSIZE6,BKPTDSN=DC08.SORT.',
+//         COND=(0,NE)
+//SYSOUT   DD  SYSOUT=&CLASSA
+//SYSOUC   DD  SYSOUT=&CLASSA
+//SYSPRINT DD  SYSOUT=*
+//SYSUDUMP DD  SYSOUT=&CLASSD
+//STATOUT  DD  SYSOUT=&CLASSA
+//*
+//SORTIN   DD  DSN=DC08&RMTHOST..IFCR3.CHARGE.NPASPLIT,
+//             DISP=OLD
+//SORTOUT  DD  DSN=DC08&RMTHOST..IFCR3.CHARGE.NPASPLIT.SORTED,
+//             DISP=(,CATLG,DELETE),
+//             UNIT=CTAPE,
+//             VOL=(,,,10),
+//             RECFM=FB,
+//             LRECL=59,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             RETPD=5,
+//             DATACLAS=&DATACLAS
+//*
+//SORTBKPT DD  DSN=DC08&RMTHOST..IFCR3.BKPTDATA,
+//             DISP=(OLD,KEEP)
+//SORTOU00 DD  DSN=DC08&RMTHOST..IFCR3.SORTOU00,
+//             DISP=(NEW,KEEP),
+//             RETPD=5,
+//             DATACLAS=&DATACLAS,
+//             UNIT=(CTAPE,,DEFER),
+//             VOL=(,,,20)
+//SORTOU01 DD  DSN=DC08&RMTHOST..IFCR3.SORTOU01,
+//             DISP=(NEW,KEEP),
+//             RETPD=5,
+//             DATACLAS=&DATACLAS,
+//             UNIT=(CTAPE,,DEFER),
+//             VOL=(,,,20)
+//SORTOU02 DD  DSN=DC08&RMTHOST..IFCR3.SORTOU02,
+//             DISP=(NEW,KEEP),
+//             RETPD=5,
+//             DATACLAS=&DATACLAS,
+//             UNIT=(CTAPE,,DEFER),
+//             VOL=(,,,20)
+//SORTOU03 DD  DSN=DC08&RMTHOST..IFCR3.SORTOU03,
+//             DISP=(NEW,KEEP),
+//             RETPD=5,
+//             DATACLAS=&DATACLAS,
+//             UNIT=(CTAPE,,DEFER),
+//             VOL=(,,,20)
+//$ORTPARM DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM6),
+//             DISP=SHR
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM5),
+//             DISP=SHR
+//*===================================================================+
+//* S061 : SORT PAYMENT FILE BY CRIS ACCOUNT NUMBER                   +
+//*===================================================================+
+//S061     EXEC PGM=SORT,REGION=&REG,PARM='FILSZ=&FSIZE1',
+//             COND=(0,NE)
+//SYSOUT   DD  SYSOUT=&CLASSA
+//SYSOUC   DD  SYSOUT=&CLASSA
+//SYSPRINT DD  SYSOUT=*
+//SYSUDUMP DD  SYSOUT=&CLASSD
+//SORTIN   DD  DSN=DC08&RMTHOST..IFCR3.PAYMENT.NPASPLIT,
+//             DISP=OLD
+//SORTOUT  DD  DSN=DC08&RMTHOST..IFCR3.PAYMENT.NPASPLIT.SORTED,
+//             DISP=(,CATLG,DELETE),
+//             UNIT=CTAPE,
+//             VOL=(,,,10),
+//             RECFM=FB,
+//             LRECL=39,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             RETPD=5,
+//             DATACLAS=&DATACLAS
+//*
+//STATOUT  DD  SYSOUT=&CLASSA
+//$ORTPARM DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM1),
+//             DISP=SHR
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM4),
+//             DISP=SHR
+//*===================================================================+
+//* S062 : SORT CASH FILE BY CRIS ACCOUNT NUMBER                      +
+//*===================================================================+
+//S062     EXEC PGM=SORT,REGION=&REG,PARM='FILSZ=&FSIZE2',
+//             COND=(0,NE)
+//SYSOUT   DD  SYSOUT=&CLASSA
+//SYSOUC   DD  SYSOUT=&CLASSA
+//SYSPRINT DD  SYSOUT=*
+//SYSUDUMP DD  SYSOUT=&CLASSD
+//SORTIN   DD  DSN=DC08&RMTHOST..IFCR3.CASH.NPASPLIT,
+//             DISP=OLD
+//SORTOUT  DD  DSN=DC08&RMTHOST..IFCR3.CASH.NPASPLIT.SORTED,
+//             DISP=(,CATLG,DELETE),
+//             UNIT=CTAPE,
+//             VOL=(,,,10),
+//             RECFM=FB,
+//             LRECL=67,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             RETPD=5,
+//             DATACLAS=&DATACLAS
+//*
+//STATOUT  DD  SYSOUT=&CLASSA
+//$ORTPARM DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM1),
+//             DISP=SHR
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM4),
+//             DISP=SHR
+//*===================================================================+
+//* S063 : SORT ARACCT FILE BY CRIS ACCOUNT NUMBER                    +
+//*===================================================================+
+//S063     EXEC PGM=SORT,REGION=&REG,PARM='FILSZ=&FSIZE3',
+//             COND=(0,NE)
+//SYSOUT   DD  SYSOUT=&CLASSA
+//SYSOUC   DD  SYSOUT=&CLASSA
+//SYSPRINT DD  SYSOUT=*
+//SYSUDUMP DD  SYSOUT=&CLASSD
+//SORTIN   DD  DSN=DC08&RMTHOST..IFCR3.ARACCT.NPASPLIT,
+//             DISP=OLD
+//SORTOUT  DD  DSN=DC08&RMTHOST..IFCR3.ARACCT.NPASPLIT.SORTED,
+//             DISP=(,CATLG,DELETE),
+//             UNIT=CTAPE,
+//             VOL=(,,,10),
+//             RECFM=FB,
+//             LRECL=67,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             RETPD=5,
+//             DATACLAS=&DATACLAS
+//*
+//STATOUT  DD  SYSOUT=&CLASSA
+//$ORTPARM DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM1),
+//             DISP=SHR
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM4),
+//             DISP=SHR
+//*===================================================================+
+//* S064 : SORT WRITEOFF FILE BY CRIS ACCOUNT NUMBER                  +
+//*===================================================================+
+//S064     EXEC PGM=SORT,REGION=&REG,PARM='FILSZ=&FSIZE4',
+//             COND=(0,NE)
+//SYSOUT   DD  SYSOUT=&CLASSA
+//SYSOUC   DD  SYSOUT=&CLASSA
+//SYSPRINT DD  SYSOUT=*
+//SYSUDUMP DD  SYSOUT=&CLASSD
+//SORTIN   DD  DSN=DC08&RMTHOST..IFCR3.WRITEOFF.NPASPLIT,
+//             DISP=OLD
+//SORTOUT  DD  DSN=DC08&RMTHOST..IFCR3.WRITEOFF.NPASPLIT.SORTED,
+//             DISP=(,CATLG,DELETE),
+//             UNIT=CTAPE,
+//             VOL=(,,,10),
+//             RECFM=FB,
+//             LRECL=70,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             RETPD=5,
+//             DATACLAS=&DATACLAS
+//*
+//STATOUT  DD  SYSOUT=&CLASSA
+//$ORTPARM DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM1),
+//             DISP=SHR
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM4),
+//             DISP=SHR
+//*===================================================================+
+//* S065 : SORT IBPLAN FILE BY CRIS ACCOUNT NUMBER                    +
+//*===================================================================+
+//*S065     EXEC PGM=SORT,REGION=&REG,PARM='FILSZ=&FSIZE5',
+//*             COND=(0,NE)
+//*SYSOUT   DD  SYSOUT=&CLASSA
+//*SYSOUC   DD  SYSOUT=&CLASSA
+//*SYSPRINT DD  SYSOUT=*
+//*SYSUDUMP DD  SYSOUT=&CLASSD
+//*SORTIN   DD  DSN=DC08&RMTHOST..IFCR3.IBPLAN.NPASPLIT,
+//*             DISP=OLD
+//*SORTOUT  DD  DSN=DC08&RMTHOST..IFCR3.IBPLAN.NPASPLIT.SORTED,
+//*             DISP=(,CATLG,DELETE),
+//*             UNIT=CTAPE,
+//*             VOL=(,,,10),
+//*             RECFM=FB,
+//*             LRECL=70,
+//*             BLKSIZE=0,
+//*             DSORG=PS,
+//*             RETPD=5,
+//*             DATACLAS=&DATACLAS
+//*
+//*STATOUT  DD  SYSOUT=&CLASSA
+//*$ORTPARM DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM1),
+//*             DISP=SHR
+//*SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM4),
+//*             DISP=SHR
+//*===================================================================+
+//* S067 : SORT IBCHARGE FILE BY CRIS ACCOUNT NUMBER                  +
+//*===================================================================+
+//*S067     EXEC PGM=SORT,REGION=&REG,PARM='FILSZ=&FSIZE7',
+//*             COND=(0,NE)
+//*SYSOUT   DD  SYSOUT=&CLASSA
+//*SYSOUC   DD  SYSOUT=&CLASSA
+//*SYSPRINT DD  SYSOUT=*
+//*SYSUDUMP DD  SYSOUT=&CLASSD
+//*SORTIN   DD  DSN=DC08&RMTHOST..IFCR3.IBCHARGE.NPASPLIT,
+//*             DISP=OLD
+//*SORTOUT  DD  DSN=DC08&RMTHOST..IFCR3.IBCHARGE.NPASPLIT.SORTED,
+//*             DISP=(,CATLG,DELETE),
+//*             UNIT=CTAPE,
+//*             VOL=(,,,10),
+//*             RECFM=FB,
+//*             LRECL=56,
+//*             BLKSIZE=0,
+//*             DSORG=PS,
+//*             RETPD=5,
+//*             DATACLAS=&DATACLAS
+//*
+//*STATOUT  DD  SYSOUT=&CLASSA
+//*$ORTPARM DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM1),
+//*             DISP=SHR
+//*SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM4),
+//*             DISP=SHR
+//*===================================================================+
+//* S068 : SORT CREDIT FILE BY CRIS ACCOUNT NUMBER                    +
+//*===================================================================+
+//S068     EXEC PGM=SORT,REGION=&REG,PARM='FILSZ=&FSIZE8',
+//             COND=(0,NE)
+//SYSOUT   DD  SYSOUT=&CLASSA
+//SYSOUC   DD  SYSOUT=&CLASSA
+//SYSPRINT DD  SYSOUT=*
+//SYSUDUMP DD  SYSOUT=&CLASSD
+//SORTIN   DD  DSN=DC08&RMTHOST..IFCR3.CREDIT.NPASPLIT,
+//             DISP=OLD
+//SORTOUT  DD  DSN=DC08&RMTHOST..IFCR3.CREDIT.NPASPLIT.SORTED,
+//             DISP=(,CATLG,DELETE),
+//             UNIT=CTAPE,
+//             VOL=(,,,10),
+//             RECFM=FB,
+//             LRECL=61,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             RETPD=5,
+//             DATACLAS=&DATACLAS
+//*
+//STATOUT  DD  SYSOUT=&CLASSA
+//$ORTPARM DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM1),
+//             DISP=SHR
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM4),
+//             DISP=SHR
+//*===================================================================+
+//* S071 : MATCH RECORDS TO ICD ACCOUNT FILE                          +
+//*        PGM=DC08CR3A - PAYMENT                                     +
+//*===================================================================+
+//S071     EXEC PGM=&PRG071,
+//             COND=(0,NE)
+//STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,
+//             DISP=SHR
+//         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,
+//             DISP=SHR
+//SYSOUT   DD  SYSOUT=&CLASSA
+//SYSOUC   DD  SYSOUT=&CLASSA
+//SYSUDUMP DD  SYSOUT=&CLASSD
+//INPAYMT  DD  DSN=DC08&RMTHOST..IFCR3.PAYMENT.NPASPLIT.SORTED,
+//             DISP=OLD
+//ACCTFILE DD  DSN=DC08&RMTHOST..PFC12.ACCTFILE.DISK,
+//             DISP=SHR
+//RECIRC   DD  DSN=DC08&RMTHOST..PFCR3.PAYMENT.RECIRC(&GDG1),
+//             DISP=(,CATLG,DELETE),
+//             UNIT=CTAPE,
+//             RECFM=FB,
+//             LRECL=39,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             RETPD=&TRETPD,
+//             DATACLAS=&DATACLAS
+//OUTPAYMT DD  DSN=DC08&RMTHOST..PFCR3.PAYMENT(&GDG1),
+//             DISP=(,CATLG,DELETE),
+//             UNIT=CTAPE,
+//             RECFM=FB,
+//             LRECL=60,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             RETPD=&TRETPD,
+//             DATACLAS=&DATACLAS
+//*===================================================================+
+//* S072 : MATCH RECORDS TO ICD ACCOUNT FILE                          +
+//*        PGM=DC08CR3B - CASH                                        +
+//*===================================================================+
+//S072     EXEC PGM=&PRG072,
+//             COND=(0,NE)
+//STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,
+//             DISP=SHR
+//         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,
+//             DISP=SHR
+//SYSOUT   DD  SYSOUT=&CLASSA
+//SYSOUC   DD  SYSOUT=&CLASSA
+//SYSUDUMP DD  SYSOUT=&CLASSD
+//INCASH   DD  DSN=DC08&RMTHOST..IFCR3.CASH.NPASPLIT.SORTED,
+//             DISP=OLD
+//ACCTFILE DD  DSN=DC08&RMTHOST..PFC12.ACCTFILE.DISK,
+//             DISP=SHR
+//RECIRC   DD  DSN=DC08&RMTHOST..PFCR3.CASH.RECIRC(&GDG1),
+//             DISP=(,CATLG,DELETE),
+//             UNIT=CTAPE,
+//             RECFM=FB,
+//             LRECL=67,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             RETPD=&TRETPD,
+//             DATACLAS=&DATACLAS
+//OUTCASH  DD  DSN=DC08&RMTHOST..PFCR3.CASH(&GDG1),
+//             DISP=(,CATLG,DELETE),
+//             UNIT=CTAPE,
+//             RECFM=FB,
+//             LRECL=88,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             RETPD=&TRETPD,
+//             DATACLAS=&DATACLAS
+//*===================================================================+
+//* S073 : MATCH RECORDS TO ICD ACCOUNT FILE                          +
+//*        PGM=DC08CR3C - ARACCT                                      +
+//*===================================================================+
+//S073     EXEC PGM=&PRG073,
+//             COND=(0,NE)
+//STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,
+//             DISP=SHR
+//         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,
+//             DISP=SHR
+//SYSOUT   DD  SYSOUT=&CLASSA
+//SYSOUC   DD  SYSOUT=&CLASSA
+//SYSUDUMP DD  SYSOUT=&CLASSD
+//INARACC  DD  DSN=DC08&RMTHOST..IFCR3.ARACCT.NPASPLIT.SORTED,
+//             DISP=OLD
+//ACCTFILE DD  DSN=DC08&RMTHOST..PFC12.ACCTFILE.DISK,
+//             DISP=SHR
+//RECIRC   DD  DSN=DC08&RMTHOST..PFCR3.ARACCT.RECIRC(&GDG1),
+//             DISP=(,CATLG,DELETE),
+//             UNIT=CTAPE,
+//             RECFM=FB,
+//             LRECL=67,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             RETPD=&TRETPD,
+//             DATACLAS=&DATACLAS
+//OUTARACC DD  DSN=DC08&RMTHOST..PFCR3.ARACCT(&GDG1),
+//             DISP=(,CATLG,DELETE),
+//             UNIT=CTAPE,
+//             RECFM=FB,
+//             LRECL=88,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             RETPD=&TRETPD,
+//             DATACLAS=&DATACLAS
+//*===================================================================+
+//* S074 : MATCH RECORDS TO ICD ACCOUNT FILE                          +
+//*        PGM=DC08CR3D - WRITEOFF                                    +
+//*===================================================================+
+//S074     EXEC PGM=&PRG074,
+//             COND=(0,NE)
+//STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,
+//             DISP=SHR
+//         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,
+//             DISP=SHR
+//SYSOUT   DD  SYSOUT=&CLASSA
+//SYSOUC   DD  SYSOUT=&CLASSA
+//SYSUDUMP DD  SYSOUT=&CLASSD
+//INWTOFF  DD  DSN=DC08&RMTHOST..IFCR3.WRITEOFF.NPASPLIT.SORTED,
+//             DISP=OLD
+//ACCTFILE DD  DSN=DC08&RMTHOST..PFC12.ACCTFILE.DISK,
+//             DISP=SHR
+//RECIRC   DD  DSN=DC08&RMTHOST..PFCR3.WRITEOFF.RECIRC(&GDG1),
+//             DISP=(,CATLG,DELETE),
+//             UNIT=SYSDA,
+//             RECFM=FB,
+//             LRECL=70,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             SPACE=(70,(5,5),RLSE),
+//             AVGREC=K
+//OUTWTOFF DD  DSN=DC08&RMTHOST..PFCR3.WRITEOFF(&GDG1),
+//             DISP=(,CATLG,DELETE),
+//             UNIT=CTAPE,
+//             RECFM=FB,
+//             LRECL=91,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             RETPD=&TRETPD,
+//             DATACLAS=&DATACLAS
+//*===================================================================+
+//* S075 : MATCH RECORDS TO ICD ACCOUNT FILE                          +
+//*        PGM=DC08CR3E - IBPLAN                                      +
+//*===================================================================+
+//*S075     EXEC PGM=&PRG075,
+//*             COND=(0,NE)
+//*STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,
+//*             DISP=SHR
+//*         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,
+//*             DISP=SHR
+//*SYSOUT   DD  SYSOUT=&CLASSA
+//*SYSOUC   DD  SYSOUT=&CLASSA
+//*SYSUDUMP DD  SYSOUT=&CLASSD
+//*INIBPLN  DD  DSN=DC08&RMTHOST..IFCR3.IBPLAN.NPASPLIT.SORTED,
+//*             DISP=OLD
+//*ACCTFILE DD  DSN=DC08&RMTHOST..PFC12.ACCTFILE.DISK,
+//*             DISP=SHR
+//*RECIRC   DD  DSN=DC08&RMTHOST..PFCR3.IBPLAN.RECIRC(&GDG1),
+//*             DISP=(,CATLG,DELETE),
+//*             UNIT=SYSDA,
+//*             RECFM=FB,
+//*             LRECL=70,
+//*             BLKSIZE=0,
+//*             DSORG=PS,
+//*             SPACE=(70,(5,5),RLSE),
+//*             AVGREC=K
+//*OUTIBPLN DD  DSN=DC08&RMTHOST..PFCR3.IBPLAN(&GDG1),
+//*             DISP=(,CATLG,DELETE),
+//*             UNIT=CTAPE,
+//*             RECFM=FB,
+//*             LRECL=91,
+//*             BLKSIZE=0,
+//*             DSORG=PS,
+//*             RETPD=&TRETPD,
+//*             DATACLAS=&DATACLAS
+//*===================================================================+
+//* S076 : MATCH RECORDS TO ICD ACCOUNT FILE                          +
+//*        PGM=DC08CR3F - CHARGE                                      +
+//*===================================================================+
+//S076     EXEC PGM=&PRG076,
+//             COND=(0,NE)
+//STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,
+//             DISP=SHR
+//         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,
+//             DISP=SHR
+//SYSOUT   DD  SYSOUT=&CLASSA
+//SYSOUC   DD  SYSOUT=&CLASSA
+//SYSUDUMP DD  SYSOUT=&CLASSD
+//INCHARG  DD  DSN=DC08&RMTHOST..IFCR3.CHARGE.NPASPLIT.SORTED,
+//             DISP=OLD
+//ACCTFILE DD  DSN=DC08&RMTHOST..PFC12.ACCTFILE.DISK,
+//             DISP=SHR
+//RECIRC   DD  DSN=DC08&RMTHOST..PFCR3.CHARGE.RECIRC(&GDG1),
+//             DISP=(,CATLG,DELETE),
+//             UNIT=CTAPE,
+//             RECFM=FB,
+//             LRECL=59,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             RETPD=&TRETPD,
+//             DATACLAS=&DATACLAS
+//OUTCHARG DD  DSN=DC08&RMTHOST..PFCR3.CHARGE(&GDG1),
+//             DISP=(,CATLG,DELETE),
+//             UNIT=CTAPE,
+//             RECFM=FB,
+//             LRECL=75,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             RETPD=&TRETPD,
+//             DATACLAS=&DATACLAS
+//*===================================================================+
+//* S077 : MATCH RECORDS TO ICD ACCOUNT FILE                          +
+//*        PGM=DC08CR3G - IBCHARGE                                    +
+//*===================================================================+
+//*S077     EXEC PGM=&PRG077,
+//*             COND=(0,NE)
+//*STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,
+//*             DISP=SHR
+//*         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,
+//*             DISP=SHR
+//*SYSOUT   DD  SYSOUT=&CLASSA
+//*SYSOUC   DD  SYSOUT=&CLASSA
+//*SYSUDUMP DD  SYSOUT=&CLASSD
+//*INIBCHG  DD  DSN=DC08&RMTHOST..IFCR3.IBCHARGE.NPASPLIT.SORTED,
+//*             DISP=OLD
+//*ACCTFILE DD  DSN=DC08&RMTHOST..PFC12.ACCTFILE.DISK,
+//*             DISP=SHR
+//*RECIRC   DD  DSN=DC08&RMTHOST..PFCR3.IBCHARGE.RECIRC(&GDG1),
+//*             DISP=(,CATLG,DELETE),
+//*             UNIT=SYSDA,
+//*             RECFM=FB,
+//*             LRECL=56,
+//*             BLKSIZE=0,
+//*             DSORG=PS,
+//*             SPACE=(56,(5,5),RLSE),
+//*             AVGREC=K
+//*OUTIBCHG DD  DSN=DC08&RMTHOST..PFCR3.IBCHARGE(&GDG1),
+//*             DISP=(,CATLG,DELETE),
+//*             UNIT=CTAPE,
+//*             RECFM=FB,
+//*             LRECL=77,
+//*             BLKSIZE=0,
+//*             DSORG=PS,
+//*             RETPD=&TRETPD,
+//*             DATACLAS=&DATACLAS
+//*===================================================================+
+//* S078 : MATCH RECORDS TO ICD ACCOUNT FILE                          +
+//*        PGM=DC08CR3H - CREDIT                                      +
+//*===================================================================+
+//S078     EXEC PGM=&PRG078,
+//             COND=(0,NE)
+//STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,
+//             DISP=SHR
+//         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,
+//             DISP=SHR
+//SYSOUT   DD  SYSOUT=&CLASSA
+//SYSOUC   DD  SYSOUT=&CLASSA
+//SYSUDUMP DD  SYSOUT=&CLASSD
+//INCREDT  DD  DSN=DC08&RMTHOST..IFCR3.CREDIT.NPASPLIT.SORTED,
+//             DISP=OLD
+//ACCTFILE DD  DSN=DC08&RMTHOST..PFC12.ACCTFILE.DISK,
+//             DISP=SHR
+//RECIRC   DD  DSN=DC08&RMTHOST..PFCR3.CREDIT.RECIRC(&GDG1),
+//             DISP=(,CATLG,DELETE),
+//             UNIT=SYSDA,
+//             RECFM=FB,
+//             LRECL=61,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             SPACE=(61,(5,5),RLSE),
+//             AVGREC=K
+//OUTCREDT DD  DSN=DC08&RMTHOST..PFCR3.CREDIT(&GDG1),
+//             DISP=(,CATLG,DELETE),
+//             UNIT=CTAPE,
+//             RECFM=FB,
+//             LRECL=82,
+//             BLKSIZE=0,
+//             DSORG=PS,
+//             RETPD=&TRETPD,
+//             DATACLAS=&DATACLAS
+//*
+//**************  END OF PROCEDURE DC08CR3  ***************************

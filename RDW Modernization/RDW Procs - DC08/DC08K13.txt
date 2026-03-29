@@ -1,0 +1,696 @@
+//**********************************************************************        
+//**                                                                   *        
+//**  D C 0 8 K 1 3                                                    *        
+//**                                                                   *        
+//**  ACAD-B PROCESSING                                                *        
+//**                                                                   *        
+//**  CREATE AND SEND EMAIL STATUS REPORTS                             *        
+//**                                                                   *        
+//**  01/2001 FS  - REPLACE SENDER CUID IN SN07OM3 WITH SENDER EMAIL   *        
+//**                ADDRESS                                            *        
+//**  04/2001 FS  - ADD A NEW EMAIL FILE FOR FLEX PRICING              *        
+//**  10/2002 PWB - WR#0210161-E                                       *        
+//**                CHANGED "FROM" EMAIL ID FROM FRED SMITH TO PATTY   *        
+//**                BOWMAN IN STEPS 2030 AND S035                      *        
+//**  04/2003 PWB - WR#0209243-E                                       *        
+//**                ADDED PROCESSING FOR IBS REVENUE; SPLIT FILES      *        
+//**                INTO Q/M/V/W ACCOUNTS FOR TERADATA TABLES AND OTHER*        
+//**                ACCOUNTS FOR REDBRICK TABLES; RENUMBER JOB STEPS   *        
+//**  07/2003 PWB - WR#0306261-E                                       *        
+//**                REMOVED FIELDS FROM IBS USOC DETAIL FILE TO SAVE   *        
+//**                SPACE ON TERADATA TABLE; USOCDET2 RECORD LENGTH    *        
+//**                CHANGED FROM 326 TO 134                            *        
+//**  08/2003 PWB - WR#0308053-E                                       *        
+//**                REMOVED MORE FIELDS FROM IBS USOC DETAIL FILE TO   *        
+//**                SAVE SPACE ON TERADATA TABLE: USOCDET2 RECORD      *        
+//**                LENGTH CHANGED FROM 134 TO 72                      *        
+//**  11/2003 PWB - WR#0203181-I                                       *        
+//**                MADE CHANGES TO ACCOMODATE LOADING ACAD-B DATA     *        
+//**                TO TERADATA NIW                                    *        
+//**  01/2005 PWB - WR#0310031-E                                       *        
+//**                MADE CHANGES SO THAT EMAILS ARE SENT CORRECTLY     *        
+//**                WHEN NEGATIVE REVENUE AMOUNTS ARE ENCOUNTERED      *        
+//**  02/2005 PWB - WR#0502281-E                                       *        
+//**                IN STEP S060, MODIFY USGDET1 FILE SO THAT MOU      *        
+//**                FIELD IS CONVERTED TO PD INSTEAD OF FI AND FILE    *        
+//**                LENGTH IS CHANGED FROM 97 TO 99                    *        
+//**  09/2005 PWB - WR#02674                                           *        
+//**                IN STEP S030, INCREASE LENGTH OF MISCBIL1 FILE     *        
+//**                TO INCLUDE THE PHRASE CODE NARRATIVE FIELD         *        
+//**  04/2006 PWB - WR#02893                                           *        
+//**                IN STEP S030, INCREASE LENGTH OF MISCBIL1 FILE     *        
+//**                FROM 435 TO 533                                    *        
+//**  06/2006 PWB - WR#02924                                           *        
+//**                INCREASE LENGTH OF BNA FILE FROM 187 TO 200        *        
+//**  2007/01 CDS - WR#03045 ADD NEW FIELDS TO IBS TABLES              *        
+//**                INCREASE LENGTH OF USGDET2 FILE FROM 97 TO 122     *        
+//**                INCREASE LENGTH OF USOCDET2 FILE FROM 72 TO 156    *        
+//**                INCREASE LENGTH OF MISCBIL2 FILE FROM 335 TO 533   *        
+//**                CHANGE EMAIL SENDER TO WCO.DEV@ATT.COM             *        
+//**  2007/05 CDS - WR#03175 IBS REVISIONS                             *        
+//**                INCREASE LENGTH OF USGDET2 FILE FROM 122 TO 124    *        
+//**                INCREASE LENGTH OF USOCDET1 FILE FROM 325 TO 334   *        
+//**                INCREASE LENGTH OF USOCDET2 FILE FROM 156 TO 176   *        
+//**  2007/05 CDW - WR#03025 CHG EMAIL STEPS TO USE LU DATALIB FOR TO  *        
+//**                LIST                                               *        
+//*                                                                             
+//*  CDS 10/2009 WR-03508 CHANGE EMAIL 'FROM' ADDRESS:                          
+//*      CHANGE WCO.DEV@BELLSOUTH.COM TO WCO.DEV@ATT.COM                        
+//**                                                                   *        
+//**********************************************************************        
+//*                                                                             
+//DC08K13 PROC DUMP='D,HOLD=YES',                                               
+//            GDG0='0',                                                         
+//            GDG1='+1',                                                        
+//            LPL=LP,                                                           
+//            LTL=LP,                                                           
+//            MSG='A',                                                          
+//            PRMDYN=$ORTPRM6,                                                  
+//            STATSEML=DC08J11I,                                                
+//            FLEXEML=DC08J11J,                                                 
+//            IBSEML=DC08K13H,                                                  
+//            RMTHOST='D'                                                       
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S010  PULL NON-IBS ACCOUNTS OFF BILL SUMMARY BAN FILE                       
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S010      EXEC PGM=SYNCSORT,REGION=40M                                        
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK10.BANSUMM(&GDG0),                          
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK13.BANSUM1(&GDG1),                          
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(234,(100,100),RLSE),                                      
+//             DCB=(SYS2.GDG,LRECL=234,BLKSIZE=0,RECFM=FB,DSORG=PS),            
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K13O),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S015  PULL IBS ACCOUNTS OFF BILL SUMMARY BAN FILE                           
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S015      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK10.BANSUMM(&GDG0),                          
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK13.BANSUM2(&GDG1),                          
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(234,(100,100),RLSE),                                      
+//             DCB=(SYS2.GDG,LRECL=234,BLKSIZE=0,RECFM=FB,DSORG=PS),            
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K13I),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S020  PULL NON-IBS ACCOUNTS OFF BNA TABLE FILE                              
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S020      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK10.BNASRTD(&GDG0),                          
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK13.BNAFILE1(&GDG1),                         
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(200,(100,100),RLSE),                                      
+//             DCB=(SYS2.GDG,LRECL=200,BLKSIZE=0,RECFM=FB,DSORG=PS),            
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K13B),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S025  PULL IBS ACCOUNTS OFF BNA TABLE FILE                                  
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S025      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK10.BNASRTD(&GDG0),                          
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK13.BNAFILE2(&GDG1),                         
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(200,(100,100),RLSE),                                      
+//             DCB=(SYS2.GDG,LRECL=200,BLKSIZE=0,RECFM=FB,DSORG=PS),            
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K13C),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S030  PULL NON-IBS ACCOUNTS OFF MISCELLANEOUS FILE                          
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S030      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK10.MISCSRTD(&GDG0),                         
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK13.MISCBIL1(&GDG1),                         
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(533,(100,100),RLSE),                                      
+//             DCB=(SYS2.GDG,LRECL=533,BLKSIZE=0,RECFM=FB,DSORG=PS),            
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K13K),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S035  PULL IBS ACCOUNTS OFF MISCELLANEOUS FILE                              
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S035      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK10.MISCSRTD(&GDG0),                         
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK13.MISCBIL2(&GDG1),                         
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(533,(100,100),RLSE),                                      
+//             DCB=(SYS2.GDG,LRECL=533,BLKSIZE=0,RECFM=FB,DSORG=PS),            
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K13E),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB($ORTPRM6),                                
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S040  PULL NON-IBS ACCOUNTS OFF USAGE STATS FILE                            
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S040      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK10.STATSRTD(&GDG0),                         
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK13.USGSTAT1(&GDG1),                         
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(120,(100,100),RLSE),                                      
+//             DCB=(SYS2.GDG,LRECL=120,BLKSIZE=0,RECFM=FB,DSORG=PS),            
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K13M),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S045  PULL IBS ACCOUNTS OFF USAGE STATS FILE                                
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S045      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK10.STATSRTD(&GDG0),                         
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK13.USGSTAT2(&GDG1),                         
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(150,(100,100),RLSE),                                      
+//             DCB=(SYS2.GDG,LRECL=150,BLKSIZE=0,RECFM=FB,DSORG=PS),            
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K13C),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S050  PULL NON-IBS ACCOUNTS OFF BILL SUMMARY STATE FILE                     
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S050      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK10.STATSUMM(&GDG0),                         
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK13.STATSUM1(&GDG1),                         
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(155,(100,100),RLSE),                                      
+//             DCB=(SYS2.GDG,LRECL=155,BLKSIZE=0,RECFM=FB,DSORG=PS),            
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K13P),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S055  PULL IBS ACCOUNTS OFF BILL SUMMARY STATE FILE                         
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S055      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK10.STATSUMM(&GDG0),                         
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK13.STATSUM2(&GDG1),                         
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(155,(100,100),RLSE),                                      
+//             DCB=(SYS2.GDG,LRECL=155,BLKSIZE=0,RECFM=FB,DSORG=PS),            
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K13J),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S060  PULL NON-IBS ACCOUNTS OFF USAGE DETAIL FILE                           
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S060      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK10.USGSRTD(&GDG0),                          
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK13.USGDET1(&GDG1),                          
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(99,(100,100),RLSE),                                       
+//             DCB=(SYS2.GDG,LRECL=99,BLKSIZE=0,RECFM=FB,DSORG=PS),             
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K13L),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S065  PULL IBS ACCOUNTS OFF USAGE DETAIL FILE                               
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S065      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK10.USGSRTD(&GDG0),                          
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK13.USGDET2(&GDG1),                          
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(124,(100,100),RLSE),                                      
+//             DCB=(SYS2.GDG,LRECL=124,BLKSIZE=0,RECFM=FB,DSORG=PS),            
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K13F),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB($ORTPRM6),                                
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S070  PULL NON-IBS ACCOUNTS OFF USOC DETAIL FILE                            
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S070      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK10.USOCSRTD(&GDG0),                         
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK13.USOCDET1(&GDG1),                         
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(334,(100,100),RLSE),                                      
+//             DCB=(SYS2.GDG,LRECL=334,BLKSIZE=0,RECFM=FB,DSORG=PS),            
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K13N),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S075  PULL IBS ACCOUNTS OFF USOC DETAIL FILE                                
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S075      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK10.USOCSRTD(&GDG0),                         
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK13.USOCDET2(&GDG1),                         
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(176,(100,100),RLSE),                                      
+//             DCB=(SYS2.GDG,LRECL=176,BLKSIZE=0,RECFM=FB,DSORG=PS),            
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K13G),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB($ORTPRM6),                                
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S100  DELETE OLD BILLDATE FILE                                              
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S100     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD100A  DD  DSN=DC08&RMTHOST..PFK13.BILLDATE,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//OLD100B  DD  DSN=DC08&RMTHOST..PFK13.BILLDTE2,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S110  SORT BANFILE TO OBTAIN BILL DATES (NON-IBS ACCOUNTS)                  
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S110      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK13.BANSUM1(&GDG1),                          
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK13.BILLDATE,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(234,(50,20),RLSE),                                        
+//             DCB=(LRECL=234,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//             AVGREC=U                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K13A),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S120  SORT BANFILE TO OBTAIN BILL DATES (IBS ACCOUNTS)                      
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S120      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK13.BANSUM2(&GDG1),                          
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK13.BILLDTE2,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(234,(50,20),RLSE),                                        
+//             DCB=(LRECL=234,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//             AVGREC=U                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K13D),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S130  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S130     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD130A  DD  DSN=DC08&RMTHOST..PFK13.EMAIL,                                   
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//OLD130B  DD  DSN=DC08&RMTHOST..PFK13.EMAIL2,                                  
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//OLD130C  DD  DSN=DC08&RMTHOST..PFK13.ACADPERD,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S140  EXECUTE PROGRAM DC08K13                                               
+//*       PRODUCE STATISTICS / CREATE EMAIL FILES                               
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S140     EXEC PGM=DC08K13,COND=(0,NE)                                         
+//STEPLIB  DD  DSN=D000.&LTL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//         DD  DSN=D000.&LPL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//*                                                                             
+//* ====================   INPUT FILES       ======================             
+//*                                                                             
+//INFILE1  DD  DSN=DC08&RMTHOST..PFK13.BANSUM1(&GDG1),                          
+//             DISP=SHR                                                         
+//INFILE2  DD  DSN=DC08&RMTHOST..PFK13.USOCDET1(&GDG1),                         
+//             DISP=SHR                                                         
+//INFILE3  DD  DSN=DC08&RMTHOST..PFK10.GEOSRTD(&GDG0),                          
+//             DISP=SHR                                                         
+//INFILE4  DD  DSN=DC08&RMTHOST..PFK13.USGSTAT1(&GDG1),                         
+//             DISP=SHR                                                         
+//INFILE5  DD  DSN=DC08&RMTHOST..PFK10.CPNIFILE(&GDG0),                         
+//             DISP=SHR                                                         
+//INFILE6  DD  DSN=DC08&RMTHOST..PFK13.MISCBIL1(&GDG1),                         
+//             DISP=SHR                                                         
+//INFILE7  DD  DSN=DC08&RMTHOST..PFK13.BILLDATE,                                
+//             DISP=SHR                                                         
+//INFILE8  DD  DSN=DC08&RMTHOST..PFK10.ERRSRTD(&GDG0),                          
+//             DISP=SHR                                                         
+//INFILE9  DD  DSN=DC08&RMTHOST..PFK13.STATSUM1(&GDG1),                         
+//             DISP=SHR                                                         
+//INFILE10 DD  DSN=DC08&RMTHOST..PFK13.USGDET1(&GDG1),                          
+//             DISP=SHR                                                         
+//INFILE11 DD  DSN=DC08&RMTHOST..PFK10.WCTRSRTD(&GDG0),                         
+//             DISP=SHR                                                         
+//INFILE12 DD  DSN=DC08&RMTHOST..PFK13.BNAFILE1(&GDG1),                         
+//             DISP=SHR                                                         
+//INFILE13 DD  DSN=DC08&RMTHOST..PFK10.CABSRAO,                                 
+//             DISP=SHR                                                         
+//INFILE14 DD  DSN=DC08&RMTHOST..PFK10.BDTRAO,                                  
+//             DISP=SHR                                                         
+//*                                                                             
+//* ==================== OUTPUT EMAIL FILE ========================             
+//*                                                                             
+//OUTFILE1 DD  DSN=DC08&RMTHOST..PFK13.EMAIL,                                   
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(80,(100,50),RLSE),                                        
+//             DCB=(RECFM=FB,LRECL=80,BLKSIZE=0,DSORG=PS),                      
+//             AVGREC=U                                                         
+//OUTFILE2 DD  DSN=DC08&RMTHOST..PFK13.EMAIL2,                                  
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(80,(100,50),RLSE),                                        
+//             DCB=(RECFM=FB,LRECL=80,BLKSIZE=0,DSORG=PS),                      
+//             AVGREC=U                                                         
+//*                                                                             
+//* ==================== OUTPUT PERIOD TABLE FILE =================             
+//*                                                                             
+//OUTFILE3 DD  DSN=DC08&RMTHOST..PFK13.ACADPERD,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(34,(50,20),RLSE),                                         
+//             DCB=(RECFM=FB,LRECL=34,BLKSIZE=0,DSORG=PS),                      
+//             AVGREC=U                                                         
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSPUNCH DD  SYSOUT=&MSG                                                      
+//SYSTSIN  DD  DUMMY                                                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSDBOUT DD  SYSOUT=&MSG                                                      
+//SYSABOUT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S150  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S150     EXEC PGM=IEFBR14,COND=(0,GT,S140)                                    
+//OLD150A  DD  DSN=DC08&RMTHOST..PFK13.EMAILIBS,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//OLD150B  DD  DSN=DC08&RMTHOST..PFK13.PERDCRIS,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S160  EXECUTE PROGRAM DC08K132                                              
+//*       PRODUCE IBS FILE STATISTICS / CREATE EMAIL FILE                       
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S160     EXEC PGM=DC08K132,COND=(0,NE,S150)                                   
+//STEPLIB  DD  DSN=D000.&LTL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//         DD  DSN=D000.&LPL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//*                                                                             
+//* ====================   INPUT FILES       ======================             
+//*                                                                             
+//INFILE1  DD  DSN=DC08&RMTHOST..PFK13.BANSUM2(&GDG1),                          
+//             DISP=SHR                                                         
+//INFILE2  DD  DSN=DC08&RMTHOST..PFK13.BNAFILE2(&GDG1),                         
+//             DISP=SHR                                                         
+//INFILE3  DD  DSN=DC08&RMTHOST..PFK13.MISCBIL2(&GDG1),                         
+//             DISP=SHR                                                         
+//INFILE4  DD  DSN=DC08&RMTHOST..PFK13.STATSUM2(&GDG1),                         
+//             DISP=SHR                                                         
+//INFILE5  DD  DSN=DC08&RMTHOST..PFK13.USGDET2(&GDG1),                          
+//             DISP=SHR                                                         
+//INFILE6  DD  DSN=DC08&RMTHOST..PFK13.USGSTAT2(&GDG1),                         
+//             DISP=SHR                                                         
+//INFILE7  DD  DSN=DC08&RMTHOST..PFK13.USOCDET2(&GDG1),                         
+//             DISP=SHR                                                         
+//INFILE8  DD  DSN=DC08&RMTHOST..PFK13.BILLDTE2,                                
+//             DISP=SHR                                                         
+//INFILE9  DD  DSN=DC08&RMTHOST..PFK10.IBSRAO,                                  
+//             DISP=SHR                                                         
+//*                                                                             
+//* ==================== OUTPUT EMAIL FILE ========================             
+//*                                                                             
+//OUTFILE1 DD  DSN=DC08&RMTHOST..PFK13.EMAILIBS,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(80,(100,50),RLSE),                                        
+//             DCB=(RECFM=FB,LRECL=80,BLKSIZE=0,DSORG=PS),                      
+//             AVGREC=U                                                         
+//*                                                                             
+//* ==================== OUTPUT PERIOD CRIS TABLE FILE ============             
+//*                                                                             
+//OUTFILE2 DD  DSN=DC08&RMTHOST..PFK13.PERDCRIS,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(34,(50,20),RLSE),                                         
+//             DCB=(RECFM=FB,LRECL=34,BLKSIZE=0,DSORG=PS),                      
+//             AVGREC=U                                                         
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSPUNCH DD  SYSOUT=&MSG                                                      
+//SYSTSIN  DD  DUMMY                                                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSDBOUT DD  SYSOUT=&MSG                                                      
+//SYSABOUT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S180  SEND ACADB STATISTICS EMAIL                                           
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S180    EXEC PGM=SN07OM3,                                                     
+//           PARM=('CUID=DD:CUIDFILE',                                          
+//           'F=WCO.DEV@ATT.COM',                                               
+//           'DSN=DC08&RMTHOST..PFK13.EMAIL',                                   
+//           'S=ACAD ACADB STATS'),COND=(0,GT,S140)                             
+//*UIDFILE DD  DSN=D000.&LPL..PARMLIB(&STATSEML),                               
+//CUIDFILE DD  DSN=DC08&RMTHOST..LU.PARMLIB(&STATSEML),                         
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S190  SEND FLEX PRICE ERRORS EMAIL                                          
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S190    EXEC PGM=SN07OM3,                                                     
+//           PARM=('CUID=DD:CUIDFILE',                                          
+//           'F=WCO.DEV@ATT.COM',                                               
+//           'DSN=DC08&RMTHOST..PFK13.EMAIL2',                                  
+//           'S=ACAD ACADB FLEX '),COND=(0,GT,S140)                             
+//*UIDFILE DD  DSN=D000.&LPL..PARMLIB(&FLEXEML),                                
+//CUIDFILE DD  DSN=DC08&RMTHOST..LU.PARMLIB(&FLEXEML),                          
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S200  SEND ACADB - IBS STATISTICS EMAIL                                     
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S200    EXEC PGM=SN07OM3,                                                     
+//           PARM=('CUID=DD:CUIDFILE',                                          
+//           'F=WCO.DEV@ATT.COM',                                               
+//           'DSN=DC08&RMTHOST..PFK13.EMAILIBS',                                
+//           'S=ACAD ACADB-IBS STATS'),COND=(0,NE,S160)                         
+//*UIDFILE DD  DSN=D000.&LPL..PARMLIB(&IBSEML),                                 
+//CUIDFILE DD  DSN=DC08&RMTHOST..LU.PARMLIB(&IBSEML),                           
+//             DISP=SHR                                                         
+//*                                                                             
+//**********************************************************************        
+//*           END OF PROC DC08K13                                               
+//**********************************************************************        
+  

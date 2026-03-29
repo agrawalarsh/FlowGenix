@@ -1,0 +1,1051 @@
+                                                                        04/02/13
+                                                                        DC08K12 
+                                                                           LV189
+000100 IDENTIFICATION DIVISION.                                                 
+000200 PROGRAM-ID.    DC08K12.                                                  
+000300 AUTHOR.  LORI BASS.                                                      
+000400 INSTALLATION.  BELLSOUTH TELE.                                           
+000500 DATE-WRITTEN.  JULY 1997.                                                
+000600 DATE-COMPILED.                                                           
+000700                                                                          
+000800********************* N O T I C E ********************************        
+000900*     NOT FOR DISCLOSURE OUTSIDE THE BELLSOUTH COMPANIES         *        
+001000*     EXCEPT UNDER WRITTEN AGREEMENT                             *        
+001100******************************************************************        
+001200*     REWRITE OF BCATS:   ACAD-B                                 *        
+001300******************************************************************        
+001400* OBJECTIVES:  THIS PROGRAM READS THE USOC DETAIL FILES TO       *        
+001500*              CREATE THE WIRE CENTER FILE.                      *        
+001600*              IT ALSO MERGES THE TWO USOC DETAIL FILES AND      *        
+001700*              REMOVES UNNEEDED FIELDS.                          *        
+001800* INPUT:       USOC DETAIL FILE (CSR)                            *        
+001900*              USOC DETAIL FILE (OC&C, ADJUSTMENTS FROM BDT)     *        
+002000* OUTPUT:      USOC DETAIL FILE                                  *        
+002100*              ERROR FILE                                        *        
+002200*              WIRE CENTER FILE                                  *        
+002300******************************************************************        
+002400* CHANGES:                                                       *        
+002500* 04/99 FS  INCREASE USOC LREC DUE TO ADDING CFA,TRN,PIUE        *        
+002600* 07/99 FS  RECOMPILE TO ADD REVISED INPUT USOC RECORD           *        
+002700*           (WCTR CHANGE FOR SPECIALS - OC&C'S)                  *        
+002800* 09/99 FS  CORRECT WCTR ERROR ON NO MATCH WCTRS                 *        
+002900* 10/99 FS  ADD DUMMY WCTR                                       *        
+003000* 09/00 FS  LERG TABLES INCREASED                                *        
+003100* 11/00 FS  CBOS 34 - RECOMPILE TO PICK UP REVISED USOC REC      *        
+003200* 03/01 FS  FLEXIBLE PRICING - POPULATE RATE-CAT                 *        
+003300* 10/01 FS  FSP NONRECURRING                                     *        
+003400* 02/02 FS  WR#0107161-E SLA FOR FRAME RELAY                     *        
+003500*           1) ADD CIRCUIT TO NONRECURRING OUTPUT                *        
+003600* 05/02 FS  WR#0204101-E CCNA/TTD RECOMPILE FOR COPYLIBS         *        
+003700* 10/02 MW  WR#0209041-E CHANGE ERROR COUNT                      *        
+003800*           1) REVISED NOT TO WRITE OUT ERROR CODE 009 RECS      *        
+003900*              WHEN THE REVENUE AMOUNT IS ZERO                   *        
+004000* 11/02 PWB WR#0201102-E                                         *        
+004100*           COMPILED WITH NEW DC08K10E AND DC08K10A COPYLIBS;    *        
+004200*           INCREASED RECORD LENGTH FOR O-USOC-REC FROM          *        
+004300*           350 TO 450                                           *        
+004400* 05/03 PWB WR#0303052-E                                         *        
+004500*           EXCLUDE USOCS TDE**, TDW**, AND PE1** FROM FLEXP     *        
+004600*           USOC EXCEPTION ERROR - 009.                          *        
+004700* 06/03 PWB WR#0303041-E                                         *        
+004800*           NEW COPYLIB DC08K10A/DC08K10E; INCREASE              *        
+004900*           MONTHS-TO-EXPIRE ON USOC FILE FROM 2 TO 3 DIGITS     *        
+005000* 01/04 PWB WR#0302201-E                                         *        
+005100*           NEW COPYLIB DC08K10A/DC08K10E; ADD TAR CODE FIELDS   *        
+005200*           TO USOC RECORD AND NR USOC RECORD                    *        
+005300* 10/04 PWB WR#0307221-E                                         *        
+005400*           RECOMPILE FOR NEW COPYLIB DC08K10A/DC08K10E          *        
+005500* 2007/01 CDS WR-03045 ADD NEW FIELDS TO IBS                     *WR03045 
+005600*           RECOMPILE FOR NEW COPYLIB DC08K10A/DC08K10E          *WR03045 
+005700* 2007/05 CDS WR-03175 IBS REVISIONS                             *WR03175 
+005800*           EXPAND USOC RECORD FROM 350 TO 360                   *WR03175 
+005900*           RECOMPILE FOR NEW COPYLIB DC08K10A/DC08K10E          *WR03175 
+005910* 2013/06 (CS6266) PID 248744                                           5 
+005920*           RECOMPILE FOR CHG TO COPYLIB DC08K10A/E (ADD POU)     2487445 
+005930*                                                                       5 
+006000******************************************************************        
+006100 ENVIRONMENT DIVISION.                                                    
+006200 CONFIGURATION SECTION.                                                   
+006300 OBJECT-COMPUTER. IBM-370.                                                
+006400 INPUT-OUTPUT SECTION.                                                    
+006500 FILE-CONTROL.                                                            
+006600     SELECT I-USOC-FILE     ASSIGN TO  INFILE1.                           
+006700     SELECT I-LERG-FILE     ASSIGN TO  INFILE2.                           
+006800     SELECT I-CITY-FILE     ASSIGN TO  INFILE3.                           
+006900     SELECT I-LATA-FILE     ASSIGN TO  INFILE4.                           
+007000     SELECT I-FLEXUSOC-FILE ASSIGN TO  INFILE5.                           
+007100     SELECT O-USOC-FILE     ASSIGN TO  OUTFILE1.                          
+007200     SELECT O-WCTR-FILE     ASSIGN TO  OUTFILE2.                          
+007300     SELECT O-ERR-FILE      ASSIGN TO  OUTFILE3.                          
+007400     SELECT O-NRUSOC-FILE   ASSIGN TO  OUTFILE4.                          
+007500                                                                          
+007600 DATA DIVISION.                                                           
+007700 FILE SECTION.                                                            
+007800                                                                          
+007900***************                                                           
+008000* INPUT FILES *                                                           
+008100***************                                                           
+008200                                                                          
+008300*CONCATENATED USOC RECORDS FROM CSR AND BDT (OC&C AND ADJUSTMENTS)        
+008400 FD  I-USOC-FILE                                                          
+008500     LABEL RECORDS ARE STANDARD                                           
+008600     RECORDING MODE F                                                     
+008700     DATA RECORD IS I-USOC-REC.                                           
+008800                                                                          
+008900 01  I-USOC-REC.                                                          
+009000     COPY DC08K10A REPLACING 'XXX' BY BEF-.                               
+009100                                                                          
+009200*LERG                                                                     
+009300 FD  I-LERG-FILE                                                          
+009400     LABEL RECORDS ARE STANDARD                                           
+009500     RECORDING MODE F                                                     
+009600     DATA RECORD IS I-LERG-REC.                                           
+009700                                                                          
+009800 01  I-LERG-REC                  PIC X(92).                               
+009900                                                                          
+010000*CITY                                                                     
+010100 FD  I-CITY-FILE                                                          
+010200     LABEL RECORDS ARE STANDARD                                           
+010300     RECORDING MODE F                                                     
+010400     DATA RECORD IS I-CITY-REC.                                           
+010500                                                                          
+010600 01  I-CITY-REC                  PIC X(92).                               
+010700                                                                          
+010800*LATA                                                                     
+010900 FD  I-LATA-FILE                                                          
+011000     LABEL RECORDS ARE STANDARD                                           
+011100     RECORDING MODE F                                                     
+011200     DATA RECORD IS I-LATA-REC.                                           
+011300                                                                          
+011400 01  I-LATA-REC                  PIC X(92).                               
+011500                                                                          
+011600*FLEX USOC FILE                                                           
+011700 FD  I-FLEXUSOC-FILE                                                      
+011800     LABEL RECORDS ARE STANDARD                                           
+011900     RECORDING MODE F                                                     
+012000     DATA RECORD IS I-FLEXUSOC-REC.                                       
+012100                                                                          
+012200 01  I-FLEXUSOC-REC.                                                      
+012300     05  I-FLEXUSOC-USOC         PIC X(5).                                
+012400     05  I-FLEXUSOC-COS          PIC X(5).                                
+012500     05  I-FLEXUSOC-RATE-CAT     PIC X(1).                                
+012600     05  I-FLEXUSOC-FLEX-IND     PIC X(1).                                
+012700     05  FILLER                  PIC X(68).                               
+012800                                                                          
+012900*01  I-FLEXUSOC-REC.                                                      
+013000*    05  I-FLEXUSOC-USOC         PIC X(5).                                
+013100*    05  FILLER                  PIC X(1).                                
+013200*    05  I-FLEXUSOC-COS          PIC X(5).                                
+013300*    05  FILLER                  PIC X(1).                                
+013400*    05  I-FLEXUSOC-RATE-CAT     PIC X(1).                                
+013500*    05  FILLER                  PIC X(1).                                
+013600*    05  I-FLEXUSOC-FLEX-IND     PIC X(1).                                
+013700*    05  FILLER                  PIC X(65).                               
+013800                                                                          
+013900****************                                                          
+014000* OUTPUT FILES *                                                          
+014100****************                                                          
+014200                                                                          
+014300*USOC FILE                                                                
+014400 FD  O-USOC-FILE                                                          
+014500     RECORDING MODE IS F                                                  
+014600     LABEL RECORDS ARE STANDARD                                           
+014700     BLOCK CONTAINS 0 RECORDS                                             
+014800     DATA RECORD IS O-USOC-REC.                                           
+014900                                                                          
+015000 01  O-USOC-REC                     PIC X(360).                   WR03175 
+015100                                                                          
+015200*NRUSOC FILE                                                              
+015300 FD  O-NRUSOC-FILE                                                        
+015400     RECORDING MODE IS F                                                  
+015500     LABEL RECORDS ARE STANDARD                                           
+015600     BLOCK CONTAINS 0 RECORDS                                             
+015700     DATA RECORD IS O-NRUSOC-REC.                                         
+015800                                                                          
+015900 01  O-NRUSOC-REC.                                                        
+016000     05  O-NRUSOC-ACNA              PIC X(3).                             
+016100     05  O-NRUSOC-BAN               PIC X(13).                            
+016200     05  O-NRUSOC-CLASS-OF-SERVICE  PIC X(5).                             
+016300     05  O-NRUSOC-USOC              PIC X(5).                             
+016400     05  O-NRUSOC-REVENUE           PIC S9(12)V99.                        
+016500     05  O-NRUSOC-BILL-DATE         PIC X(8).                             
+016600     05  O-NRUSOC-RAO               PIC X(3).                             
+016700     05  O-NRUSOC-STATE-CODE        PIC X(2).                             
+016800     05  O-NRUSOC-LATA              PIC X(3).                             
+016900     05  O-NRUSOC-NR-IND            PIC X(1).                             
+017000     05  O-NRUSOC-CIRCUIT           PIC X(45).                            
+017100     05  O-NRUSOC-TAR1              PIC X(6).                     0302201E
+017200     05  O-NRUSOC-TAR2              PIC X(6).                     0302201E
+017300     05  O-NRUSOC-FILLER            PIC X(16).                    0302201E
+017400                                                                          
+017500*WIRE CENTER FILE                                                         
+017600 FD  O-WCTR-FILE                                                          
+017700     RECORDING MODE IS F                                                  
+017800     LABEL RECORDS ARE STANDARD                                           
+017900     BLOCK CONTAINS 0 RECORDS                                             
+018000     DATA RECORD IS O-WCTR-REC.                                           
+018100                                                                          
+018200 01  O-WCTR-REC                  PIC X(85).                               
+018300                                                                          
+018400*ERR FILE                                                                 
+018500 FD  O-ERR-FILE                                                           
+018600     RECORDING MODE IS F                                                  
+018700     LABEL RECORDS ARE STANDARD                                           
+018800     BLOCK CONTAINS 0 RECORDS                                             
+018900     DATA RECORD IS O-ERR-REC.                                            
+019000                                                                          
+019100 01  O-ERR-REC                   PIC X(100).                              
+019200                                                                          
+019300 WORKING-STORAGE SECTION.                                                 
+019400                                                                          
+019500 01  FILLER                              PIC X(27) VALUE                  
+019600            'WORKING STORAGE STARTS HERE'.                                
+019700                                                                          
+019800**************************************************************            
+019900***                   INDICATORS                           ***            
+020000**************************************************************            
+020100 01  WS010-USOC-EOF-IND                  PIC X(1)  VALUE 'N'.             
+020200     88  WS010-USOC-EOF                            VALUE 'Y'.             
+020300 01  WS010-LERG-FILE-EOF-IND             PIC X(1)  VALUE 'N'.             
+020400     88  WS010-LERG-FILE-EOF                       VALUE 'Y'.             
+020500 01  WS010-LSO-MATCH-IND                 PIC X(1)  VALUE 'N'.             
+020600     88  WS010-LSO-MATCH                           VALUE 'Y'.             
+020700 01  WS010-CLLI-MATCH-IND-8              PIC X(1)  VALUE 'N'.             
+020800     88  WS010-CLLI-MATCH-8                        VALUE 'Y'.             
+020900 01  WS010-CLLI-MATCH-IND-11             PIC X(1)  VALUE 'N'.             
+021000     88  WS010-CLLI-MATCH-11                       VALUE 'Y'.             
+021100 01  WS010-WRITE-NONE-WCTR-IND           PIC X(1)  VALUE 'N'.             
+021200     88  WS010-WRITE-NONE-WCTR                     VALUE 'Y'.             
+021300 01  WS010-WRITE-LPC-WCTR-IND            PIC X(1)  VALUE 'N'.             
+021400     88  WS010-WRITE-LPC-WCTR                      VALUE 'Y'.             
+021500 01  WS010-FLEXUSOC-FILE-EOF-IND         PIC X(1)  VALUE 'N'.             
+021600     88  WS010-FLEXUSOC-FILE-EOF                   VALUE 'Y'.             
+021700 01  WS010-FLEXUSOC-TBL-MATCH-IND        PIC X(1)  VALUE 'N'.             
+021800     88  WS010-FLEXUSOC-TBL-MATCH                  VALUE 'Y'.             
+021900 01  WS010-FLEXUSOC-IND                  PIC X(1)  VALUE 'N'.             
+022000     88  WS010-FLEXUSOC                            VALUE 'Y'.             
+022100                                                                          
+022200**************************************************************            
+022300***                      CONSTANTS                         ***            
+022400**************************************************************            
+022500 01  WS015-ONE                    PIC 9(9)  VALUE 000000001.              
+022600 01  WS015-YES                    PIC X(1)  VALUE 'Y'.                    
+022700 01  WS015-NO                     PIC X(1)  VALUE 'N'.                    
+022800                                                                          
+022900**************************************************************            
+023000***                       COUNTERS                         ***            
+023100**************************************************************            
+023200 01  WS020-USOC-RECS-READ          PIC 9(9)  VALUE 000000000.             
+023300 01  WS020-USOC-RECS-WRITTEN       PIC 9(9)  VALUE 000000000.             
+023400 01  WS020-NRUSOC-RECS-WRITTEN     PIC 9(9)  VALUE 000000000.             
+023500 01  WS020-WCTR-RECS-WRITTEN       PIC 9(9)  VALUE 000000000.             
+023600 01  WS020-ERR-RECS-WRITTEN        PIC 9(9)  VALUE 000000000.             
+023700                                                                          
+023800**************************************************************            
+023900***                    STORAGE AREAS                       ***            
+024000**************************************************************            
+024100 01  WS030-LERG-LOOKUP.                                                   
+024200     05  WS030-LERG-LOOKUP-KEY.                                           
+024300         10  WS030-LERG-LOOKUP-NPA    PIC X(3)  VALUE SPACES.             
+024400         10  WS030-LERG-LOOKUP-NXX    PIC X(3)  VALUE SPACES.             
+024500     05  WS030-LERG-LOOKUP-LATA       PIC X(3)  VALUE SPACES.             
+024600                                                                          
+024700 01  WS030-CURR    PIC 9(9).                                              
+024800                                                                          
+024900 01  WS030-DUMMY-WCTR.                                                    
+025000     05  FILLER                       PIC X(1)  VALUE 'L'.                
+025100     05  WS030-DUMMY-WCTR-LATA        PIC X(3).                           
+025200     05  WS030-DUMMY-WCTR-STATE       PIC X(2).                           
+025300     05  FILLER                       PIC X(5)  VALUE 'MAXXX'.            
+025400                                                                          
+025500 01  WS030-FLEX-LOOKUP.                                                   
+025600     05  WS030-FLEX-LOOKUP-KEY.                                           
+025700         10  WS030-FLEX-LOOKUP-USOC   PIC X(5)  VALUE SPACES.             
+025800         10  WS030-FLEX-LOOKUP-COS    PIC X(5)  VALUE SPACES.             
+025900                                                                          
+026000**************************************************************            
+026100***              INPUT RECORD - LERG (LSO)                 ***            
+026200**************************************************************            
+026300 01  WS035-LERG-REC.                                                      
+026400     05  WS035-LERG-LATA              PIC X(5).                           
+026500     05  WS035-LERG-NPA               PIC X(3).                           
+026600     05  WS035-LERG-NXX               PIC X(3).                           
+026700     05  WS035-LERG-CITY              PIC X(10).                          
+026800     05  WS035-LERG-CLLI              PIC X(11).                          
+026900     05  WS035-LERG-STREET            PIC X(30).                          
+027000     05  WS035-LERG-LATA-NAME         PIC X(20).                          
+027100     05  WS035-LERG-VC-HC             PIC X(10).                          
+027200                                                                          
+027300**************************************************************            
+027400***              INPUT RECORD - LERG (CITY)                ***            
+027500**************************************************************            
+027600 01  WS035-CITY-REC.                                                      
+027700     05  WS035-CITY-LATA              PIC X(5).                           
+027800     05  WS035-CITY-NPA               PIC X(3).                           
+027900     05  WS035-CITY-NXX               PIC X(3).                           
+028000     05  WS035-CITY-CITY              PIC X(10).                          
+028100     05  WS035-CITY-CLLI              PIC X(11).                          
+028200     05  WS035-CITY-STREET            PIC X(30).                          
+028300     05  WS035-CITY-LATA-NAME         PIC X(20).                          
+028400     05  WS035-CITY-VC-HC             PIC X(10).                          
+028500                                                                          
+028600**************************************************************            
+028700***              INPUT RECORD - LERG (LATA)                ***            
+028800**************************************************************            
+028900 01  WS035-LATA-REC.                                                      
+029000     05  WS035-LATA-LATA              PIC X(5).                           
+029100     05  FILLER                       PIC X(3).                           
+029200     05  FILLER                       PIC X(3).                           
+029300     05  FILLER                       PIC X(10).                          
+029400     05  FILLER                       PIC X(11).                          
+029500     05  FILLER                       PIC X(30).                          
+029600     05  WS035-LATA-LATA-NAME         PIC X(20).                          
+029700     05  FILLER                       PIC X(10).                          
+029800                                                                          
+029900**************************************************************            
+030000***                        TABLES                          ***            
+030100**************************************************************            
+030200 01  WS050-LERG-TABLE.                                                    
+030300     05  WS050-LERG-ENTRY   OCCURS 40000 TIMES                            
+030400                            ASCENDING KEY IS WS050-LERG-KEY               
+030500                            INDEXED BY LERG-NDX.                          
+030600         10  WS050-LERG-KEY.                                              
+030700             15  WS050-LERG-NPA        PIC X(3).                          
+030800             15  WS050-LERG-NXX        PIC X(3).                          
+030900         10  WS050-LERG-LATA           PIC X(3).                          
+031000         10  WS050-LERG-LATA-NAME      PIC X(20).                         
+031100         10  WS050-LERG-CLLI           PIC X(11).                         
+031200         10  WS050-LERG-CITY           PIC X(10).                         
+031300         10  WS050-LERG-STREET         PIC X(30).                         
+031400         10  WS050-LERG-VC-HC          PIC X(10).                         
+031500                                                                          
+031600 01  WS050-CITY-TABLE.                                                    
+031700     05  WS050-CITY-ENTRY   OCCURS 15000 TIMES                            
+031800                            ASCENDING KEY IS WS050-CITY-CLLI              
+031900                            INDEXED BY CITY-NDX.                          
+032000         10  WS050-CITY-CLLI           PIC X(11).                         
+032100         10  WS050-CITY-CITY           PIC X(10).                         
+032200         10  WS050-CITY-STREET         PIC X(30).                         
+032300         10  WS050-CITY-VC-HC          PIC X(10).                         
+032400         10  WS050-CITY-LATA           PIC X(3).                          
+032500         10  WS050-CITY-LATA-NAME      PIC X(20).                         
+032600                                                                          
+032700 01  WS050-CITY8-TABLE.                                                   
+032800     05  WS050-CITY8-ENTRY  OCCURS 15000 TIMES                            
+032900                            ASCENDING KEY IS WS050-CITY8-CLLI             
+033000                            INDEXED BY CITY8-NDX.                         
+033100         10  WS050-CITY8-CLLI          PIC X(8).                          
+033200         10  WS050-CITY8-CITY          PIC X(10).                         
+033300         10  WS050-CITY8-STREET        PIC X(30).                         
+033400         10  WS050-CITY8-VC-HC         PIC X(10).                         
+033500         10  WS050-CITY8-LATA          PIC X(3).                          
+033600         10  WS050-CITY8-LATA-NAME     PIC X(20).                         
+033700                                                                          
+033800 01  WS050-LATA-TABLE.                                                    
+033900     05  WS050-LATA-ENTRY   OCCURS 500 TIMES                              
+034000                            ASCENDING KEY IS WS050-LATA-LATA              
+034100                            INDEXED BY LATA-NDX.                          
+034200         10  WS050-LATA-LATA           PIC X(5).                          
+034300         10  WS050-LATA-LATA-NAME      PIC X(20).                         
+034400                                                                          
+034500 01  WS050-FLEXUSOC-TABLE.                                                
+034600     05  WS050-FLEXUSOC-ENTRY    OCCURS 3000 TIMES                        
+034700                       ASCENDING KEY IS WS050-FLEXUSOC-TBL-KEY            
+034800                       INDEXED BY FLEXUSOC-NDX.                           
+034900         10  WS050-FLEXUSOC-TBL-KEY.                                      
+035000             15  WS050-FLEXUSOC-TBL-USOC     PIC X(5).                    
+035100             15  WS050-FLEXUSOC-TBL-COS      PIC X(5).                    
+035200         10  WS050-FLEXUSOC-TBL-RATE-CAT PIC X(1).                        
+035300         10  WS050-FLEXUSOC-TBL-FLEX-IND PIC X(1).                        
+035400                                                                          
+035500**************************************************************            
+035600***                  PROCESSING DATA                       ***            
+035700**************************************************************            
+035800 01  SN01APD                    PIC X(8)  VALUE 'SN01APD '.               
+035900 01  SN01APD-AREA.                                                        
+036000     COPY SN01APD.                                                        
+036100                                                                          
+036200**************************************************************            
+036300***                     OUTPUT RECORDS                     ***            
+036400**************************************************************            
+036500 01  USOC-RECORD.                                                         
+036600     COPY DC08K10E REPLACING 'XXX' BY AFT-.                               
+036700                                                                          
+036800 01  WCTR-RECORD.                                                         
+036900     COPY DC08K10B REPLACING 'XXX' BY ====.                               
+037000                                                                          
+037100 01  ERR-RECORD.                                                          
+037200     COPY DC08K10D.                                                       
+037300                                                                          
+037400 PROCEDURE DIVISION.                                                      
+037500                                                                          
+037600******************************************************************        
+037700******************************************************************        
+037800***                0000-CREATE-USOC-FILES                      ***        
+037900***                ***********************                     ***        
+038000******************************************************************        
+038100******************************************************************        
+038200 0000-CREATE-USOC-FILES.                                                  
+038300     DISPLAY 'PROGRAM DC08K12 - LAST CHANGED 03/2013 248744'.     248744  
+038400     PERFORM 1000-OPEN-PROCESSING.                                        
+038500     PERFORM 2000-PRODUCE-FILES                                           
+038600         UNTIL WS010-USOC-EOF.                                            
+038700     PERFORM 9000-CLOSE-PROCESSING.                                       
+038800     GOBACK.                                                              
+038900                                                                          
+039000******************************************************************        
+039100***                1000-OPEN-PROCESSING                        ***        
+039200***                ********************                        ***        
+039300******************************************************************        
+039400 1000-OPEN-PROCESSING.                                                    
+039500     OPEN INPUT  I-USOC-FILE.                                             
+039600     OPEN INPUT  I-LERG-FILE.                                             
+039700     OPEN INPUT  I-CITY-FILE.                                             
+039800     OPEN INPUT  I-LATA-FILE.                                             
+039900     OPEN INPUT  I-FLEXUSOC-FILE.                                         
+040000     OPEN OUTPUT O-USOC-FILE.                                             
+040100     OPEN OUTPUT O-NRUSOC-FILE.                                           
+040200     OPEN OUTPUT O-WCTR-FILE.                                             
+040300     OPEN OUTPUT O-ERR-FILE.                                              
+040400                                                                          
+040500     CALL SN01APD USING SN01APD-AREA.                                     
+040600     CANCEL SN01APD.                                                      
+040700     MOVE PD-EXT-CALENDAR-DATE  TO  WS030-CURR.                           
+040800                                                                          
+040900     MOVE HIGH-VALUES  TO  WS050-LERG-TABLE.                              
+041000     SET LERG-NDX      TO  1.                                             
+041100     PERFORM 0120-GET-NEXT-LERG.                                          
+041200     PERFORM 1200-LOAD-LERG-TABLE                                         
+041300         UNTIL WS010-LERG-FILE-EOF.                                       
+041400                                                                          
+041500     MOVE WS015-NO  TO  WS010-LERG-FILE-EOF-IND.                          
+041600                                                                          
+041700     MOVE HIGH-VALUES  TO  WS050-CITY-TABLE.                              
+041800     SET CITY-NDX      TO  1.                                             
+041900     MOVE HIGH-VALUES  TO  WS050-CITY8-TABLE.                             
+042000     SET CITY8-NDX      TO  1.                                            
+042100     PERFORM 0130-GET-NEXT-CITY.                                          
+042200     PERFORM 1300-LOAD-CITY-TABLES                                        
+042300         UNTIL WS010-LERG-FILE-EOF.                                       
+042400                                                                          
+042500     MOVE WS015-NO  TO  WS010-LERG-FILE-EOF-IND.                          
+042600                                                                          
+042700     MOVE HIGH-VALUES  TO  WS050-LATA-TABLE.                              
+042800     SET LATA-NDX      TO  1.                                             
+042900     PERFORM 0140-GET-NEXT-LATA.                                          
+043000     PERFORM 1400-LOAD-LATA-TABLE                                         
+043100         UNTIL WS010-LERG-FILE-EOF.                                       
+043200                                                                          
+043300     MOVE HIGH-VALUES  TO  WS050-FLEXUSOC-TABLE.                          
+043400     SET  FLEXUSOC-NDX      TO  1.                                        
+043500     PERFORM 0170-GET-NEXT-FLEXUSOC.                                      
+043600     PERFORM 1600-LOAD-FLEXUSOC-TABLE                                     
+043700         UNTIL WS010-FLEXUSOC-FILE-EOF.                                   
+043800                                                                          
+043900     INITIALIZE WCTR-RECORD.                                              
+044000     MOVE WS015-NO  TO  WS010-WRITE-NONE-WCTR-IND.                        
+044100     MOVE WS015-NO  TO  WS010-WRITE-LPC-WCTR-IND.                         
+044200                                                                          
+044300     PERFORM 0110-GET-NEXT-USOC.                                          
+044400******************************************************************        
+044500***                   0110-GET-NEXT-USOC                       ***        
+044600***                   *****************                        ***        
+044700******************************************************************        
+044800 0110-GET-NEXT-USOC.                                                      
+044900     READ I-USOC-FILE                                                     
+045000        AT END                                                            
+045100           MOVE 'Y' TO  WS010-USOC-EOF-IND.                               
+045200     IF NOT WS010-USOC-EOF                                                
+045300        ADD WS015-ONE  TO  WS020-USOC-RECS-READ                           
+045400     END-IF.                                                              
+045500                                                                          
+045600******************************************************************        
+045700***                   0120-GET-NEXT-LERG                       ***        
+045800***                   *******************                      ***        
+045900******************************************************************        
+046000 0120-GET-NEXT-LERG.                                                      
+046100     READ I-LERG-FILE                                                     
+046200         INTO WS035-LERG-REC                                              
+046300              AT END                                                      
+046400                  MOVE 'Y' TO WS010-LERG-FILE-EOF-IND.                    
+046500                                                                          
+046600******************************************************************        
+046700***                   0130-GET-NEXT-CITY                       ***        
+046800***                   *******************                      ***        
+046900******************************************************************        
+047000 0130-GET-NEXT-CITY.                                                      
+047100     READ I-CITY-FILE                                                     
+047200         INTO WS035-CITY-REC                                              
+047300              AT END                                                      
+047400                  MOVE 'Y' TO WS010-LERG-FILE-EOF-IND.                    
+047500******************************************************************        
+047600***                   0140-GET-NEXT-LATA                       ***        
+047700***                   *******************                      ***        
+047800******************************************************************        
+047900 0140-GET-NEXT-LATA.                                                      
+048000     READ I-LATA-FILE                                                     
+048100         INTO WS035-LATA-REC                                              
+048200              AT END                                                      
+048300                  MOVE 'Y' TO WS010-LERG-FILE-EOF-IND.                    
+048400                                                                          
+048500******************************************************************        
+048600***                   0170-GET-NEXT-FLEXUSOC                   ***        
+048700***                   *****************                        ***        
+048800******************************************************************        
+048900 0170-GET-NEXT-FLEXUSOC.                                                  
+049000     READ I-FLEXUSOC-FILE                                                 
+049100        AT END                                                            
+049200           MOVE 'Y' TO WS010-FLEXUSOC-FILE-EOF-IND.                       
+049300                                                                          
+049400******************************************************************        
+049500***                   1200-LOAD-LERG-TABLE                     ***        
+049600***                   *********************                    ***        
+049700***  THIS LOADS LERG INFO FOR THE LSO NPA NXX LOOKUP.          ***        
+049800******************************************************************        
+049900 1200-LOAD-LERG-TABLE.                                                    
+050000     MOVE WS035-LERG-LATA (1:3) TO WS050-LERG-LATA (LERG-NDX).            
+050100     MOVE WS035-LERG-LATA-NAME  TO                                        
+050200                                WS050-LERG-LATA-NAME (LERG-NDX).          
+050300     MOVE WS035-LERG-NPA    TO  WS050-LERG-NPA    (LERG-NDX).             
+050400     MOVE WS035-LERG-NXX    TO  WS050-LERG-NXX    (LERG-NDX).             
+050500     MOVE WS035-LERG-CLLI   TO  WS050-LERG-CLLI   (LERG-NDX).             
+050600     MOVE WS035-LERG-CITY   TO  WS050-LERG-CITY   (LERG-NDX).             
+050700     MOVE WS035-LERG-STREET TO  WS050-LERG-STREET (LERG-NDX).             
+050800     MOVE WS035-LERG-VC-HC  TO  WS050-LERG-VC-HC (LERG-NDX).              
+050900     SET LERG-NDX           UP  BY 1.                                     
+051000     PERFORM 0120-GET-NEXT-LERG.                                          
+051100                                                                          
+051200******************************************************************        
+051300***                   1300-LOAD-CITY-TABLES                    ***        
+051400***                   *********************                    ***        
+051500***  THIS LOADS LERG INFO FOR THE CLLI LOOKUP TO OBTAIN CITY.  ***        
+051600******************************************************************        
+051700 1300-LOAD-CITY-TABLES.                                                   
+051800     MOVE WS035-CITY-CLLI   TO  WS050-CITY-CLLI (CITY-NDX).               
+051900     MOVE WS035-CITY-CITY   TO  WS050-CITY-CITY (CITY-NDX).               
+052000     MOVE WS035-CITY-STREET TO  WS050-CITY-STREET (CITY-NDX).             
+052100     MOVE WS035-CITY-VC-HC  TO  WS050-CITY-VC-HC  (CITY-NDX).             
+052200     MOVE WS035-CITY-LATA   TO  WS050-CITY-LATA   (CITY-NDX).             
+052300     MOVE WS035-CITY-LATA-NAME  TO                                        
+052400                                WS050-CITY-LATA-NAME (CITY-NDX).          
+052500     SET CITY-NDX           UP  BY 1.                                     
+052600     MOVE WS035-CITY-CLLI (1:8)  TO  WS050-CITY8-CLLI (CITY8-NDX).        
+052700     MOVE WS035-CITY-CITY  TO  WS050-CITY8-CITY (CITY8-NDX).              
+052800     MOVE WS035-CITY-STREET TO WS050-CITY8-STREET (CITY8-NDX).            
+052900     MOVE WS035-CITY-VC-HC TO  WS050-CITY8-VC-HC (CITY8-NDX).             
+053000     MOVE WS035-CITY-LATA  TO  WS050-CITY8-LATA  (CITY8-NDX).             
+053100     MOVE WS035-CITY-LATA-NAME TO                                         
+053200                               WS050-CITY8-LATA-NAME (CITY8-NDX).         
+053300     SET CITY8-NDX          UP  BY 1.                                     
+053400                                                                          
+053500     PERFORM 0130-GET-NEXT-CITY.                                          
+053600                                                                          
+053700******************************************************************        
+053800***                   1400-LOAD-LATA-TABLE                     ***        
+053900***                   *********************                    ***        
+054000***  THIS LOADS LERG INFO FOR THE LATA LOOKUP AND NAME LOOKUP. ***        
+054100***  ONLY INCLUDES LERG CODES WITH THE 4TH AND 5TH EQUAL       ***        
+054200***  ACCESS CHARACTERS POPULATED.                              ***        
+054300******************************************************************        
+054400 1400-LOAD-LATA-TABLE.                                                    
+054500     MOVE WS035-LATA-LATA   TO  WS050-LATA-LATA (LATA-NDX).               
+054600     MOVE WS035-LATA-LATA-NAME  TO                                        
+054700                                WS050-LATA-LATA-NAME (LATA-NDX).          
+054800     SET LATA-NDX           UP  BY 1.                                     
+054900     PERFORM 0140-GET-NEXT-LATA.                                          
+055000                                                                          
+055100******************************************************************        
+055200***                   1600-LOAD-FLEXUSOC-TABLE                 ***        
+055300***                   *******************                      ***        
+055400******************************************************************        
+055500 1600-LOAD-FLEXUSOC-TABLE.                                                
+055600     MOVE I-FLEXUSOC-USOC TO                                              
+055700                      WS050-FLEXUSOC-TBL-USOC (FLEXUSOC-NDX).             
+055800     MOVE I-FLEXUSOC-COS  TO                                              
+055900                      WS050-FLEXUSOC-TBL-COS  (FLEXUSOC-NDX).             
+056000     MOVE I-FLEXUSOC-RATE-CAT TO                                          
+056100                      WS050-FLEXUSOC-TBL-RATE-CAT (FLEXUSOC-NDX).         
+056200     MOVE I-FLEXUSOC-FLEX-IND TO                                          
+056300                      WS050-FLEXUSOC-TBL-FLEX-IND (FLEXUSOC-NDX).         
+056400     SET  FLEXUSOC-NDX  UP  BY 1.                                         
+056500     PERFORM 0170-GET-NEXT-FLEXUSOC.                                      
+056600                                                                          
+056700                                                                          
+056800                                                                          
+056900******************************************************************        
+057000***                   2000-PRODUCE-FILES                       ***        
+057100***                   ******************                       ***        
+057200******************************************************************        
+057300 2000-PRODUCE-FILES.                                                      
+057400     MOVE SPACES    TO  WCTR-RECORD.                                      
+057500     MOVE WS015-NO  TO  WS010-LSO-MATCH-IND.                              
+057600     MOVE WS015-NO  TO  WS010-CLLI-MATCH-IND-8.                           
+057700     MOVE WS015-NO  TO  WS010-CLLI-MATCH-IND-11.                          
+057800     MOVE SPACES    TO  AFT-USOC-MAIN.                                    
+057900     PERFORM 2100-HANDLE-USOC-REC.                                        
+058000     PERFORM 0110-GET-NEXT-USOC.                                          
+058100                                                                          
+058200******************************************************************        
+058300***                   2100-HANDLE-USOC-REC                     ***        
+058400***                   ********************                     ***        
+058500******************************************************************        
+058600 2100-HANDLE-USOC-REC.                                                    
+058700     PERFORM 6150-FLEXUSOC-TBL-LOOKUP.                                    
+058800     IF BEF-USOC-LSO NOT = SPACES AND BEF-USOC-LATA NOT = SPACES          
+058900        PERFORM 2300-LOOKUP-USING-LSOLATA                                 
+059000        IF WS010-LSO-MATCH                                                
+059100           MOVE WS050-LERG-CLLI (LERG-NDX) TO                             
+059200                                           BEF-USOC-WIRE-CENTER           
+059300           PERFORM 2310-CREATE-LSO-WCTR                                   
+059400           PERFORM 6000-WRITE-WCTR                                        
+059500        ELSE                                                              
+059600*          MOVE 'NONE       '  TO  BEF-USOC-WIRE-CENTER                   
+059700*          MOVE WS015-YES      TO  WS010-WRITE-NONE-WCTR-IND              
+059800           PERFORM 2104-CREATE-DUMMY-WCTR                                 
+059900           PERFORM 2320-CREATE-ERROR-007                                  
+060000           PERFORM 6200-WRITE-USOC-ERROR                                  
+060100        END-IF                                                            
+060200        PERFORM 6100-WRITE-USOC                                           
+060300     ELSE                                                                 
+060400        IF BEF-USOC-WIRE-CENTER NOT = SPACES AND                          
+060500           BEF-USOC-LATA NOT = SPACES                                     
+060600           IF BEF-USOC-WIRE-CENTER NOT = 'NONE       '                    
+060700              PERFORM 2400-LOOKUP-USING-CLLILATA                          
+060800              IF WS010-CLLI-MATCH-8                                       
+060900                 PERFORM 2430-CREATE-GOOD-CLLI-WCTR-8                     
+061000                 PERFORM 6000-WRITE-WCTR                                  
+061100                 PERFORM 6100-WRITE-USOC                                  
+061200              ELSE                                                        
+061300              IF WS010-CLLI-MATCH-11                                      
+061400                 PERFORM 2431-CREATE-GOOD-CLLI-WCTR-11                    
+061500                 PERFORM 6000-WRITE-WCTR                                  
+061600                 PERFORM 6100-WRITE-USOC                                  
+061700              ELSE                                                        
+061800****  IF NO MATCH, WOULD HAVE GONE THRU CLLI-8 LAST   ****                
+061900                 PERFORM 2440-CREATE-BAD-CLLI-WCTR-8                      
+062000                 MOVE BEF-USOC-USOC  TO  ERR-CLLI-USOC                    
+062100                 PERFORM 2450-CREATE-ERROR-006                            
+062200                 PERFORM 6200-WRITE-USOC-ERROR                            
+062300                 PERFORM 6000-WRITE-WCTR                                  
+062400                 PERFORM 6100-WRITE-USOC                                  
+062500           ELSE                                                           
+062600              PERFORM 2104-CREATE-DUMMY-WCTR                              
+062700              PERFORM 6100-WRITE-USOC                                     
+062800*             MOVE WS015-YES      TO  WS010-WRITE-NONE-WCTR-IND           
+062900           END-IF                                                         
+063000        ELSE                                                              
+063100           PERFORM 2460-CREATE-ERROR-005                                  
+063200           PERFORM 6200-WRITE-USOC-ERROR                                  
+063300           PERFORM 6100-WRITE-USOC                                        
+063400        END-IF                                                            
+063500     END-IF.                                                              
+063600                                                                          
+063700******************************************************************        
+063800***                   2104-CREATE-DUMMY-WCTR                   ***        
+063900***                   **********************                   ***        
+064000******************************************************************        
+064100 2104-CREATE-DUMMY-WCTR.                                                  
+064200     MOVE BEF-USOC-LATA  TO  WS030-DUMMY-WCTR-LATA,                       
+064300                             WCTR-LATA.                                   
+064400     MOVE BEF-USOC-STATE-CODE TO  WS030-DUMMY-WCTR-STATE,                 
+064500                             WCTR-STATE.                                  
+064600     MOVE WS030-DUMMY-WCTR TO BEF-USOC-WIRE-CENTER,                       
+064700                              WCTR-WIRE-CENTER.                           
+064800     MOVE WCTR-WIRE-CENTER (1:8) TO WCTR-WIRE-CENTER-8.                   
+064900     PERFORM 5000-GET-LATA-NAME.                                          
+065000     MOVE 'NONE'              TO  WCTR-ADDRESS.                           
+065100     MOVE ZEROES              TO  WCTR-VC-HC.                             
+065200     PERFORM 6000-WRITE-WCTR.                                             
+065300                                                                          
+065400******************************************************************        
+065500***                   2105-LATA-ERROR                          ***        
+065600***                   ***************                          ***        
+065700******************************************************************        
+065800 2105-LATA-ERROR.                                                         
+065900     PERFORM 2110-GENERIC-ERR001.                                         
+066000     MOVE BEF-USOC-LATA               TO  ERR-CABS-LATA.                  
+066100     MOVE WS050-LERG-LATA (LERG-NDX)  TO  ERR-LERG-LATA.                  
+066200*ERR DISPLAY 'MISMATCHED LATAS: '.                                        
+066300*ERR DISPLAY '... CABS - ' WS030-LERG-LOOKUP.                             
+066400*ERR DISPLAY '... LERG - ' WS050-LERG-KEY (LERG-NDX).                     
+066500*ERR DISPLAY '........ - ' WS050-LERG-LATA (LERG-NDX).                    
+066600     PERFORM 6200-WRITE-USOC-ERROR.                                       
+066700     MOVE WS050-LERG-LATA (LERG-NDX)  TO  BEF-USOC-LATA.                  
+066800                                                                          
+066900******************************************************************        
+067000***                   2106-LATA-ERROR-8                        ***        
+067100***                   ***************                          ***        
+067200******************************************************************        
+067300 2106-LATA-ERROR-8.                                                       
+067400     PERFORM 2110-GENERIC-ERR001.                                         
+067500     MOVE BEF-USOC-LATA               TO  ERR-CABS-LATA.                  
+067600     MOVE WS050-CITY8-LATA (CITY8-NDX)  TO  ERR-LERG-LATA.                
+067700     PERFORM 6200-WRITE-USOC-ERROR.                                       
+067800     MOVE WS050-CITY8-LATA (CITY8-NDX)  TO  BEF-USOC-LATA.                
+067900                                                                          
+068000******************************************************************        
+068100***                   2107-LATA-ERROR-11                       ***        
+068200***                   ***************                          ***        
+068300******************************************************************        
+068400 2107-LATA-ERROR-11.                                                      
+068500     PERFORM 2110-GENERIC-ERR001.                                         
+068600     MOVE BEF-USOC-LATA               TO  ERR-CABS-LATA.                  
+068700     MOVE WS050-CITY-LATA (CITY-NDX)  TO  ERR-LERG-LATA.                  
+068800     PERFORM 6200-WRITE-USOC-ERROR.                                       
+068900     MOVE WS050-CITY-LATA (CITY-NDX)  TO  BEF-USOC-LATA.                  
+069000                                                                          
+069100******************************************************************        
+069200***                   2110-GENERIC-ERR001                      ***        
+069300***                   ********************                     ***        
+069400******************************************************************        
+069500 2110-GENERIC-ERR001.                                                     
+069600     MOVE SPACES            TO  ERR-RECORD.                               
+069700     MOVE '001'             TO  ERR-ERROR-CODE.                           
+069800     MOVE 'CABS LATA: '     TO  ERR-CABS-TAG.                             
+069900     MOVE '   LERG LATA: '  TO  ERR-LERG-TAG.                             
+070000                                                                          
+070100******************************************************************        
+070200***              2300-LOOKUP-USING-LSOLATA                     ***        
+070300***              *************************                     ***        
+070400******************************************************************        
+070500 2300-LOOKUP-USING-LSOLATA.                                               
+070600     MOVE SPACES            TO  WS030-LERG-LOOKUP.                        
+070700     MOVE BEF-USOC-LSO-NPA  TO  WS030-LERG-LOOKUP-NPA.                    
+070800     MOVE BEF-USOC-LSO-NXX  TO  WS030-LERG-LOOKUP-NXX.                    
+070900     MOVE BEF-USOC-LATA     TO  WS030-LERG-LOOKUP-LATA.                   
+071000                                                                          
+071100     SET LERG-NDX   TO  1.                                                
+071200     SEARCH ALL WS050-LERG-ENTRY                                          
+071300         WHEN WS050-LERG-KEY (LERG-NDX) = WS030-LERG-LOOKUP-KEY           
+071400              MOVE WS015-YES  TO  WS010-LSO-MATCH-IND                     
+071500     END-SEARCH.                                                          
+071600                                                                          
+071700******************************************************************        
+071800***              2310-CREATE-LSO-WCTR                          ***        
+071900***              ********************                          ***        
+072000*** IF THE LSO MATCHES, BUT THE LATAS DO NOT, CHANGE THE DATA  ***        
+072100*** FOR ACAD-B BECAUSE THE ASSUMPTION IS THAT THE LERG IS      ***        
+072200*** CORRECT.                                                   ***        
+072300******************************************************************        
+072400 2310-CREATE-LSO-WCTR.                                                    
+072500     MOVE WS050-LERG-CLLI (LERG-NDX)    TO  WCTR-WIRE-CENTER.             
+072600     MOVE WCTR-WIRE-CENTER (1:8)        TO  WCTR-WIRE-CENTER-8.           
+072700     MOVE WS050-LERG-STREET (LERG-NDX)  TO  WCTR-ADDRESS.                 
+072800     MOVE WCTR-WIRE-CENTER (5:2)        TO  WCTR-STATE.                   
+072900     IF WS030-LERG-LOOKUP-LATA NOT = WS050-LERG-LATA (LERG-NDX)           
+073000        PERFORM 2105-LATA-ERROR                                           
+073100     END-IF.                                                              
+073200     MOVE WS050-LERG-LATA (LERG-NDX)    TO  WCTR-LATA.                    
+073300     MOVE WS050-LERG-LATA-NAME (LERG-NDX) TO WCTR-LATA-NAME.              
+073400     MOVE WS050-LERG-VC-HC (LERG-NDX)   TO  WCTR-VC-HC.                   
+073500                                                                          
+073600******************************************************************        
+073700***              2320-CREATE-ERROR-007                         ***        
+073800***              *********************                         ***        
+073900***  ERROR 007 OCCURS WHEN THE LSO-LATA IS NOT FOUND ON LERG.  ***        
+074000******************************************************************        
+074100 2320-CREATE-ERROR-007.                                                   
+074200*ERR DISPLAY 'LSO NOT FOUND IN LERG ' WS030-LERG-LOOKUP.                  
+074300     MOVE SPACES                TO  ERR-RECORD.                           
+074400     MOVE '007'                 TO  ERR-ERROR-CODE.                       
+074500     MOVE WS030-LERG-LOOKUP-KEY TO  ERR-CLLI.                             
+074600     MOVE SPACES                TO  ERR-CLLI-USOC.                        
+074700                                                                          
+074800******************************************************************        
+074900***              2400-LOOKUP-USING-CLLILATA                    ***        
+075000***              **************************                    ***        
+075100******************************************************************        
+075200 2400-LOOKUP-USING-CLLILATA.                                              
+075300     IF BEF-USOC-WIRE-CENTER (9:3) = SPACES                               
+075400        PERFORM 2410-LOOKUP-8-CLLI                                        
+075500     ELSE                                                                 
+075600        PERFORM 2420-LOOKUP-11-CLLI                                       
+075700        IF NOT WS010-CLLI-MATCH-11                                        
+075800           PERFORM 2410-LOOKUP-8-CLLI                                     
+075900        END-IF                                                            
+076000     END-IF.                                                              
+076100                                                                          
+076200******************************************************************        
+076300***                  2410-LOOKUP-8-CLLI                        ***        
+076400***                  ******************                        ***        
+076500******************************************************************        
+076600 2410-LOOKUP-8-CLLI.                                                      
+076700     SET CITY8-NDX  TO  1.                                                
+076800     SEARCH ALL WS050-CITY8-ENTRY                                         
+076900        WHEN WS050-CITY8-CLLI (CITY8-NDX) =                               
+077000                                        BEF-USOC-WIRE-CENTER (1:8)        
+077100             MOVE WS015-YES  TO  WS010-CLLI-MATCH-IND-8                   
+077200     END-SEARCH.                                                          
+077300                                                                          
+077400******************************************************************        
+077500***                  2420-LOOKUP-11-CLLI                       ***        
+077600***                  *******************                       ***        
+077700******************************************************************        
+077800 2420-LOOKUP-11-CLLI.                                                     
+077900     SET CITY-NDX   TO  1.                                                
+078000     SEARCH ALL WS050-CITY-ENTRY                                          
+078100        WHEN WS050-CITY-CLLI (CITY-NDX) = BEF-USOC-WIRE-CENTER            
+078200             MOVE WS015-YES  TO  WS010-CLLI-MATCH-IND-11                  
+078300     END-SEARCH.                                                          
+078400                                                                          
+078500******************************************************************        
+078600***                2430-CREATE-GOOD-CLLI-WCTR-8                ***        
+078700***                **************************                  ***        
+078800******************************************************************        
+078900 2430-CREATE-GOOD-CLLI-WCTR-8.                                            
+079000     MOVE BEF-USOC-WIRE-CENTER           TO  WCTR-WIRE-CENTER.            
+079100     MOVE BEF-USOC-WIRE-CENTER (1:8)     TO  WCTR-WIRE-CENTER-8.          
+079200     MOVE WS050-CITY8-STREET (CITY8-NDX) TO  WCTR-ADDRESS.                
+079300     MOVE BEF-USOC-WIRE-CENTER (5:2)     TO  WCTR-STATE.                  
+079400     IF BEF-USOC-LATA NOT = WS050-CITY8-LATA (CITY8-NDX)                  
+079500        PERFORM 2106-LATA-ERROR-8                                         
+079600        MOVE WS050-CITY8-LATA (CITY8-NDX)  TO  WCTR-LATA                  
+079700     ELSE                                                                 
+079800        MOVE BEF-USOC-LATA               TO  WCTR-LATA                    
+079900     END-IF.                                                              
+080000     MOVE WS050-CITY8-LATA-NAME (CITY8-NDX) TO WCTR-LATA-NAME.            
+080100     MOVE WS050-CITY8-VC-HC (CITY8-NDX)  TO WCTR-VC-HC.                   
+080200                                                                          
+080300******************************************************************        
+080400***                2431-CREATE-GOOD-CLLI-WCTR-11               ***        
+080500***                **************************                  ***        
+080600******************************************************************        
+080700 2431-CREATE-GOOD-CLLI-WCTR-11.                                           
+080800     MOVE BEF-USOC-WIRE-CENTER           TO  WCTR-WIRE-CENTER.            
+080900     MOVE BEF-USOC-WIRE-CENTER (1:8)     TO  WCTR-WIRE-CENTER-8.          
+081000     MOVE WS050-CITY-STREET (CITY-NDX) TO  WCTR-ADDRESS.                  
+081100     MOVE BEF-USOC-WIRE-CENTER (5:2)     TO  WCTR-STATE.                  
+081200     IF BEF-USOC-LATA NOT = WS050-CITY-LATA (CITY-NDX)                    
+081300        PERFORM 2107-LATA-ERROR-11                                        
+081400        MOVE WS050-CITY-LATA (CITY-NDX)  TO  WCTR-LATA                    
+081500     ELSE                                                                 
+081600        MOVE BEF-USOC-LATA               TO  WCTR-LATA                    
+081700     END-IF.                                                              
+081800     MOVE WS050-CITY-LATA-NAME (CITY-NDX) TO WCTR-LATA-NAME.              
+081900     MOVE WS050-CITY-VC-HC (CITY-NDX)  TO WCTR-VC-HC.                     
+082000                                                                          
+082100******************************************************************        
+082200***                2440-CREATE-BAD-CLLI-WCTR-8                 ***        
+082300***                *************************                   ***        
+082400******************************************************************        
+082500 2440-CREATE-BAD-CLLI-WCTR-8.                                             
+082600     MOVE BEF-USOC-WIRE-CENTER           TO  WCTR-WIRE-CENTER.            
+082700     MOVE BEF-USOC-WIRE-CENTER (1:8)     TO  WCTR-WIRE-CENTER-8.          
+082800     MOVE 'NONE'                         TO  WCTR-ADDRESS.                
+082900     MOVE BEF-USOC-WIRE-CENTER (5:2)     TO  WCTR-STATE.                  
+083000*    IF BEF-USOC-LATA NOT = WS050-CITY8-LATA (CITY8-NDX)                  
+083100*       PERFORM 2106-LATA-ERROR-8    WRITE OUT ERROR 1                    
+083200*       MOVE WS050-CITY8-LATA (CITY8-NDX)  TO  WCTR-LATA                  
+083300****    THE ABOVE INSTRUCTION IS NOT CORRECT  **********                  
+083400*    ELSE                                                                 
+083500        MOVE BEF-USOC-LATA               TO  WCTR-LATA.                   
+083600*    END-IF.                                                              
+083700     PERFORM 5000-GET-LATA-NAME.                                          
+083800     MOVE ZEROES                         TO  WCTR-VC-HC.                  
+083900                                                                          
+084000******************************************************************        
+084100***                  2450-CREATE-ERROR-006                     ***        
+084200***                  *********************                     ***        
+084300******************************************************************        
+084400 2450-CREATE-ERROR-006.                                                   
+084500*ERR DISPLAY 'CLLI NOT FOUND IN LERG ' BEF-USOC-WIRE-CENTER               
+084600     MOVE SPACES                      TO  ERR-RECORD.                     
+084700     MOVE '006'                       TO  ERR-ERROR-CODE.                 
+084800     MOVE BEF-USOC-WIRE-CENTER        TO  ERR-CLLI.                       
+084900                                                                          
+085000******************************************************************        
+085100***                  2460-CREATE-ERROR-005                     ***        
+085200***                  *********************                     ***        
+085300******************************************************************        
+085400 2460-CREATE-ERROR-005.                                                   
+085500*ERR DISPLAY 'CANNOT LOOKUP ' BEF-USOC-MAIN.                              
+085600     MOVE SPACES            TO  ERR-RECORD.                               
+085700     MOVE '005'             TO  ERR-ERROR-CODE.                           
+085800     MOVE BEF-USOC-USOC     TO  ERR-USOC.                                 
+085900                                                                          
+086000******************************************************************        
+086100***                  2470-CREATE-ERROR-009                     ***        
+086200***                  *********************                     ***        
+086300******************************************************************        
+086400 2470-CREATE-ERROR-009.                                                   
+086500     MOVE SPACES            TO  ERR-RECORD.                               
+086600     MOVE '009'             TO  ERR-ERROR-CODE.                           
+086700     MOVE 'N'               TO  ERR-FP-ZERO-REV.                          
+086800     MOVE BEF-USOC-USOC     TO  ERR-FP-USOC.                              
+086900     MOVE BEF-USOC-CLASS-OF-SERVICE   TO  ERR-FP-COS.                     
+087000     MOVE BEF-USOC-REVENUE            TO  ERR-USOC-REVENUE.               
+087100******************************************************************        
+087200***                   5000-GET-LATA-NAME                       ***        
+087300***                   ******************                       ***        
+087400******************************************************************        
+087500 5000-GET-LATA-NAME.                                                      
+087600     SET LATA-NDX  TO  1.                                                 
+087700     SEARCH ALL WS050-LATA-ENTRY                                          
+087800       WHEN WS050-LATA-LATA (LATA-NDX) = BEF-USOC-LATA                    
+087900          MOVE WS050-LATA-LATA-NAME (LATA-NDX)  TO  WCTR-LATA-NAME        
+088000     END-SEARCH.                                                          
+088100     IF WCTR-LATA-NAME = SPACES                                           
+088200        MOVE 'NONE'  TO  WCTR-LATA-NAME                                   
+088300     END-IF.                                                              
+088400                                                                          
+088500******************************************************************        
+088600***                6000-WRITE-WCTR                             ***        
+088700***                ***************                             ***        
+088800******************************************************************        
+088900 6000-WRITE-WCTR.                                                         
+089000     MOVE 'E'  TO  WCTR-END-OF-REC-CHAR.                                  
+089100     WRITE O-WCTR-REC FROM WCTR-RECORD.                                   
+089200     ADD WS015-ONE  TO  WS020-WCTR-RECS-WRITTEN.                          
+089300                                                                          
+089400******************************************************************        
+089500***                6100-WRITE-USOC                             ***        
+089600***                ***************                             ***        
+089700******************************************************************        
+089800 6100-WRITE-USOC.                                                         
+089900     MOVE SPACES           TO  AFT-USOC-MAIN.                             
+090000     MOVE BEF-USOC-MAIN    TO  AFT-USOC-MAIN.                             
+090100     IF AFT-USOC-TAR = SPACES                                     0302201E
+090200        MOVE BEF-USOC-TAR1 TO  AFT-USOC-TAR                       0302201E
+090300     END-IF.                                                      0302201E
+090400                                                                          
+090500     WRITE O-USOC-REC    FROM  AFT-USOC-MAIN.                             
+090600                                                                          
+090700     ADD WS015-ONE         TO  WS020-USOC-RECS-WRITTEN.                   
+090800                                                                          
+090900     IF BEF-USOC-RECUR-NONRECUR-IND = 'N'                                 
+091000        AND BEF-USOC-INTER-INTRA-IND = 'X'                                
+091100       MOVE BEF-USOC-ACNA       TO  O-NRUSOC-ACNA                         
+091200       MOVE BEF-USOC-BAN        TO  O-NRUSOC-BAN                          
+091300       MOVE BEF-USOC-CLASS-OF-SERVICE                                     
+091400                                TO  O-NRUSOC-CLASS-OF-SERVICE             
+091500       MOVE BEF-USOC-USOC       TO  O-NRUSOC-USOC                         
+091600       MOVE BEF-USOC-REVENUE    TO  O-NRUSOC-REVENUE                      
+091700       MOVE BEF-USOC-BILL-DATE  TO  O-NRUSOC-BILL-DATE                    
+091800       MOVE BEF-USOC-RAO        TO  O-NRUSOC-RAO                          
+091900       MOVE BEF-USOC-STATE-CODE TO  O-NRUSOC-STATE-CODE                   
+092000       MOVE BEF-USOC-LATA       TO  O-NRUSOC-LATA                         
+092100       MOVE 'N'                 TO  O-NRUSOC-NR-IND                       
+092200       MOVE BEF-USOC-CIRCUIT    TO  O-NRUSOC-CIRCUIT                      
+092300       MOVE BEF-USOC-TAR1       TO  O-NRUSOC-TAR1                 0302201E
+092400       MOVE BEF-USOC-TAR2       TO  O-NRUSOC-TAR2                 0302201E
+092500       MOVE SPACES              TO  O-NRUSOC-FILLER               0302201E
+092600                                                                          
+092700       WRITE O-NRUSOC-REC                                                 
+092800                                                                          
+092900       ADD WS015-ONE            TO  WS020-NRUSOC-RECS-WRITTEN             
+093000     END-IF.                                                              
+093100                                                                          
+093200******************************************************************        
+093300***                6150-FLEXUSOC-TBL-LOOKUP                    ***        
+093400***                *************************                   ***        
+093500******************************************************************        
+093600 6150-FLEXUSOC-TBL-LOOKUP.                                                
+093700     MOVE 'N' TO BEF-USOC-FP-RATE-CAT.                                    
+093800     MOVE WS015-NO  TO  WS010-FLEXUSOC-TBL-MATCH-IND.                     
+093900     MOVE SPACES    TO  WS030-FLEX-LOOKUP-KEY.                            
+094000     MOVE WS015-NO  TO  WS010-FLEXUSOC-IND.                               
+094100     MOVE BEF-USOC-USOC TO  WS030-FLEX-LOOKUP-USOC.                       
+094200     MOVE BEF-USOC-CLASS-OF-SERVICE TO WS030-FLEX-LOOKUP-COS.             
+094300                                                                          
+094400     SET FLEXUSOC-NDX   TO  1.                                            
+094500     SEARCH ALL WS050-FLEXUSOC-ENTRY                                      
+094600      WHEN WS050-FLEXUSOC-TBL-KEY (FLEXUSOC-NDX) =                        
+094700                             WS030-FLEX-LOOKUP-KEY                        
+094800       MOVE WS015-YES  TO  WS010-FLEXUSOC-TBL-MATCH-IND                   
+094900       MOVE WS050-FLEXUSOC-TBL-RATE-CAT (FLEXUSOC-NDX) TO                 
+095000                                         BEF-USOC-FP-RATE-CAT             
+095100       MOVE WS050-FLEXUSOC-TBL-FLEX-IND (FLEXUSOC-NDX) TO                 
+095200                             WS010-FLEXUSOC-IND                           
+095300     END-SEARCH.                                                          
+095400                                                                          
+095500****   WRITE ERROR IF NO MATCH TO FLEX USOC TABLE  AND   ******           
+095600****   IF INTERSTATE, AND/OR ALL REVENUES ARE ZERO       ******           
+095700****   AND RECURRING                                     ******           
+095800****   EXCLUDE USOCS TDE**, TDW**, PE1** FROM ERROR      ******           
+095900                                                                          
+096000     IF BEF-USOC-USOC(1:3) = ('TDE' OR 'TDW' OR 'PE1')                    
+096100        NEXT SENTENCE                                                     
+096200     ELSE                                                                 
+096300                                                                          
+096400     IF NOT WS010-FLEXUSOC-TBL-MATCH AND                                  
+096500       (BEF-USOC-INTER-INTRA-IND = 'X' OR                                 
+096600        BEF-USOC-INTER-INTRA-IND = '0')                                   
+096700        AND BEF-USOC-RECUR-NONRECUR-IND = 'R'                             
+096800                                                                          
+096900        IF BEF-USOC-REVENUE = ZERO                                        
+097000           NEXT SENTENCE                                                  
+097100        ELSE                                                              
+097200           PERFORM 2470-CREATE-ERROR-009                                  
+097300           PERFORM 6200-WRITE-USOC-ERROR                                  
+097400        END-IF                                                            
+097500     END-IF                                                               
+097600                                                                          
+097700     END-IF.                                                              
+097800                                                                          
+097900                                                                          
+098000******************************************************************        
+098100***                6200-WRITE-USOC-ERROR                       ***        
+098200***                *********************                       ***        
+098300******************************************************************        
+098400 6200-WRITE-USOC-ERROR.                                                   
+098500     IF ERR-USOC-REVENUE NOT NUMERIC                                      
+098600         MOVE ZEROES TO ERR-USOC-REVENUE.                                 
+098700     IF ERR-ERROR-CODE NOT = '009'                                        
+098800         MOVE BEF-USOC-BILL-DATE  TO  ERR-BILL-DATE                       
+098900         MOVE BEF-USOC-BAN        TO  ERR-BAN                             
+099000         MOVE BEF-USOC-ACNA       TO  ERR-ACNA.                           
+099100     MOVE 00001               TO  ERR-COUNT.                              
+099200     MOVE 'E'                 TO  ERR-END-OF-REC-CHAR.                    
+099300     WRITE O-ERR-REC  FROM  ERR-RECORD.                                   
+099400     ADD WS015-ONE            TO  WS020-ERR-RECS-WRITTEN.                 
+099500                                                                          
+099600******************************************************************        
+099700***                9000-CLOSE-PROCESSING                       ***        
+099800***                *********************                       ***        
+099900******************************************************************        
+100000 9000-CLOSE-PROCESSING.                                                   
+100100     IF WS010-WRITE-NONE-WCTR                                             
+100200        INITIALIZE WCTR-RECORD                                            
+100300        MOVE 'NONE       '  TO  WCTR-WIRE-CENTER                          
+100400        MOVE 'NONE       '  TO  WCTR-WIRE-CENTER-8                        
+100500        MOVE 'NONE       '  TO  WCTR-ADDRESS                              
+100600        MOVE 'NO'           TO  WCTR-STATE                                
+100700        MOVE 'NO '          TO  WCTR-LATA                                 
+100800        MOVE 'UNKNOWN'      TO  WCTR-LATA-NAME                            
+100900        MOVE ZEROES         TO  WCTR-VC-HC                                
+101000        MOVE 'E'            TO  WCTR-END-OF-REC-CHAR                      
+101100        WRITE O-WCTR-REC FROM WCTR-RECORD                                 
+101200        ADD WS015-ONE       TO  WS020-WCTR-RECS-WRITTEN                   
+101300     END-IF.                                                              
+101400     IF WS010-WRITE-LPC-WCTR                                              
+101500        INITIALIZE WCTR-RECORD                                            
+101600        MOVE 'LPC        '  TO  WCTR-WIRE-CENTER                          
+101700        MOVE 'LPC        '  TO  WCTR-WIRE-CENTER-8                        
+101800        MOVE 'NONE       '  TO  WCTR-ADDRESS                              
+101900        MOVE 'NO'           TO  WCTR-STATE                                
+102000        MOVE 'NO '          TO  WCTR-LATA                                 
+102100        MOVE 'UNKNOWN'      TO  WCTR-LATA-NAME                            
+102200        MOVE ZEROES         TO  WCTR-VC-HC                                
+102300        MOVE 'E'            TO  WCTR-END-OF-REC-CHAR                      
+102400        WRITE O-WCTR-REC FROM WCTR-RECORD                                 
+102500        ADD WS015-ONE       TO  WS020-WCTR-RECS-WRITTEN                   
+102600     END-IF.                                                              
+102700                                                                          
+102800     DISPLAY '***** DC08K12 JOB STATISTICS *****'.                        
+102900     DISPLAY ' NUM OF IN USOC RECS:    ' WS020-USOC-RECS-READ.            
+103000     DISPLAY ' NUMBER OF USOC RECS:    ' WS020-USOC-RECS-WRITTEN.         
+103100     DISPLAY ' NUMBER OF WCTR RECS:    ' WS020-WCTR-RECS-WRITTEN.         
+103200                                                                          
+103300     CLOSE I-USOC-FILE.                                                   
+103400     CLOSE I-LERG-FILE.                                                   
+103500     CLOSE I-CITY-FILE.                                                   
+103600     CLOSE I-LATA-FILE.                                                   
+103700     CLOSE O-USOC-FILE.                                                   
+103800     CLOSE O-NRUSOC-FILE.                                                 
+103900     CLOSE O-WCTR-FILE.                                                   
+104000     CLOSE O-ERR-FILE.                                                    
+104100                                                                          
+104200******************************************************************        
+104300*   END OF PROGRAM DC08K12                                                
+104400******************************************************************        
+

@@ -1,0 +1,414 @@
+                                                                        09/08/05
+                                                                        DC08A002
+                                                                           LV005
+00001  IDENTIFICATION DIVISION.                                         09/08/05
+00002  PROGRAM-ID.    DC08A002.                                         DC08A002
+00003  AUTHOR.        CHRIS MAGEE.                                         LV005
+00004  INSTALLATION.  BELLSOUTH SERVICES.                               DC08A002
+00005  DATE-WRITTEN.  OCT 31, 2001.                                     DC08A002
+00006  DATE-COMPILED. DATE-WILL-BE-SUPPLIED-BY-OS.                      DC08A002
+00007 *-----------------------------------------------------------      DC08A002
+00008 *   NOT FOR DISCLOSURE OUTSIDE THE BELLSOUTH COMPANIES            DC08A002
+00009 *-----------------------------------------------------------      DC08A002
+00010 *                                                                 DC08A002
+00011 *  OBJECTIVE: READ INPUT FILE, DETERMINE IF RECORD IS A BDT OR    DC08A002
+00012 *             CSR FILE.  DETERMINE IF DAILY FILE IS VERSION       DC08A002
+00013 *             350, 'OLD' OR A 360, 'NEW' FORMAT.                  DC08A002
+00014 *             IF DAILY FILE IS A 350 FORMAT, CONVERT ALL          DC08A002
+00015 *             FORMAT: 40151000 RECORDS TO THE 360 FORMAT.         DC08A002
+00016 *             IF DAILY FILE IS A 360 FORMAT, WRITE ALL RECORDS    DC08A002
+00017 *             JUST AS THEY ARE READ.                              DC08A002
+00018 *                                                                 DC08A002
+00019 *  INPUT:      INFILE  - MP07PUD OLD OR NEW FORMAT                DC08A002
+00020 *  OUTPUT      OUTFILE - MP07PUD NEW FORMAT                       DC08A002
+00021 *                                                                 DC08A002
+00022 *  CALLED PROGRAMS:                                               DC08A002
+00023 *         SN01AAB - STANDARD ABEND ROUTINE                        DC08A002
+00024 *                                                                 DC08A002
+00025 *-----------------------------------------------------------      DC08A002
+00026 *  USER ABEND CODES:                                              DC08A002
+00027 *-----------------------------------------------------------      DC08A002
+00028 *       3501 - INVALID DATA FORMAT                                DC08A002
+00029 *-----------------------------------------------------------      DC08A002
+00030 *                  HISTORY OF PROGRAM                             DC08A002
+00031 *  DATE      ID      CHANGES                                      DC08A002
+00032 *  10/31/01  CMAGEE  INITIAL DESIGN                               DC08A002
+00033 *   7/28/05  CMAGEE  BLANKING OUT CHARACTERS 4 AND 5 FOR EVERY    DC08A002
+00034 *                    RECORD - MAKING THE ACNA A 3-CHARACTER       DC08A002
+00035 *                    RECORD.                                      DC08A002
+00036 *-----------------------------------------------------------      DC08A002
+00037  ENVIRONMENT DIVISION.                                            DC08A002
+00038  CONFIGURATION SECTION.                                           DC08A002
+00039  SOURCE-COMPUTER. IBM-370.                                        DC08A002
+00040  OBJECT-COMPUTER. IBM-370.                                        DC08A002
+00041  SPECIAL-NAMES.                                                   DC08A002
+00042      C01 IS TOP-OF-PAGE.                                          DC08A002
+00043                                                                   DC08A002
+00044  INPUT-OUTPUT SECTION.                                            DC08A002
+00045  FILE-CONTROL.                                                    DC08A002
+00046      SELECT INFILE ASSIGN TO INFILE                               DC08A002
+00047             FILE STATUS IS FILE-STATUS.                           DC08A002
+00048      SELECT OUTFILE ASSIGN TO OUTFILE                             DC08A002
+00049             FILE STATUS IS FILE-STATUS.                           DC08A002
+00050                                                                   DC08A002
+00051  DATA DIVISION.                                                   DC08A002
+00052  FILE SECTION.                                                    DC08A002
+00053  FD  INFILE  LABEL RECORDS ARE STANDARD                           DC08A002
+00054              RECORDING MODE F                                     DC08A002
+00055              RECORD CONTAINS 225 CHARACTERS                       DC08A002
+00056              BLOCK  CONTAINS 0 CHARACTERS                         DC08A002
+00057              DATA RECORD IS INREC.                                DC08A002
+00058  01  INREC   PIC X(225).                                          DC08A002
+00059                                                                   DC08A002
+00060  FD  OUTFILE LABEL RECORDS ARE STANDARD                           DC08A002
+00061              RECORDING MODE F                                     DC08A002
+00062              RECORD CONTAINS 225 CHARACTERS                       DC08A002
+00063              BLOCK  CONTAINS 0 CHARACTERS                         DC08A002
+00064              DATA RECORD IS OUTREC.                               DC08A002
+00065  01  OUTREC  PIC X(225).                                          DC08A002
+00066                                                                   DC08A002
+00067  WORKING-STORAGE SECTION.                                         DC08A002
+00068  01  CONSTANTS.                                                   DC08A002
+00069      05  N              PIC X     VALUE 'N'.                      DC08A002
+00070      05  Y              PIC X     VALUE 'Y'.                      DC08A002
+00071                                                                   DC08A002
+00072  01  COUNTERS.                                                    DC08A002
+00073      05  HDR-CTR        PIC 9(4)  VALUE 0.                        DC08A002
+00074      05  BAT-CTR        PIC 9(8)  VALUE 0.                        DC08A002
+00075          88  SECOND-REC           VALUE 2.                        DC08A002
+00076      05  IN-CTR         PIC 9(8)  VALUE 0.                        DC08A002
+00077      05  350-CTR        PIC 9(4)  VALUE 0.                        DC08A002
+00078      05  360-CTR        PIC 9(4)  VALUE 0.                        DC08A002
+00079      05  OUT-CTR        PIC 9(8)  VALUE 0.                        DC08A002
+00080      05  CONVERTED      PIC 9(8)  VALUE 0.                        DC08A002
+00081      05  BLANK-CTR      PIC 9(8)  VALUE 0.                        DC08A002
+00082                                                                   DC08A002
+00083  01  INDICATORS.                                                  DC08A002
+00084      05  INFILE-STAT        PIC X     VALUE 'N'.                  DC08A002
+00085          88  INFILE-EOF               VALUE 'Y'.                  DC08A002
+00086          88  NOT-EOF                  VALUE 'N'.                  DC08A002
+00087      05  V350-SW            PIC X     VALUE 'N'.                  DC08A002
+00088          88  V350                     VALUE 'Y'.                  DC08A002
+00089      05  OUTREC1-SW         PIC X     VALUE 'N'.                  DC08A002
+00090          88  OUTREC1-ON               VALUE 'Y'.                  DC08A002
+00091                                                                   DC08A002
+00092  01  FILE-STATUS.                                                 DC08A002
+00093        05  IND-FILE-STATUS.                                       DC08A002
+00094            10  IND-FILE-STATUS-POS1   PIC X.                      DC08A002
+00095                88  IND-STATUS-OK      VALUES ARE '0' THRU '1'.    DC08A002
+00096                88  IND-STATUS-BAD     VALUES ARE '2' THRU '9'.    DC08A002
+00097            10  IND-FILE-STATUS-POS2   PIC X.                      DC08A002
+00098                                                                   DC08A002
+00099  01  DISPLAY-MSGS.                                                DC08A002
+00100      05  HD1.                                                     DC08A002
+00101          10  FILLER PIC X  VALUE ' '.                             DC08A002
+00102          10  FILLER PIC X(30) VALUE ' '.                          DC08A002
+00103          10  FILLER PIC X(22) VALUE 'MONTHLY REFORMAT'.           DC08A002
+00104      05  AST.                                                     DC08A002
+00105          10  AST1   PIC X     VALUE '1'.                          DC08A002
+00106          10  FILLER PIC X(20) VALUE '********************'.       DC08A002
+00107          10  FILLER PIC X(20) VALUE '********************'.       DC08A002
+00108          10  FILLER PIC X(20) VALUE '********************'.       DC08A002
+00109          10  FILLER PIC X(18) VALUE '******************'.         DC08A002
+00110      05  HD2.                                                     DC08A002
+00111          10  FILLER PIC X     VALUE ' '.                          DC08A002
+00112          10  FILLER PIC X(30) VALUE ' '.                          DC08A002
+00113          10  FILLER PIC X(18) VALUE 'DC08A002 COMPLETED'.         DC08A002
+00114      05  PL1.                                                     DC08A002
+00115          10  FILLER PIC X(3)  VALUE ' '.                          DC08A002
+00116          10  FILLER PIC X(7)  VALUE 'BATCH: '.                    DC08A002
+00117          10  PL1A   PIC Z,ZZZBBB.                                 DC08A002
+00118          10  FILLER PIC X(13) VALUE '2ND-RECTYPE: '.              DC08A002
+00119          10  PL1B   PIC X(8)BBB.                                  DC08A002
+00120          10  FILLER PIC X(9)  VALUE 'VERSION: '.                  DC08A002
+00121          10  PL1C   PIC X(3)BBB.                                  DC08A002
+00122          10  FILLER PIC X(7)  VALUE 'COUNT: '.                    DC08A002
+00123          10  PCOUNT PIC ZZ,ZZZ,ZZ9.                               DC08A002
+00124      05  PL2.                                                     DC08A002
+00125          10  FILLER  PIC X(44) VALUE ' '.                         DC08A002
+00126          10  PL2A    PIC X(18)BB.                                 DC08A002
+00127          10  PCOUNT2 PIC ZZ,ZZZ,ZZ9.                              DC08A002
+00128                                                                   DC08A002
+00129  01  WREC.                                                        DC08A002
+00130      05  WREC1                 PIC X(225).                        DC08A002
+00131      05  WRECD                 REDEFINES WREC1.                   DC08A002
+00132          10  WRECD1            PIC X(75).                         DC08A002
+00133          10  WRECD2            PIC X(75).                         DC08A002
+00134          10  WRECD3            PIC X(75).                         DC08A002
+00135                                                                   DC08A002
+00136      05  WREC2                 REDEFINES WREC1.                   DC08A002
+00137          10  WREC2A            PIC X(08).                         DC08A002
+00138              88  R40151000         VALUE '40151000'.              DC08A002
+00139          10  WREC2A-RE         REDEFINES WREC2A.                  DC08A002
+00140              15  WHEAD         PIC X(03).                         DC08A002
+00141                  88  HEADER-REC    VALUE '000'.                   DC08A002
+00142              15  FILLER        PIC X(05).                         DC08A002
+00143          10  WREC2B-RE         REDEFINES WREC2A.                  DC08A002
+00144              15  WTYPE         PIC X(06).                         DC08A002
+00145                  88  TRAILER-REC   VALUE '999999'.                DC08A002
+00146                  88  BDT           VALUE '100101'.                DC08A002
+00147                  88  CSR           VALUE '400101'.                DC08A002
+00148              15  FILLER        PIC X(02).                         DC08A002
+00149          10  FILLER            PIC X(74).                         DC08A002
+00150          10  WVERSION          PIC X(03).                         DC08A002
+00151              88  VER350            VALUE '350'.                   DC08A002
+00152              88  VER360            VALUE '360'.                   DC08A002
+00153          10  FILLER            PIC X(140).                        DC08A002
+00154                                                                   DC08A002
+00155      05  WREC3                 REDEFINES WREC1.                   DC08A002
+00156          10  WREC3A.                                              DC08A002
+00157              15  REC-IDENT-CSRUSOC.                               DC08A002
+00158                  20  REC-CATG-CSRUSOC           PIC XX.           DC08A002
+00159                  20  REC-GROUP-CSRUSOC          PIC XX.           DC08A002
+00160                  20  REC-TYPE-CSRUSOC           PIC XX.           DC08A002
+00161              15  RECORD-ID-SUFFIX-CSRUSOC       PIC 99.           DC08A002
+00162              15  SUFFIX-REC-IND-CSRUSOC         PIC 9.            DC08A002
+00163              15  CUST-IDENT-CSRUSOC.                              DC08A002
+00164                  20  CUST-IDENT-CSRUSOC1        PIC X(3).         DC08A002
+00165                  20  CUST-IDENT-CSRUSOC2        PIC X(2).         DC08A002
+00166              15  BILL-DATE-W-CC-CSRUSOC.                          DC08A002
+00167                  20  BILL-CC-CSRUSOC            PIC XX.           DC08A002
+00168                  20  BILL-DATE-CSRUSOC.                           DC08A002
+00169                      25  BILL-YY-CSRUSOC        PIC XX.           DC08A002
+00170                      25  BILL-MM-CSRUSOC        PIC XX.           DC08A002
+00171                      25  BILL-DD-CSRUSOC        PIC XX.           DC08A002
+00172              15  BILLING-NUM-CSRUSOC            PIC X(10).        DC08A002
+00173              15  CUST-CODE-CSRUSOC              PIC XXX.          DC08A002
+00174              15  PACK-SEQ-NUM-CSRUSOC           PIC 9(4).         DC08A002
+00175              15  RECORD-SEQ-NUM-CSRUSOC         PIC 9(9).         DC08A002
+00176              15  BOC-RATCHET-IND-CSRUSOC        PIC X.            DC08A002
+00177              15  SPP-IND-CSRUSOC                PIC X.            DC08A002
+00178              15  FILLER                         PIC X(11).        DC08A002
+00179              15  SED-DATE-W-CC-CSRUSOC.                           DC08A002
+00180                  20  SED-DATE-CC-CSRUSOC        PIC XX.           DC08A002
+00181                  20  SED-DATE-CSRUSOC.                            DC08A002
+00182                      25  SED-DATE-YY-CSRUSOC    PIC XX.           DC08A002
+00183                      25  SED-DATE-MM-CSRUSOC    PIC XX.           DC08A002
+00184                      25  SED-DATE-DD-CSRUSOC    PIC XX.           DC08A002
+00185          10  USOC-QUANTITY-CSRUSOC              PIC 9(5).         DC08A002
+00186                                                                   DC08A002
+00187          10  WREC3B.                                              DC08A002
+00188              15  USOC-CSRUSOC                   PIC X(5).         DC08A002
+00189              15  FID-DATA-CSRUSOC.                                DC08A002
+00190                  20  FID-DATA1-CSRUSOC          PIC X(30).        DC08A002
+00191                  20  FID-DATA2-CSRUSOC          PIC X(30).        DC08A002
+00192                  20  FID-DATA3-CSRUSOC          PIC X(30).        DC08A002
+00193                  20  FID-DATA4-CSRUSOC          PIC X(30).        DC08A002
+00194              15  FID-CONT-IND-CSRUSOC           PIC X.            DC08A002
+00195          10  TAX-FILLER.                                          DC08A002
+00196              15  TAX-CODES-CSRUSOC.                               DC08A002
+00197                  20  TAX-CODE-FED-CSRUSOC       PIC X.            DC08A002
+00198                  20  TAX-CODE-STATE-CSRUSOC     PIC X.            DC08A002
+00199                  20  TAX-CODE-CITY-CSRUSOC      PIC X.            DC08A002
+00200                  20  TAX-CODE-CNTY-CSRUSOC      PIC X.            DC08A002
+00201                  20  TAX-CODE-ST-SALES-CSRUSOC  PIC X.            DC08A002
+00202                  20  TAX-CODE-LOC-SALES-CSRUSOC PIC X.            DC08A002
+00203                  20  TAX-CODE-SURCHARGE-CSRUSOC PIC X.            DC08A002
+00204                  20  TAX-CODE-FRANCHISE-CSRUSOC PIC X.            DC08A002
+00205                  20  TAX-CODE-OTHER-CSRUSOC     PIC X.            DC08A002
+00206                                                                   DC08A002
+00207          10  WREC3C.                                              DC08A002
+00208              15  CLASS-OF-SERVICE-USOC-IND      PIC X.            DC08A002
+00209              15  STATE-IND-CSRUSOC              PIC XX.           DC08A002
+00210              15  STATE-LVL-CO-CODE-CSRUSOC      PIC X(4).         DC08A002
+00211 ***          15  USOC-TAX-CONT-IND-CSRUSOC      PIC X.            DC08A002
+00212              15  ACT-DATE-W-CC-CSRUSOC.                           DC08A002
+00213                  20  ACT-CC-CSRUSOC             PIC XX.           DC08A002
+00214                  20  ACT-DATE-CSRUSOC.                            DC08A002
+00215                      25  ACT-YY-CSRUSOC         PIC XX.           DC08A002
+00216                      25  ACT-MM-CSRUSOC         PIC XX.           DC08A002
+00217                      25  ACT-DD-CSRUSOC         PIC XX.           DC08A002
+00218              15  ACTIVITY-IND-CSRUSOC           PIC X.            DC08A002
+00219                                                                   DC08A002
+00220  01  OUTREC1.                                                     DC08A002
+00221      05  OUTREC1A                       PIC X(69).                DC08A002
+00222 *    05  REC-IDENT-CSRUSOC.                                       DC08A002
+00223 *        10  REC-CATG-CSRUSOC           PIC XX.                   DC08A002
+00224 *        10  REC-GROUP-CSRUSOC          PIC XX.                   DC08A002
+00225 *        10  REC-TYPE-CSRUSOC           PIC XX.                   DC08A002
+00226 *    05  RECORD-ID-SUFFIX-CSRUSOC       PIC 99.                   DC08A002
+00227 *    05  SUFFIX-REC-IND-CSRUSOC         PIC 9.                    DC08A002
+00228 *    05  CUST-IDENT-CSRUSOC             PIC X(5).                 DC08A002
+00229 *    05  BILL-DATE-W-CC-CSRUSOC.                                  DC08A002
+00230 *        10  BILL-CC-CSRUSOC            PIC XX.                   DC08A002
+00231 *        10  BILL-DATE-CSRUSOC.                                   DC08A002
+00232 *            15  BILL-YY-CSRUSOC        PIC XX.                   DC08A002
+00233 *            15  BILL-MM-CSRUSOC        PIC XX.                   DC08A002
+00234 *            15  BILL-DD-CSRUSOC        PIC XX.                   DC08A002
+00235 *    05  BILLING-NUM-CSRUSOC            PIC X(10).                DC08A002
+00236 *    05  CUST-CODE-CSRUSOC              PIC XXX.                  DC08A002
+00237 *    05  PACK-SEQ-NUM-CSRUSOC           PIC 9(4).                 DC08A002
+00238 *    05  RECORD-SEQ-NUM-CSRUSOC         PIC 9(9).                 DC08A002
+00239 *    05  BOC-RATCHET-IND-CSRUSOC        PIC X.                    DC08A002
+00240 *    05  SPP-IND-CSRUSOC                PIC X.                    DC08A002
+00241 *    05  FILLER                         PIC X(11).                DC08A002
+00242 *    05  SED-DATE-W-CC-CSRUSOC.                                   DC08A002
+00243 *        10  SED-DATE-CC-CSRUSOC        PIC XX.                   DC08A002
+00244 *        10  SED-DATE-CSRUSOC.                                    DC08A002
+00245 *            15  SED-DATE-YY-CSRUSOC    PIC XX.                   DC08A002
+00246 *            15  SED-DATE-MM-CSRUSOC    PIC XX.                   DC08A002
+00247 *            15  SED-DATE-DD-CSRUSOC    PIC XX.                   DC08A002
+00248                                                                   DC08A002
+00249      05  USOC-QUANTITY-CSRUSOC-OUT      PIC 9(6).                 DC08A002
+00250      05  FILLER                         PIC XX  VALUE SPACES.     DC08A002
+00251                                                                   DC08A002
+00252      05  OUTREC1B                       PIC X(126).               DC08A002
+00253 *    05  USOC-CSRUSOC                   PIC X(5).                 DC08A002
+00254 *    05  FID-DATA-CSRUSOC.                                        DC08A002
+00255 *        10  FID-DATA1-CSRUSOC          PIC X(30).                DC08A002
+00256 *        10  FID-DATA2-CSRUSOC          PIC X(30).                DC08A002
+00257 *        10  FID-DATA3-CSRUSOC          PIC X(30).                DC08A002
+00258 *        10  FID-DATA4-CSRUSOC          PIC X(30).                DC08A002
+00259 *    05  FID-CONT-IND-CSRUSOC           PIC X.                    DC08A002
+00260      05  FILLER                         PIC X(6) VALUE SPACES.    DC08A002
+00261                                                                   DC08A002
+00262      05  OUTREC1C                       PIC X(16).                DC08A002
+00263 *    05  CLASS-OF-SERVICE-USOC-IND      PIC X.                    DC08A002
+00264 *    05  STATE-IND-CSRUSOC              PIC XX.                   DC08A002
+00265 *    05  STATE-LVL-CO-CODE-CSRUSOC      PIC X(4).                 DC08A002
+00266 ***  05  USOC-TAX-CONT-IND-CSRUSOC      PIC X.                    DC08A002
+00267 *    05  ACT-DATE-W-CC-CSRUSOC.                                   DC08A002
+00268 *        10  ACT-CC-CSRUSOC             PIC XX.                   DC08A002
+00269 *        10  ACT-DATE-CSRUSOC.                                    DC08A002
+00270 *            15  ACT-YY-CSRUSOC         PIC XX.                   DC08A002
+00271 *            15  ACT-MM-CSRUSOC         PIC XX.                   DC08A002
+00272 *            15  ACT-DD-CSRUSOC         PIC XX.                   DC08A002
+00273 *    05  ACTIVITY-IND-CSRUSOC           PIC X.                    DC08A002
+00274  01  ORECD             REDEFINES OUTREC1.                         DC08A002
+00275      05  ORECD1        PIC X(75).                                 DC08A002
+00276      05  ORECD2        PIC X(75).                                 DC08A002
+00277      05  ORECD3        PIC X(75).                                 DC08A002
+00278                                                                   DC08A002
+00279 *-----------------------------------------------------------      DC08A002
+00280 *  PROCEDURE DIVISION                                             DC08A002
+00281 *-----------------------------------------------------------      DC08A002
+00282  PROCEDURE DIVISION.                                              DC08A002
+00283  0000-MAIN.                                                       DC08A002
+00284                                                                   DC08A002
+00285      DISPLAY AST.                                                 DC08A002
+00286      MOVE ' ' TO AST1.                                            DC08A002
+00287      DISPLAY HD1.                                                 DC08A002
+00288      DISPLAY AST.                                                 DC08A002
+00289      OPEN INPUT  INFILE.                                          DC08A002
+00290      OPEN OUTPUT OUTFILE.                                         DC08A002
+00291                                                                   DC08A002
+00292      READ INFILE INTO WREC AT END MOVE Y TO INFILE-STAT.          DC08A002
+00293      IF NOT-EOF PERFORM 1000-PROCESS UNTIL INFILE-EOF.            DC08A002
+00294                                                                   DC08A002
+00295      PERFORM 9000-RESULTS.                                        DC08A002
+00296                                                                   DC08A002
+00297      GOBACK.                                                      DC08A002
+00298                                                                   DC08A002
+00299 *-----------------------------------------------------------      DC08A002
+00300 *  PROCESS DATA                                                   DC08A002
+00301 *-----------------------------------------------------------      DC08A002
+00302  1000-PROCESS.                                                    DC08A002
+00303                                                                   DC08A002
+00304      ADD 1 TO BAT-CTR.                                            DC08A002
+00305      MOVE N TO OUTREC1-SW.                                        DC08A002
+00306                                                                   DC08A002
+00307      IF (HEADER-REC OR TRAILER-REC)                               DC08A002
+00308          PERFORM 2000-HEADER-TRAILER                              DC08A002
+00309      ELSE                                                         DC08A002
+00310                                                                   DC08A002
+00311 *** CHECK THE 4TH AND 5TH CHARACTER OF THE GAC/ACNA.              DC08A002
+00312         PERFORM 2000-CHECK-ACNA-4-5                               DC08A002
+00313 *** 7/28/05 - C.MAGEE                                             DC08A002
+00314                                                                   DC08A002
+00315         IF SECOND-REC                                             DC08A002
+00316              PERFORM 2000-CHECK-RECORD2                           DC08A002
+00317         ELSE IF V350                                              DC08A002
+00318              PERFORM 3000-CHECK-RECTYPE.                          DC08A002
+00319                                                                   DC08A002
+00320      IF OUTREC1-ON                                                DC08A002
+00321            WRITE OUTREC FROM OUTREC1                              DC08A002
+00322      ELSE  WRITE OUTREC FROM WREC1.                               DC08A002
+00323      ADD 1 TO OUT-CTR.                                            DC08A002
+00324                                                                   DC08A002
+00325      READ INFILE INTO WREC AT END MOVE Y TO INFILE-STAT.          DC08A002
+00326                                                                   DC08A002
+00327 *-----------------------------------------------------------      DC08A002
+00328 *  CHECK ACNA                                                     DC08A002
+00329 *-----------------------------------------------------------      DC08A002
+00330  2000-CHECK-ACNA-4-5.                                             DC08A002
+00331 *** 7/28/05 - C.MAGEE                                             DC08A002
+00332 *** IF NOT ALREADY = SPACES, BLANK OUT THE 4TH AND 5TH            DC08A002
+00333 *** CHARACTER OF THE GAC/ACNA.                                    DC08A002
+00334                                                                   DC08A002
+00335      IF CUST-IDENT-CSRUSOC2 NOT = SPACES                          DC08A002
+00336         ADD 1 TO BLANK-CTR                                        DC08A002
+00337         MOVE SPACES TO CUST-IDENT-CSRUSOC2.                       DC08A002
+00338                                                                   DC08A002
+00339 *-----------------------------------------------------------      DC08A002
+00340 *  CHECK VERSION                                                  DC08A002
+00341 *-----------------------------------------------------------      DC08A002
+00342  2000-HEADER-TRAILER.                                             DC08A002
+00343                                                                   DC08A002
+00344      IF HEADER-REC                                                DC08A002
+00345         ADD 1 TO HDR-CTR                                          DC08A002
+00346         MOVE HDR-CTR TO PL1A                                      DC08A002
+00347      ELSE                                                         DC08A002
+00348         ADD  BAT-CTR TO IN-CTR                                    DC08A002
+00349         MOVE BAT-CTR TO PCOUNT                                    DC08A002
+00350         MOVE 0 TO BAT-CTR                                         DC08A002
+00351         DISPLAY PL1.                                              DC08A002
+00352                                                                   DC08A002
+00353 *-----------------------------------------------------------      DC08A002
+00354 *  2000-CHECK-RECORD2                                             DC08A002
+00355 *-----------------------------------------------------------      DC08A002
+00356  2000-CHECK-RECORD2.                                              DC08A002
+00357                                                                   DC08A002
+00358      MOVE WREC2A   TO PL1B.                                       DC08A002
+00359      MOVE WVERSION TO PL1C.                                       DC08A002
+00360      MOVE N        TO V350-SW.                                    DC08A002
+00361                                                                   DC08A002
+00362      IF CSR                                                       DC08A002
+00363         IF VER350  ADD 1 TO 350-CTR                               DC08A002
+00364                    MOVE Y TO V350-SW                              DC08A002
+00365         ELSE                                                      DC08A002
+00366         IF VER360  ADD 1 TO 360-CTR.                              DC08A002
+00367                                                                   DC08A002
+00368 *-----------------------------------------------------------      DC08A002
+00369 *  SET RECORD TYPE                                                DC08A002
+00370 *-----------------------------------------------------------      DC08A002
+00371  3000-CHECK-RECTYPE.                                              DC08A002
+00372                                                                   DC08A002
+00373      IF R40151000                                                 DC08A002
+00374         MOVE Y TO OUTREC1-SW                                      DC08A002
+00375         ADD 1 TO CONVERTED                                        DC08A002
+00376         MOVE WREC3A TO OUTREC1A                                   DC08A002
+00377         MULTIPLY USOC-QUANTITY-CSRUSOC BY 1                       DC08A002
+00378           GIVING USOC-QUANTITY-CSRUSOC-OUT                        DC08A002
+00379         MOVE WREC3B TO OUTREC1B                                   DC08A002
+00380         MOVE WREC3C TO OUTREC1C.                                  DC08A002
+00381                                                                   DC08A002
+00382 *-----------------------------------------------------------      DC08A002
+00383 *  RESULTS                                                        DC08A002
+00384 *-----------------------------------------------------------      DC08A002
+00385  9000-RESULTS.                                                    DC08A002
+00386                                                                   DC08A002
+00387      CLOSE INFILE OUTFILE.                                        DC08A002
+00388      DISPLAY ' '.                                                 DC08A002
+00389      MOVE '      RECORDS READ' TO PL2A.                           DC08A002
+00390      MOVE IN-CTR               TO PCOUNT2.                        DC08A002
+00391      DISPLAY PL2.                                                 DC08A002
+00392      MOVE '     BLANKED ACNAS' TO PL2A.                           DC08A002
+00393      MOVE BLANK-CTR            TO PCOUNT2.                        DC08A002
+00394      DISPLAY PL2.                                                 DC08A002
+00395      MOVE '   VER 350 BATCHES' TO PL2A.                           DC08A002
+00396      MOVE 350-CTR              TO PCOUNT2.                        DC08A002
+00397      DISPLAY PL2.                                                 DC08A002
+00398      MOVE '   VER 360 BATCHES' TO PL2A.                           DC08A002
+00399      MOVE 360-CTR              TO PCOUNT2.                        DC08A002
+00400      DISPLAY PL2.                                                 DC08A002
+00401      MOVE 'VER 350S CONVERTED' TO PL2A.                           DC08A002
+00402      MOVE CONVERTED            TO PCOUNT2.                        DC08A002
+00403      DISPLAY PL2.                                                 DC08A002
+00404      MOVE '   RECORDS WRITTEN' TO PL2A.                           DC08A002
+00405      MOVE OUT-CTR              TO PCOUNT2.                        DC08A002
+00406      DISPLAY PL2.                                                 DC08A002
+00407      DISPLAY ' '.                                                 DC08A002
+00408      DISPLAY HD2.                                                 DC08A002
+00409                                                                   DC08A002
+00410 ******************** END OF PROGRAM DC08A002 ******************   DC08A002
+  

@@ -1,0 +1,1938 @@
+                                                                        05/21/07
+                                                                        DC08K132
+                                                                           LV045
+000100 IDENTIFICATION DIVISION.                                                 
+000200 PROGRAM-ID.    DC08K132.                                                 
+000300 AUTHOR.  PATTY BOWMAN.                                                   
+000400 INSTALLATION.  BELLSOUTH.                                                
+000500 DATE-WRITTEN.  FEB 2003.                                                 
+000600 DATE-COMPILED.                                                           
+000700                                                                          
+000800********************* N O T I C E ********************************        
+000900*     NOT FOR DISCLOSURE OUTSIDE THE BELLSOUTH COMPANIES         *        
+001000*     EXCEPT UNDER WRITTEN AGREEMENT                             *        
+001100******************************************************************        
+001200* OBJECTIVES:  THIS PROGRAM COUNTS THE NUMBER OF RECORDS         *        
+001300*   AND TOTAL REVENUES ON IBS FILES CREATED IN THE ACAD-B        *        
+001400*   EXTRACT PROCESS.  IT THEN CREATES A FILE TO EMAIL TO         *        
+001500*   INTERESTED PARTIES.                                          *        
+001600*                                                                *        
+001700* INPUT:  DC08?.PFK13.BANSUM2                                    *        
+001800*         DC08?.PFK13.BNAFILE2                                   *        
+001900*         DC08?.PFK13.MISCBIL2                                   *        
+002000*         DC08?.PFK13.STATSUM2                                   *        
+002100*         DC08?.PFK13.USGDET2                                    *        
+002200*         DC08?.PFK13.USGSTAT2                                   *        
+002300*         DC08?.PFK13.USOCDET2                                   *        
+002400*         DC08?.PFK13.BILLDTE2                                   *        
+002500*         DC08?.PFK10.IBSRAO                                     *        
+002600*                                                                *        
+002700* OUTPUT: DC08?.PFK13.IBSEMAIL                                   *        
+002800*         DC08?.PFK13.PERDCRIS                                   *        
+002900*                                                                *        
+003000* RETURN CODES:                                                  *        
+003100*   1016 - More than 99 BILLDATE records read                    *        
+003200*   1020 - No BILLDATE records found                             *        
+003300*   1045 - Missing Bill Period for an RAO                        *        
+003400*   1052 - Zero records found on one of the ACAD-B load files    *        
+003500*          verified in this program                              *        
+003600*   ALL OF THESE ERROR CODES ARE COMMENTED OUT FOR NOW.          *        
+003700*                                                                *        
+003800******************************************************************        
+003900************* M O D I F I C A T I O N  L O G *********************        
+004000*                                                                *        
+004100* 04/03  PWB WR#0209243-E                                        *        
+004200*            INITIAL IMPLEMENTATION                              *        
+004300* 06/03  PWB WR#0303041-E                                        *        
+004400*            INCREASED MONTHS-TO-EXPIRE FIELD ON USOC DETAIL     *        
+004500*            RECORD FROM 2 TO 3 DIGITS                           *        
+004600* 07/03  PWB WR#0306261-E                                        *        
+004700*            REMOVED FIELDS FROM IBS USOC DETAIL RECORD          *        
+004800* 08/03  PWB WR#0308053-E                                        *        
+004900*            REMOVED SED, CIRCUIT LOC, CIRCUIT ID FROM USOC RCD  *        
+005000* 04/04  PWB WR#0309111-E                                        *        
+005100*            ADDED MSNS-INDICATOR TO MISCELLANEOUS BILL RECORD   *        
+005200* 06/06  PWB WR#02924                                            *        
+005300*            CHANGE BNA FILE LENGTH FROM 187 TO 200              *        
+005400* 2007/01 cds wr-03045                                           *wr03045 
+005500*            ADDED FIELDS TO USOC, MISCELLANEOUS, & USAGE FILES  *wr03045 
+005610* 2007/05 cds wr-03125                                           *wr03125 
+005620*            chg logic when creating cris_period load file in    *wr03125 
+005630*            4000- to use 29 instead of 28 as the last bill      *wr03125 
+005640*            period in the month.                                *wr03125 
+005660* 2007/05 CDS WR-03175 (ADD NEW FIELDS:)                         *WR03175 
+005670*   USOC:                                                        *WR03175 
+005680*            INCREASE I-USOCDET-REC FROM 156 TO 176              *WR03175 
+005681*            ADD ETN AND WTN TO USOC-RECORD                      *WR03175 
+005682*   USG:                                                         *WR03175 
+005690*            INCREASE I-USGDET-REC FROM 122 TO 124.              *WR03175 
+005691*            EXPANDED USG-RATE-AMOUNT FOR SV9(9) TO S9(4)V9(9)   *WR03175 
+005692*   MISC BILL:                                                   *WR03175 
+005693*            ADD TN (AND REDUCE FILLER)                          *WR03175 
+005700******************************************************************        
+005800                                                                          
+005900 ENVIRONMENT DIVISION.                                                    
+006000 CONFIGURATION SECTION.                                                   
+006100 OBJECT-COMPUTER. IBM-370.                                                
+006200 INPUT-OUTPUT SECTION.                                                    
+006300 FILE-CONTROL.                                                            
+006400     SELECT I-BANSUM-FILE   ASSIGN TO INFILE1.                            
+006500     SELECT I-BNA-FILE      ASSIGN TO INFILE2.                            
+006600     SELECT I-MISCBILL-FILE ASSIGN TO INFILE3.                            
+006700     SELECT I-STATSUM-FILE  ASSIGN TO INFILE4.                            
+006800     SELECT I-USGDET-FILE   ASSIGN TO INFILE5.                            
+006900     SELECT I-USGSTAT-FILE  ASSIGN TO INFILE6.                            
+007000     SELECT I-USOCDET-FILE  ASSIGN TO INFILE7.                            
+007100     SELECT I-BILLDATE-FILE ASSIGN TO INFILE8.                            
+007200     SELECT I-IBSRAO-FILE   ASSIGN TO INFILE9.                            
+007300                                                                          
+007400     SELECT O-IBSEMAIL-FILE ASSIGN TO OUTFILE1.                           
+007500     SELECT O-PERDCRIS-FILE ASSIGN TO OUTFILE2.                           
+007600                                                                          
+007700 DATA DIVISION.                                                           
+007800 FILE SECTION.                                                            
+007900                                                                          
+008000***************                                                           
+008100* INPUT FILES *                                                           
+008200***************                                                           
+008300                                                                          
+008400*BILL SUMMARY BAN FILE                                                    
+008500 FD  I-BANSUM-FILE                                                        
+008600     LABEL RECORDS ARE STANDARD                                           
+008700     RECORDING MODE IS F                                                  
+008800     DATA RECORD IS I-BANSUM-REC.                                         
+008900                                                                          
+009000 01  I-BANSUM-REC                PIC X(234).                              
+009100                                                                          
+009200*BNA FILE                                                                 
+009300 FD  I-BNA-FILE                                                           
+009400     LABEL RECORDS ARE STANDARD                                           
+009500     RECORDING MODE IS F                                                  
+009600     DATA RECORD IS I-BNA-REC.                                            
+009700                                                                          
+009800 01  I-BNA-REC                   PIC X(200).                      WR02924 
+009900                                                                          
+010000*MISCELLANEOUS BILL FILE                                                  
+010100 FD  I-MISCBILL-FILE                                                      
+010200     LABEL RECORDS ARE STANDARD                                           
+010300     RECORDING MODE IS F                                                  
+010400     DATA RECORD IS I-MISCBILL-REC.                                       
+010500                                                                          
+010600 01  I-MISCBILL-REC              PIC X(533).                      wr03045 
+010700                                                                          
+010800*BILL SUMMARY STATE FILE                                                  
+010900 FD  I-STATSUM-FILE                                                       
+011000     LABEL RECORDS ARE STANDARD                                           
+011100     RECORDING MODE IS F                                                  
+011200     DATA RECORD IS I-STATSUM-REC.                                        
+011300                                                                          
+011400 01  I-STATSUM-REC               PIC X(155).                              
+011500                                                                          
+011600*USAGE DETAIL FILE                                                        
+011700 FD  I-USGDET-FILE                                                        
+011800     LABEL RECORDS ARE STANDARD                                           
+011900     RECORDING MODE IS F                                                  
+012000     DATA RECORD IS I-USGDET-REC.                                         
+012100                                                                          
+012110 01  I-USGDET-REC                PIC X(124).                      WR03175 
+012300                                                                          
+012400*USAGE STATISTICS FILE                                                    
+012500 FD  I-USGSTAT-FILE                                                       
+012600     LABEL RECORDS ARE STANDARD                                           
+012700     RECORDING MODE IS F                                                  
+012800     DATA RECORD IS I-USGSTAT-REC.                                        
+012900                                                                          
+013000 01  I-USGSTAT-REC               PIC X(150).                              
+013100                                                                          
+013200*USOC DETAILS FILE                                                        
+013300 FD  I-USOCDET-FILE                                                       
+013400     LABEL RECORDS ARE STANDARD                                           
+013500     RECORDING MODE IS F                                                  
+013600     DATA RECORD IS I-USOCDET-REC.                                        
+013700                                                                          
+013710 01  I-USOCDET-REC               PIC X(176).                      WR03175 
+013900                                                                          
+014000*BILL DATE FILE                                                           
+014100 FD  I-BILLDATE-FILE                                                      
+014200     LABEL RECORDS ARE STANDARD                                           
+014300     RECORDING MODE IS F                                                  
+014400     DATA RECORD IS I-BILLDATE-REC.                                       
+014500                                                                          
+014600 01  I-BILLDATE-REC              PIC X(234).                              
+014700                                                                          
+014800*IBS RAO FILE                                                             
+014900 FD  I-IBSRAO-FILE                                                        
+015000     LABEL RECORDS ARE STANDARD                                           
+015100     RECORDING MODE IS F                                                  
+015200     DATA RECORD IS I-IBSRAO-REC.                                         
+015300                                                                          
+015400 01  I-IBSRAO-REC                PIC X(11).                               
+015500                                                                          
+015600****************                                                          
+015700* OUTPUT FILES *                                                          
+015800****************                                                          
+015900                                                                          
+016000  FD  O-IBSEMAIL-FILE                                                     
+016100      RECORDING MODE IS F                                                 
+016200      LABEL RECORDS ARE STANDARD                                          
+016300      BLOCK CONTAINS 0 RECORDS                                            
+016400      DATA RECORD IS O-IBSEMAIL-REC.                                      
+016500                                                                          
+016600  01  O-IBSEMAIL-REC             PIC X(80).                               
+016700                                                                          
+016800  FD  O-PERDCRIS-FILE                                                     
+016900      RECORDING MODE IS F                                                 
+017000      LABEL RECORDS ARE STANDARD                                          
+017100      BLOCK CONTAINS 0 RECORDS                                            
+017200      DATA RECORD IS O-PERDCRIS-REC.                                      
+017300                                                                          
+017400  01  O-PERDCRIS-REC             PIC X(34).                               
+017500                                                                          
+017600 WORKING-STORAGE SECTION.                                                 
+017700                                                                          
+017800 01  FILLER                              PIC X(27) VALUE                  
+017900            'WORKING STORAGE STARTS HERE'.                                
+018000                                                                          
+018100**************************************************************            
+018200***                   INDICATORS                           ***            
+018300**************************************************************            
+018400                                                                          
+018500 01  WS010-BAN-FILE-EOF-IND              PIC X(1)  VALUE 'N'.             
+018600     88  BAN-FILE-EOF                              VALUE 'Y'.             
+018700 01  WS010-USOC-FILE-EOF-IND             PIC X(1)  VALUE 'N'.             
+018800     88  USOC-FILE-EOF                             VALUE 'Y'.             
+018900 01  WS010-STAT-FILE-EOF-IND             PIC X(1)  VALUE 'N'.             
+019000     88  STAT-FILE-EOF                             VALUE 'Y'.             
+019100 01  WS010-MISC-FILE-EOF-IND             PIC X(1)  VALUE 'N'.             
+019200     88  MISC-FILE-EOF                             VALUE 'Y'.             
+019300 01  WS010-STATSUM-FILE-EOF-IND          PIC X(1)  VALUE 'N'.             
+019400     88  STATSUM-FILE-EOF                          VALUE 'Y'.             
+019500 01  WS010-USG-FILE-EOF-IND              PIC X(1)  VALUE 'N'.             
+019600     88  USG-FILE-EOF                              VALUE 'Y'.             
+019700 01  WS010-BNA-FILE-EOF-IND              PIC X(1)  VALUE 'N'.             
+019800     88  BNA-FILE-EOF                              VALUE 'Y'.             
+019900                                                                          
+020000 01  WS010-BILL-FILE-EOF-IND             PIC X(1)  VALUE 'N'.             
+020100     88  BILL-FILE-EOF                             VALUE 'Y'.             
+020200     88  NOT-BILL-FILE-EOF                         VALUE 'N'.             
+020300 01  WS010-IBSRAO-FILE-EOF-IND           PIC X(1)  VALUE 'N'.             
+020400     88  IBSRAO-FILE-EOF                           VALUE 'Y'.             
+020500                                                                          
+020600 01  WS010-RAO-IND-A                     PIC X(1)  VALUE 'N'.             
+020700     88  RAO-A-PRESENT                             VALUE 'Y'.             
+020800 01  WS010-RAO-IND-K                     PIC X(1)  VALUE 'N'.             
+020900     88  RAO-K-PRESENT                             VALUE 'Y'.             
+021000 01  WS010-RAO-IND-L                     PIC X(1)  VALUE 'N'.             
+021100     88  RAO-L-PRESENT                             VALUE 'Y'.             
+021200 01  WS010-RAO-IND-M                     PIC X(1)  VALUE 'N'.             
+021300     88  RAO-M-PRESENT                             VALUE 'Y'.             
+021400 01  WS010-RAO-IND-T                     PIC X(1)  VALUE 'N'.             
+021500     88  RAO-T-PRESENT                             VALUE 'Y'.             
+021600 01  WS010-RAO-IND-O                     PIC X(1)  VALUE 'N'.             
+021700     88  RAO-O-PRESENT                             VALUE 'Y'.             
+021800 01  WS010-RAO-IND-P-CSR                 PIC X(1)  VALUE 'N'.             
+021900     88  RAO-P-PRESENT-CSR                         VALUE 'Y'.             
+022000 01  WS010-RAO-IND-P-BDT                 PIC X(1)  VALUE 'N'.             
+022100     88  RAO-P-PRESENT-BDT                         VALUE 'Y'.             
+022200 01  WS010-RAO-IND-Q                     PIC X(1)  VALUE 'N'.             
+022300     88  RAO-Q-PRESENT                             VALUE 'Y'.             
+022400 01  WS010-RAO-IND-R-CSR                 PIC X(1)  VALUE 'N'.             
+022500     88  RAO-R-PRESENT-CSR                         VALUE 'Y'.             
+022600 01  WS010-RAO-IND-R-BDT                 PIC X(1)  VALUE 'N'.             
+022700     88  RAO-R-PRESENT-BDT                         VALUE 'Y'.             
+022800 01  WS010-RAO-IND-W-CSR                 PIC X(1)  VALUE 'N'.             
+022900     88  RAO-W-PRESENT-CSR                         VALUE 'Y'.             
+023000 01  WS010-RAO-IND-W-BDT                 PIC X(1)  VALUE 'N'.             
+023100     88  RAO-W-PRESENT-BDT                         VALUE 'Y'.             
+023200 01  WS010-RAO-IND-X                     PIC X(1)  VALUE 'N'.             
+023300     88  RAO-X-PRESENT                             VALUE 'Y'.             
+023400 01  WS010-RAO-IND-Y                     PIC X(1)  VALUE 'N'.             
+023500     88  RAO-Y-PRESENT                             VALUE 'Y'.             
+023600                                                                          
+023700 01  WS010-BP-RAO-ERR-IND                PIC X(1)  VALUE 'N'.             
+023800     88  BILL-PERIOD-RAO-ERROR                     VALUE 'Y'.             
+023900                                                                          
+024000**************************************************************            
+024100***                       COUNTERS                         ***            
+024200**************************************************************            
+024300                                                                          
+024400 01  WS020-BILL-DATE-COUNT        PIC 9(9)  VALUE 000000000.              
+024500                                                                          
+024600 01  WS020-PERD-RECS-WRITTEN      PIC 9(9)  VALUE 000000000.              
+024700 01  WS020-BAN-RECS-WRITTEN       PIC 9(9)  VALUE 000000000.              
+024800 01  WS020-USOC-RECS-WRITTEN      PIC 9(9)  VALUE 000000000.              
+024900 01  WS020-STAT-RECS-WRITTEN      PIC 9(9)  VALUE 000000000.              
+025000 01  WS020-MISC-RECS-WRITTEN      PIC 9(9)  VALUE 000000000.              
+025100 01  WS020-STATSUM-RECS-WRITTEN   PIC 9(9)  VALUE 000000000.              
+025200 01  WS020-USG-RECS-WRITTEN       PIC 9(9)  VALUE 000000000.              
+025300 01  WS020-BNA-RECS-WRITTEN       PIC 9(9)  VALUE 000000000.              
+025400 01  WS020-IBSRAO-ERRORS          PIC 9(9)  VALUE 000000000.              
+025500                                                                          
+025600 01  WS020-BAN-INTER-REVENUE  PIC S9(12)V99 VALUE 00000000000000.         
+025700 01  WS020-BAN-INTRA-REVENUE  PIC S9(12)V99 VALUE 00000000000000.         
+025800 01  WS020-BAN-NJURI-REVENUE  PIC S9(12)V99 VALUE 00000000000000.         
+025900 01  WS020-BAN-LOCAL-REVENUE  PIC S9(12)V99 VALUE 00000000000000.         
+026000 01  WS020-BAN-TAXES-REVENUE  PIC S9(12)V99 VALUE 00000000000000.         
+026100 01  WS020-BAN-SURCH-REVENUE  PIC S9(12)V99 VALUE 00000000000000.         
+026200 01  WS020-BAN-TOTAL-REVENUE  PIC S9(12)V99 VALUE 00000000000000.         
+026300                                                                          
+026400 01  WS020-USOC-INTER-REVENUE PIC S9(12)V99 VALUE 00000000000000.         
+026500 01  WS020-USOC-INTRA-REVENUE PIC S9(12)V99 VALUE 00000000000000.         
+026600 01  WS020-USOC-NJURI-REVENUE PIC S9(12)V99 VALUE 00000000000000.         
+026700 01  WS020-USOC-LOCAL-REVENUE PIC S9(12)V99 VALUE 00000000000000.         
+026800 01  WS020-USOC-TOTAL-REVENUE PIC S9(12)V99 VALUE 00000000000000.         
+026900                                                                          
+027000 01  WS020-MISC-INTER-REVENUE PIC S9(12)V99 VALUE 00000000000000.         
+027100 01  WS020-MISC-INTRA-REVENUE PIC S9(12)V99 VALUE 00000000000000.         
+027200 01  WS020-MISC-NJURI-REVENUE PIC S9(12)V99 VALUE 00000000000000.         
+027300 01  WS020-MISC-LOCAL-REVENUE PIC S9(12)V99 VALUE 00000000000000.         
+027400 01  WS020-MISC-TOTAL-REVENUE PIC S9(12)V99 VALUE 00000000000000.         
+027500                                                                          
+027600 01  WS020-SSUM-INTER-REVENUE PIC S9(12)V99 VALUE 00000000000000.         
+027700 01  WS020-SSUM-INTRA-REVENUE PIC S9(12)V99 VALUE 00000000000000.         
+027800 01  WS020-SSUM-NJURI-REVENUE PIC S9(12)V99 VALUE 00000000000000.         
+027900 01  WS020-SSUM-LOCAL-REVENUE PIC S9(12)V99 VALUE 00000000000000.         
+028000 01  WS020-SSUM-TAXES-REVENUE PIC S9(12)V99 VALUE 00000000000000.         
+028100 01  WS020-SSUM-SURCH-REVENUE PIC S9(12)V99 VALUE 00000000000000.         
+028200 01  WS020-SSUM-TOTAL-REVENUE PIC S9(12)V99 VALUE 00000000000000.         
+028300                                                                          
+028400 01  WS020-USG-INTER-REVENUE   PIC S9(12)V99 VALUE 00000000000000.        
+028500 01  WS020-USG-INTRA-REVENUE   PIC S9(12)V99 VALUE 00000000000000.        
+028600 01  WS020-USG-NJURI-REVENUE   PIC S9(12)V99 VALUE 00000000000000.        
+028700 01  WS020-USG-LOCAL-REVENUE   PIC S9(12)V99 VALUE 00000000000000.        
+028800 01  WS020-USG-TOTAL-REVENUE   PIC S9(12)V99 VALUE 00000000000000.        
+028900                                                                          
+029000 01  WS020-USTAT-INTER-MOU     PIC S9(15) VALUE 000000000000000.          
+029100 01  WS020-USTAT-INTRA-MOU     PIC S9(15) VALUE 000000000000000.          
+029200 01  WS020-USTAT-NJURI-MOU     PIC S9(15) VALUE 000000000000000.          
+029300 01  WS020-USTAT-LOCAL-MOU     PIC S9(15) VALUE 000000000000000.          
+029400 01  WS020-USTAT-TOTAL-MOU     PIC S9(15) VALUE 000000000000000.          
+029500                                                                          
+029600 01  WS020-INTRA-REVENUE    PIC S9(12)V99 VALUE 00000000000000.           
+029700 01  WS020-INTER-REVENUE    PIC S9(12)V99 VALUE 00000000000000.           
+029800 01  WS020-TOTAL-REVENUE    PIC S9(12)V99 VALUE 00000000000000.           
+029900 01  WS020-TOTAL-REVENUE-T  PIC S9(12)V99 VALUE 00000000000000.           
+030000                                                                          
+030100 01  WS020-SUB                 PIC 9(4)  VALUE 0000.                      
+030200                                                                          
+030300**************************************************************            
+030400***                    STORAGE AREAS                       ***            
+030500**************************************************************            
+030600                                                                          
+030700 01  WS030-STAT-DATE                  PIC 9(9).                           
+030800 01  WS030-STAT-TIME                  PIC 9(9).                           
+030900 01  WS030-STAT-SITE                  PIC X(12).                          
+031000                                                                          
+031100 01  WS030-RAO                        PIC X(3).                           
+031200                                                                          
+031300 01  WS030-RAOERR-TABLE.                                                  
+031400     05  WS030-RAOERR                 OCCURS 40 TIMES.                    
+031500         10  WS030-BILL-DATE-ERR      PIC X(8).                           
+031600         10  WS030-RAO-ERR            PIC X(3).                           
+031601                                                                          
+031602*    ---- USED TO DETERMINE IF YEAR IS A LEAP YEAR-------                 
+031603 01  WS030-CURRENT-YEAR-NUM          PIC 9(9).                    WR03125 
+031604 01  WS030-YEAR-DIV-4-RESULT         PIC 9(9)  COMP-3.            WR03125 
+031605 01  WS030-YEAR-DIV-4-REMAIN         PIC 9(9)  COMP-3.            WR03125 
+031606                                                                          
+031800**************************************************************            
+031900***              INPUT RECORD - BANSUM                     ***            
+032000***  ----------------------------------------------------  ***            
+032100***  NOTE: COPYLIB DC08K10K IS NOT USED BECAUSE NUMERIC    ***            
+032200***        FIELDS HAVE BEEN CONVERTED TO COMP-3 ON THE     ***            
+032300***        IBS FILE TO FACILITATE LOADING TO TERADATA      ***            
+032400**************************************************************            
+032500                                                                          
+032600 01  BAN-RECORD.                                                          
+032700     05  BBILL-KEY.                                                       
+032800         10  BBILL-BILL-DATE               PIC X(8).                      
+032900         10  BBILL-ACNA                    PIC X(5).                      
+033000         10  BBILL-BAN.                                                   
+033100             15  BBILL-BAN-10              PIC X(10).                     
+033200             15  BBILL-CUST-CODE           PIC X(3).                      
+033300         10  BBILL-PROD-CODE               PIC X(3).                      
+033400     05  BBILL-FIELDS.                                                    
+033500         10  BBILL-AMT-LAST-BILL           PIC S9(9)V99   COMP-3.         
+033600         10  BBILL-PAY-APPLIED             PIC S9(9)V99   COMP-3.         
+033700         10  BBILL-ADJ-APP                 PIC S9(9)V99   COMP-3.         
+033800         10  BBILL-ADJ-APP-INTER           PIC S9(9)V99   COMP-3.         
+033900         10  BBILL-ADJ-APP-INTRA           PIC S9(9)V99   COMP-3.         
+034000         10  BBILL-ADJ-APP-NON-JURIS       PIC S9(9)V99   COMP-3.         
+034100         10  BBILL-ADJ-APP-LOCAL           PIC S9(9)V99   COMP-3.         
+034200         10  BBILL-BAL-DUE                 PIC S9(9)V99   COMP-3.         
+034300         10  BBILL-CUR-CHGS                PIC S9(9)V99   COMP-3.         
+034400         10  BBILL-CUR-CHGS-INTER          PIC S9(9)V99   COMP-3.         
+034500         10  BBILL-CUR-CHGS-INTRA          PIC S9(9)V99   COMP-3.         
+034600         10  BBILL-CUR-CHGS-NON-JURIS      PIC S9(9)V99   COMP-3.         
+034700         10  BBILL-CUR-CHGS-LOCAL          PIC S9(9)V99   COMP-3.         
+034800         10  BBILL-AMT-DUE                 PIC S9(9)V99   COMP-3.         
+034900         10  BBILL-LPC                     PIC S9(9)V99   COMP-3.         
+035000         10  BBILL-LPC-INTER               PIC S9(9)V99   COMP-3.         
+035100         10  BBILL-LPC-INTRA               PIC S9(9)V99   COMP-3.         
+035200         10  BBILL-LPC-NON-DISTINCT        PIC S9(9)V99   COMP-3.         
+035300         10  BBILL-LPC-LOCAL               PIC S9(9)V99   COMP-3.         
+035400         10  BBILL-MAC                     PIC S9(9)V99   COMP-3.         
+035500         10  BBILL-MAC-INTER               PIC S9(9)V99   COMP-3.         
+035600         10  BBILL-MAC-INTRA               PIC S9(9)V99   COMP-3.         
+035700         10  BBILL-MAC-LOCAL               PIC S9(9)V99   COMP-3.         
+035800         10  BBILL-OCC                     PIC S9(9)V99   COMP-3.         
+035900         10  BBILL-OCC-INTER               PIC S9(9)V99   COMP-3.         
+036000         10  BBILL-OCC-INTRA               PIC S9(9)V99   COMP-3.         
+036100         10  BBILL-OCC-NON-JURIS           PIC S9(9)V99   COMP-3.         
+036200         10  BBILL-OCC-LOCAL               PIC S9(9)V99   COMP-3.         
+036300         10  BBILL-USAGE                   PIC S9(9)V99   COMP-3.         
+036400         10  BBILL-USAGE-INTER             PIC S9(9)V99   COMP-3.         
+036500         10  BBILL-USAGE-INTRA             PIC S9(9)V99   COMP-3.         
+036600         10  BBILL-USAGE-LOCAL             PIC S9(9)V99   COMP-3.         
+036700         10  BBILL-TAXES                   PIC S9(9)V99   COMP-3.         
+036800         10  BBILL-SURCHARGES              PIC S9(9)V99   COMP-3.         
+036900     05  BBILL-END-OF-REC-CHAR             PIC X(1).                      
+037000                                                                          
+037100**************************************************************            
+037200***              INPUT RECORD - USOCDET                    ***            
+037300***  ----------------------------------------------------  ***            
+037400***  NOTE: COPYLIB DC08K10E IS NOT USED BECAUSE NUMERIC    ***            
+037500***        FIELDS HAVE BEEN CONVERTED TO COMP-3 ON THE     ***            
+037600***        IBS FILE TO FACILITATE LOADING TO TERADATA      ***            
+037700***        ALSO, SEVERAL FIELDS WERE REMOVED               ***            
+037800**************************************************************            
+037900                                                                          
+038000 01  USOC-RECORD.                                                 0308053E
+038100   03  USOC-MAIN.                                                         
+038200     05  USOC-KEY.                                                        
+038300         10  USOC-BILL-DATE                PIC X(8).                      
+038400         10  USOC-ACNA                     PIC X(5).                      
+038500         10  USOC-BAN.                                                    
+038600             15  USOC-BAN-10               PIC X(10).                     
+038700             15  USOC-CUST-CODE            PIC X(3).                      
+038800         10  USOC-PRODUCT-CODE             PIC X(3).              wr03045 
+038900         10  USOC-SVC-OFFERING             PIC X(3).              wr03045 
+039000         10  USOC-WIRE-CENTER              PIC X(11).                     
+039100         10  USOC-CLASS-OF-SERVICE         PIC X(5).                      
+039200         10  USOC-USOC                     PIC X(5).                      
+039300         10  USOC-INTER-INTRA-IND          PIC X(1).                      
+039400     05  USOC-FIELDS.                                                     
+039500         10  USOC-QTY-GRP.                                                
+039600             15  USOC-QTY                  PIC 9(7)       COMP-3. wr03045 
+039700         10  USOC-REVENUE                  PIC S9(9)V99   COMP-3.         
+039800         10  USOC-IOF-MILES                PIC 9(7)       COMP-3. wr03045 
+039900         10  USOC-BIPED-IOF-MILES          PIC 9(5)V99    COMP-3. wr03045 
+040000         10  USOC-RECUR-NONRECUR-IND       PIC X(1).                      
+040100         10  USOC-ASG                      PIC X(6).                      
+040200         10  USOC-RATE-ZONE                PIC X(1).                      
+040300         10  USOC-SED                      PIC X(8).              wr03045 
+040400         10  USOC-CIC                      PIC 9(5).                      
+040500         10  USOC-CIRCUIT-LOCATION         PIC X(9).              wr03045 
+040600         10  USOC-CIRCUIT-ID               PIC X(45).             wr03045 
+040700         10  USOC-TAR                      PIC X(6).              wr03045 
+040800         10  USOC-ACCT-STATE               PIC X(2).              wr03045 
+040810         10  USOC-ETN                      PIC X(10).             WR03175 
+040820         10  USOC-WTN                      PIC X(10).             WR03175 
+040900         10  USOC-END-OF-REC-CHAR          PIC X(1).                      
+041000                                                                          
+041100**************************************************************            
+041200***              INPUT RECORD -  USGSTAT                   ***            
+041300**************************************************************            
+041400                                                                          
+041500 01  STAT-RECORD.                                                         
+041600     COPY DC08K10M REPLACING 'XXX' BY ====.                               
+041700                                                                          
+041800**************************************************************            
+041900***              INPUT RECORD - MISCBILL                   ***            
+042000***  ----------------------------------------------------  ***            
+042100***  NOTE: COPYLIB DC08K10J IS NOT USED BECAUSE NUMERIC    ***            
+042200***        FIELDS HAVE BEEN CONVERTED TO COMP-3 ON THE     ***            
+042300***        IBS FILE TO FACILITATE LOADING TO TERADATA      ***            
+042400**************************************************************            
+042500                                                                          
+042600 01  MISC-RECORD.                                                         
+042700     05  MISC-KEY.                                                        
+042800         10  MISC-BILL-DATE             PIC X(8).                         
+042900         10  MISC-ACNA                  PIC X(5).                         
+043000         10  MISC-BAN.                                                    
+043100             15  MISC-BAN-10            PIC X(10).                        
+043200             15  MISC-CUST-CODE         PIC X(3).                         
+043300         10  MISC-PROD-CODE             PIC X(3).                         
+043400         10  MISC-SVC-OFF               PIC X(3).                         
+043500         10  MISC-PHRASE-CODE           PIC X(3).                         
+043600         10  MISC-GEO-STATE             PIC X(2).                         
+043700         10  MISC-LATA                  PIC X(3).                         
+043800         10  MISC-ACP-INDICATOR         PIC X(1).                         
+043900         10  MISC-MSNS-INDICATOR        PIC X(1).                 0309111E
+044000         10  MISC-USOC                  PIC X(5).                         
+044100     05  MISC-FIELDS.                                                     
+044200         10  MISC-ADJUST-FIELDS.                                          
+044300             15  MISC-ADJUSTMENT        PIC S9(9)V99    COMP-3.           
+044400             15  MISC-ADJUST-INTER      PIC S9(9)V99    COMP-3.           
+044500             15  MISC-ADJUST-INTRA      PIC S9(9)V99    COMP-3.           
+044600             15  MISC-ADJUST-NON-JURIS  PIC S9(9)V99    COMP-3.           
+044700             15  MISC-ADJUST-LOCAL      PIC S9(9)V99    COMP-3.           
+044800         10  MISC-OCC-FIELDS.                                             
+044900             15  MISC-OCC-CHG           PIC S9(9)V99    COMP-3.           
+045000             15  MISC-OCC-INTER         PIC S9(9)V99    COMP-3.           
+045100             15  MISC-OCC-INTRA         PIC S9(9)V99    COMP-3.           
+045200             15  MISC-OCC-NON-JURIS     PIC S9(9)V99    COMP-3.           
+045300             15  MISC-OCC-LOCAL         PIC S9(9)V99    COMP-3.           
+045400         10  MISC-BANDC-FIELDS.                                           
+045500             15  MISC-BANDC             PIC S9(9)V99    COMP-3.           
+045600             15  MISC-BANDC-INTER       PIC S9(9)V99    COMP-3.           
+045700             15  MISC-BANDC-INTRA       PIC S9(9)V99    COMP-3.           
+045800             15  MISC-MSGS-INTER        PIC S9(11)V9(5) COMP-3.           
+045900             15  MISC-MSGS-INTRA        PIC S9(11)V9(5) COMP-3.           
+046000             15  MISC-BILLS-INTER       PIC S9(11)V9(5) COMP-3.           
+046100             15  MISC-BILLS-INTRA       PIC S9(11)V9(5) COMP-3.           
+046200             15  MISC-MIX-BILLS-INTER   PIC S9(11)V9(5) COMP-3.           
+046300             15  MISC-MIX-BILLS-INTRA   PIC S9(11)V9(5) COMP-3.           
+046400             15  MISC-MSGS-CAT41-INTER  PIC S9(11)V9(5) COMP-3.           
+046500             15  MISC-MSGS-CAT41-INTRA  PIC S9(11)V9(5) COMP-3.           
+046600             15  MISC-REV-CAT41-INTER   PIC S9(9)V99    COMP-3.           
+046700             15  MISC-REV-CAT41-INTRA   PIC S9(9)V99    COMP-3.           
+046800             15  MISC-MSGS-CAT42-INTER  PIC S9(11)V9(5) COMP-3.           
+046900             15  MISC-MSGS-CAT42-INTRA  PIC S9(11)V9(5) COMP-3.           
+047000             15  MISC-REV-CAT42-INTER   PIC S9(9)V99    COMP-3.           
+047100             15  MISC-REV-CAT42-INTRA   PIC S9(9)V99    COMP-3.           
+047200             15  MISC-PHRASE-CODE-NARR  PIC X(150).               wr03045 
+047300             15  MISC-USOC-QTY          PIC S9(6)       COMP-3.   wr03045 
+047400             15  MISC-CIRCUIT-ID        PIC X(45).                wr03045 
+047500             15  MISC-CIRCUIT-LOC       PIC X(4).                 wr03045 
+047600             15  MISC-PO-NUM            PIC X(16).                wr03045 
+047700             15  MISC-SO-NUM            PIC X(12).                wr03045 
+047800             15  MISC-FROM-DATE         PIC X(8).                 wr03045 
+047900             15  MISC-THRU-DATE         PIC X(8).                 wr03045 
+048000             15  MISC-WIRE-CENTER       PIC X(11).                wr03045 
+048100             15  MISC-ACCT-STATE        PIC X(2).                 wr03045 
+048200             15  MISC-CLASS-OF-SERVICE  PIC X(5).                 wr03045 
+048210             15  MISC-TN                PIC X(10).                WR03175 
+048220             15  FILLER                 PIC X(28).                WR03175 
+048400     05  MISC-END-OF-REC-CHAR           PIC X(1).                         
+048500                                                                          
+048600**************************************************************            
+048700***              INPUT RECORD - STATSUM                    ***            
+048800***  ----------------------------------------------------  ***            
+048900***  NOTE: COPYLIB DC08K10L IS NOT USED BECAUSE NUMERIC    ***            
+049000***        FIELDS HAVE BEEN CONVERTED TO COMP-3 ON THE     ***            
+049100***        IBS FILE TO FACILITATE LOADING TO TERADATA      ***            
+049200**************************************************************            
+049300                                                                          
+049400 01  STATSUM-RECORD.                                                      
+049500     05  SBILL-KEY.                                                       
+049600         10  SBILL-BILL-DATE               PIC X(8).                      
+049700         10  SBILL-ACNA                    PIC X(5).                      
+049800         10  SBILL-BAN.                                                   
+049900             15  SBILL-BAN-10              PIC X(10).                     
+050000             15  SBILL-CUST-CODE           PIC X(3).                      
+050100         10  SBILL-PROD-CODE               PIC X(3).                      
+050200         10  SBILL-GEO-STATE               PIC X(2).                      
+050300         10  SBILL-LATA                    PIC X(3).                      
+050400     05  SBILL-FIELDS.                                                    
+050500         10  SBILL-CUR-CHGS                PIC S9(9)V99  COMP-3.          
+050600         10  SBILL-CUR-CHGS-INTER          PIC S9(9)V99  COMP-3.          
+050700         10  SBILL-CUR-CHGS-INTRA          PIC S9(9)V99  COMP-3.          
+050800         10  SBILL-CUR-CHGS-NON-JURIS      PIC S9(9)V99  COMP-3.          
+050900         10  SBILL-CUR-CHGS-LOCAL          PIC S9(9)V99  COMP-3.          
+051000         10  SBILL-MAC                     PIC S9(9)V99  COMP-3.          
+051100         10  SBILL-MAC-INTER               PIC S9(9)V99  COMP-3.          
+051200         10  SBILL-MAC-INTRA               PIC S9(9)V99  COMP-3.          
+051300         10  SBILL-MAC-LOCAL               PIC S9(9)V99  COMP-3.          
+051400         10  SBILL-OCC                     PIC S9(9)V99  COMP-3.          
+051500         10  SBILL-OCC-INTER               PIC S9(9)V99  COMP-3.          
+051600         10  SBILL-OCC-INTRA               PIC S9(9)V99  COMP-3.          
+051700         10  SBILL-OCC-NON-JURIS           PIC S9(9)V99  COMP-3.          
+051800         10  SBILL-OCC-LOCAL               PIC S9(9)V99  COMP-3.          
+051900         10  SBILL-TAXES                   PIC S9(9)V99  COMP-3.          
+052000         10  SBILL-SURCHARGES              PIC S9(9)V99  COMP-3.          
+052100         10  SBILL-USAGE                   PIC S9(9)V99  COMP-3.          
+052200         10  SBILL-USAGE-INTER             PIC S9(9)V99  COMP-3.          
+052300         10  SBILL-USAGE-INTRA             PIC S9(9)V99  COMP-3.          
+052400         10  SBILL-USAGE-LOCAL             PIC S9(9)V99  COMP-3.          
+052500     05  SBILL-END-OF-REC-CHAR             PIC X(1).                      
+052600                                                                          
+052700**************************************************************            
+052800***              INPUT RECORD - USGDET                     ***            
+052900***  ----------------------------------------------------  ***            
+053000***  NOTE: COPYLIB DC08K10H IS NOT USED BECAUSE NUMERIC    ***            
+053100***        FIELDS HAVE BEEN CONVERTED TO COMP-3 ON THE     ***            
+053200***        IBS FILE TO FACILITATE LOADING TO TERADATA      ***            
+053300**************************************************************            
+053400                                                                          
+053500 01  USG-RECORD.                                                          
+053600     05  USG-KEY.                                                         
+053700         10  USG-BILL-DATE                 PIC X(8).                      
+053800         10  USG-ACNA                      PIC X(5).                      
+053900         10  USG-BAN.                                                     
+054000             15  USG-BAN-10                PIC X(10).                     
+054100             15  USG-CUST-CODE             PIC X(3).                      
+054200         10  USG-PROD-CODE                 PIC X(3).                      
+054300         10  USG-FEAT-GRP                  PIC X(1).                      
+054400         10  USG-ORIG-TERM-IND             PIC X(1).                      
+054500         10  USG-INTER-INTRA-IND           PIC X(1).                      
+054600         10  USG-PREMIUM-IND               PIC X(1).                      
+054700         10  USG-GEO-STATE                 PIC X(2).                      
+054800         10  USG-LATA                      PIC X(3).                      
+054900     05  USG-FIELDS.                                                      
+055000         10  USG-TYPE                      PIC X(1).                      
+055100         10  USG-CIC                       PIC X(5).                      
+055200         10  USG-OCL                       PIC X(11).                     
+055300         10  USG-LTL                       PIC X(11).                     
+055400         10  USG-CMT                       PIC X(11).                     
+055500         10  USG-PIU                       PIC 9(3).                      
+055600         10  USG-ROUTING-IND               PIC X(1).                      
+055700         10  USG-ELEMENT                   PIC X(2).                      
+055800         10  USG-LTU-RATE-ELEMENT          PIC X(1).                      
+055900         10  USG-REVENUE                   PIC S9(9)V99  COMP-3.          
+056000         10  USG-QUAN                      PIC S9(7)     COMP-3.          
+056100         10  USG-DA-TYPE-IND               PIC X(2).                      
+056200         10  USG-START-DATE                PIC X(8).              WR03045 
+056300         10  USG-END-DATE                  PIC X(8).              WR03045 
+056400         10  USG-MILES                     PIC 9(7)      COMP-3.  WR03045 
+056410         10  USG-RATE-AMOUNT               PIC S9(4)V9(9) COMP-3. WR03175 
+056600     05  USG-END-OF-REC-CHAR               PIC X(1).                      
+056700                                                                          
+056800**************************************************************            
+056900***              INPUT RECORD - IBSRAO                     ***            
+057000**************************************************************            
+057100                                                                          
+057200 01  IBSRAO-RECORD.                                                       
+057300     05  IBSRAO-DATE.                                                     
+057400         10  IBSRAO-YEAR            PIC X(4).                             
+057500         10  IBSRAO-MONTH           PIC X(2).                             
+057600         10  IBSRAO-DAY             PIC X(2).                             
+057700     05  IBSRAO-RAO                 PIC X(3).                             
+057800                                                                          
+057900**************************************************************            
+058000***              INPUT RECORD - BILL DATE                  ***            
+058100**************************************************************            
+058200                                                                          
+058300 01  BILLDATE-RECORD.                                                     
+058400     05  BILL-DATE.                                                       
+058500        10  BILL-YEAR            PIC X(4).                                
+058600        10  BILL-MONTH           PIC X(2).                                
+058700        10  BILL-DAY             PIC X(2).                                
+058800     05  FILLER                  PIC X(228).                              
+058900                                                                          
+059000**************************************************************            
+059100***             OUTPUT RECORD - PERIOD CRIS TABLE          ***            
+059200**************************************************************            
+059300                                                                          
+059400 01  PERIOD-TABLE-RECORD.                                                 
+059500     05  PERIOD-BILL-DATE.                                                
+059600        10  PERIOD-YEAR          PIC X(4).                                
+059700        10  PERIOD-MONTH         PIC X(2).                                
+059800        10  PERIOD-DAY           PIC X(2).                                
+059900     05  PERIOD-BILL-YEAR        PIC X(4).                                
+060000     05  PERIOD-QUARTER          PIC X(4).                                
+060100     05  PERIOD-MONTH-DESC       PIC X(12).                               
+060200     05  PERIOD-YR-MTH           PIC X(6).                                
+060300                                                                          
+060400**************************************************************            
+060500***             OUTPUT RECORDS - EMAIL                     ***            
+060600**************************************************************            
+060700                                                                          
+060800 01  WS040-BLANK-LINE         PIC X(80) VALUE ALL SPACES.                 
+060900                                                                          
+061000 01  WS040-HDG1.                                                          
+061100     05  WS040-HDG1-A         PIC X(44)                                   
+061200         VALUE 'ACAD-B Data Extract From IBS / Worldcom ADSL'.            
+061300     05  FILLER               PIC X(36) VALUE SPACES.                     
+061400                                                                          
+061500 01  WS040-HDG2.                                                          
+061600     05  WS040-HDG2-A         PIC X(6)  VALUE SPACES.                     
+061700     05  WS040-HDG2-B         PIC X(32)                                   
+061800         VALUE '    **** Job Statistics ****    '.                        
+061900     05  FILLER               PIC X(42) VALUE SPACES.                     
+062000                                                                          
+062100 01  WS040-HDG3.                                                          
+062200     05  WS040-HDG3-A         PIC X(17)                                   
+062300                              VALUE '    Processed on '.                  
+062400     05  WS040-HDG3-DATE      PIC X(10).                                  
+062500     05  WS040-HDG3-B         PIC X(4)  VALUE ' AT '.                     
+062600     05  WS040-HDG3-TIME      PIC X(5).                                   
+062700     05  WS040-HDG3-C         PIC X(4)  VALUE ' EST'.                     
+062800                                                                          
+062900 01  WS040-DET4.                                                          
+063000     05  WS040-DET4-A             PIC X(30)                               
+063100         VALUE 'Number of BAN Sum records:    '.                          
+063200     05  WS040-BAN-RECS-FORMAT    PIC ZZZ,ZZZ,ZZ9.                        
+063300     05  FILLER                   PIC X(39) VALUE SPACES.                 
+063400                                                                          
+063500 01  WS040-BAN-INTER.                                                     
+063600     05  FILLER                   PIC X(5) VALUE SPACES.                  
+063700     05  WS040-BAN-LINE-INTER     PIC X(30)                               
+063800         VALUE 'BAN Current Charges - Inter:  '.                          
+063900     05  WS040-BAN-FORMAT-INTER   PIC $$$,$$$,$$$,$$$.99-.                
+064000     05  FILLER                   PIC X(27) VALUE SPACES.                 
+064100                                                                          
+064200 01  WS040-BAN-INTRA.                                                     
+064300     05  FILLER                   PIC X(5) VALUE SPACES.                  
+064400     05  WS040-BAN-LINE-INTRA     PIC X(30)                               
+064500         VALUE 'BAN Current Charges - Intra:  '.                          
+064600     05  WS040-BAN-FORMAT-INTRA   PIC $$$,$$$,$$$,$$$.99-.                
+064700     05  FILLER                   PIC X(27) VALUE SPACES.                 
+064800                                                                          
+064900 01  WS040-BAN-NJURI.                                                     
+065000     05  FILLER                   PIC X(5) VALUE SPACES.                  
+065100     05  WS040-BAN-LINE-NJURI     PIC X(30)                               
+065200         VALUE 'BAN Current Charges - Nonjur: '.                          
+065300     05  WS040-BAN-FORMAT-NJURI   PIC $$$,$$$,$$$,$$$.99-.                
+065400     05  FILLER                   PIC X(27) VALUE SPACES.                 
+065500                                                                          
+065600 01  WS040-BAN-LOCAL.                                                     
+065700     05  FILLER                   PIC X(5) VALUE SPACES.                  
+065800     05  WS040-BAN-LINE-LOCAL     PIC X(30)                               
+065900         VALUE 'BAN Current Charges - Local:  '.                          
+066000     05  WS040-BAN-FORMAT-LOCAL   PIC $$$,$$$,$$$,$$$.99-.                
+066100     05  FILLER                   PIC X(27) VALUE SPACES.                 
+066200                                                                          
+066300 01  WS040-BAN-TAXES.                                                     
+066400     05  FILLER                   PIC X(5) VALUE SPACES.                  
+066500     05  WS040-BAN-LINE-TAXES     PIC X(30)                               
+066600         VALUE 'BAN Current Charges - Taxes:  '.                          
+066700     05  WS040-BAN-FORMAT-TAXES   PIC $$$,$$$,$$$,$$$.99-.                
+066800     05  FILLER                   PIC X(27) VALUE SPACES.                 
+066900                                                                          
+067000 01  WS040-BAN-SURCH.                                                     
+067100     05  FILLER                   PIC X(5) VALUE SPACES.                  
+067200     05  WS040-BAN-LINE-SURCH     PIC X(30)                               
+067300         VALUE 'BAN Current Charges - Surchgs:'.                          
+067400     05  WS040-BAN-FORMAT-SURCH   PIC $$$,$$$,$$$,$$$.99-.                
+067500     05  FILLER                   PIC X(27) VALUE SPACES.                 
+067600                                                                          
+067700 01  WS040-BAN-TOTAL.                                                     
+067800     05  FILLER                   PIC X(10) VALUE SPACES.                 
+067900     05  WS040-BAN-LINE-TOTAL     PIC X(50)                               
+068000         VALUE 'Total BAN Current Charges:    '.                          
+068100     05  WS040-BAN-FORMAT-TOTAL   PIC $$$,$$$,$$$,$$$.99-.                
+068200     05  FILLER                   PIC X(2) VALUE SPACES.                  
+068300                                                                          
+068400 01  WS040-DET5.                                                          
+068500     05  WS040-DET5-A             PIC X(30)                               
+068600         VALUE 'Number of USOC Records:       '.                          
+068700     05  WS040-USOC-RECS-FORMAT   PIC ZZZ,ZZZ,ZZ9.                        
+068800     05  FILLER                   PIC X(39) VALUE SPACES.                 
+068900                                                                          
+069000 01  WS040-USOC-INTER.                                                    
+069100     05  FILLER                   PIC X(5) VALUE SPACES.                  
+069200     05  WS040-USOC-LINE-INTER     PIC X(30)                              
+069300         VALUE 'USOC Interstate Revenue:      '.                          
+069400     05  WS040-USOC-FORMAT-INTER   PIC $$$,$$$,$$$,$$$.99-.               
+069500     05  FILLER                   PIC X(27) VALUE SPACES.                 
+069600                                                                          
+069700 01  WS040-USOC-INTRA.                                                    
+069800     05  FILLER                   PIC X(5) VALUE SPACES.                  
+069900     05  WS040-USOC-LINE-INTRA     PIC X(30)                              
+070000         VALUE 'USOC Intrastate Revenue:      '.                          
+070100     05  WS040-USOC-FORMAT-INTRA   PIC $$$,$$$,$$$,$$$.99-.               
+070200     05  FILLER                   PIC X(27) VALUE SPACES.                 
+070300                                                                          
+070400 01  WS040-USOC-NJURI.                                                    
+070500     05  FILLER                   PIC X(5) VALUE SPACES.                  
+070600     05  WS040-USOC-LINE-NJURI     PIC X(30)                              
+070700         VALUE 'USOC Amount - Nonjur:         '.                          
+070800     05  WS040-USOC-FORMAT-NJURI   PIC $$$,$$$,$$$,$$$.99-.               
+070900     05  FILLER                   PIC X(27) VALUE SPACES.                 
+071000                                                                          
+071100 01  WS040-USOC-LOCAL.                                                    
+071200     05  FILLER                   PIC X(5) VALUE SPACES.                  
+071300     05  WS040-USOC-LINE-LOCAL     PIC X(30)                              
+071400         VALUE 'USOC Amount - Local:          '.                          
+071500     05  WS040-USOC-FORMAT-LOCAL   PIC $$$,$$$,$$$,$$$.99-.               
+071600     05  FILLER                   PIC X(27) VALUE SPACES.                 
+071700                                                                          
+071800 01  WS040-USOC-TOTAL.                                                    
+071900     05  FILLER                   PIC X(10) VALUE SPACES.                 
+072000     05  WS040-USOC-LINE-TOTAL     PIC X(50)                              
+072100         VALUE 'USOC Total Revenue:           '.                          
+072200     05  WS040-USOC-FORMAT-TOTAL   PIC $$$,$$$,$$$,$$$.99-.               
+072300     05  FILLER                   PIC X(2) VALUE SPACES.                  
+072400                                                                          
+072500 01  WS040-DETB.                                                          
+072600     05  WS040-DETB-A             PIC X(30)                               
+072700         VALUE 'Number of BNA Records:        '.                          
+072800     05  WS040-BNA-RECS-FORMAT    PIC ZZZ,ZZZ,ZZ9.                        
+072900     05  FILLER                   PIC X(39) VALUE SPACES.                 
+073000                                                                          
+073100 01  WS040-DET7.                                                          
+073200     05  WS040-DET7-A             PIC X(30)                               
+073300         VALUE 'Number of Stat Records:       '.                          
+073400     05  WS040-STAT-RECS-FORMAT   PIC ZZZ,ZZZ,ZZ9.                        
+073500     05  FILLER                   PIC X(39) VALUE SPACES.                 
+073600                                                                          
+073700 01  WS040-DET8A.                                                         
+073800     05  WS040-DET8A-A             PIC X(30)                              
+073900         VALUE 'Number of MISC Records:       '.                          
+074000     05  WS040-MISC-RECS-FORMAT   PIC ZZZ,ZZZ,ZZ9.                        
+074100     05  FILLER                   PIC X(39) VALUE SPACES.                 
+074200                                                                          
+074300 01  WS040-MISC-INTER.                                                    
+074400     05  FILLER                   PIC X(5) VALUE SPACES.                  
+074500     05  WS040-MISC-LINE-INTER     PIC X(30)                              
+074600         VALUE 'MISC Adjustments - Inter:     '.                          
+074700     05  WS040-MISC-FORMAT-INTER   PIC $$$,$$$,$$$,$$$.99-.               
+074800     05  FILLER                   PIC X(27) VALUE SPACES.                 
+074900                                                                          
+075000 01  WS040-MISC-INTRA.                                                    
+075100     05  FILLER                   PIC X(5) VALUE SPACES.                  
+075200     05  WS040-MISC-LINE-INTRA     PIC X(30)                              
+075300         VALUE 'MISC Adjustments - Intra:     '.                          
+075400     05  WS040-MISC-FORMAT-INTRA   PIC $$$,$$$,$$$,$$$.99-.               
+075500     05  FILLER                   PIC X(27) VALUE SPACES.                 
+075600                                                                          
+075700 01  WS040-MISC-NJURI.                                                    
+075800     05  FILLER                   PIC X(5) VALUE SPACES.                  
+075900     05  WS040-MISC-LINE-NJURI     PIC X(30)                              
+076000         VALUE 'MISC Adjustments - Nonjur:    '.                          
+076100     05  WS040-MISC-FORMAT-NJURI   PIC $$$,$$$,$$$,$$$.99-.               
+076200     05  FILLER                   PIC X(27) VALUE SPACES.                 
+076300                                                                          
+076400 01  WS040-MISC-LOCAL.                                                    
+076500     05  FILLER                   PIC X(5) VALUE SPACES.                  
+076600     05  WS040-MISC-LINE-LOCAL     PIC X(30)                              
+076700         VALUE 'MISC Adjustments - Local:     '.                          
+076800     05  WS040-MISC-FORMAT-LOCAL   PIC $$$,$$$,$$$,$$$.99-.               
+076900     05  FILLER                   PIC X(27) VALUE SPACES.                 
+077000                                                                          
+077100 01  WS040-MISC-TOTAL.                                                    
+077200     05  FILLER                   PIC X(10) VALUE SPACES.                 
+077300     05  WS040-MISC-LINE-TOTAL     PIC X(50)                              
+077400         VALUE 'Total MISC Adjustments:       '.                          
+077500     05  WS040-MISC-FORMAT-TOTAL   PIC $$$,$$$,$$$,$$$.99-.               
+077600     05  FILLER                   PIC X(2) VALUE SPACES.                  
+077700                                                                          
+077800 01  WS040-DET8D.                                                         
+077900     05  WS040-DET8D-A            PIC X(30)                               
+078000         VALUE 'Number of STATSUM records:    '.                          
+078100     05  WS040-STATSUM-RECS-FORMAT PIC ZZZ,ZZZ,ZZ9.                       
+078200     05  FILLER                   PIC X(39) VALUE SPACES.                 
+078300                                                                          
+078400 01  WS040-SSUM-INTER.                                                    
+078500     05  FILLER                   PIC X(5) VALUE SPACES.                  
+078600     05  WS040-SSUM-LINE-INTER     PIC X(30)                              
+078700         VALUE 'State Current Charges - Inter:'.                          
+078800     05  WS040-SSUM-FORMAT-INTER   PIC $$$,$$$,$$$,$$$.99-.               
+078900     05  FILLER                   PIC X(27) VALUE SPACES.                 
+079000                                                                          
+079100 01  WS040-SSUM-INTRA.                                                    
+079200     05  FILLER                   PIC X(5) VALUE SPACES.                  
+079300     05  WS040-SSUM-LINE-INTRA     PIC X(30)                              
+079400         VALUE 'State Current Charges - Intra:'.                          
+079500     05  WS040-SSUM-FORMAT-INTRA   PIC $$$,$$$,$$$,$$$.99-.               
+079600     05  FILLER                   PIC X(27) VALUE SPACES.                 
+079700                                                                          
+079800 01  WS040-SSUM-NJURI.                                                    
+079900     05  FILLER                   PIC X(5) VALUE SPACES.                  
+080000     05  WS040-SSUM-LINE-NJURI     PIC X(30)                              
+080100         VALUE 'State Current Charges- Nonjur:'.                          
+080200     05  WS040-SSUM-FORMAT-NJURI   PIC $$$,$$$,$$$,$$$.99-.               
+080300     05  FILLER                   PIC X(27) VALUE SPACES.                 
+080400                                                                          
+080500 01  WS040-SSUM-LOCAL.                                                    
+080600     05  FILLER                   PIC X(5) VALUE SPACES.                  
+080700     05  WS040-SSUM-LINE-LOCAL     PIC X(30)                              
+080800         VALUE 'State Current Charges - Local:'.                          
+080900     05  WS040-SSUM-FORMAT-LOCAL   PIC $$$,$$$,$$$,$$$.99-.               
+081000     05  FILLER                   PIC X(27) VALUE SPACES.                 
+081100                                                                          
+081200 01  WS040-SSUM-TAXES.                                                    
+081300     05  FILLER                   PIC X(5) VALUE SPACES.                  
+081400     05  WS040-SSUM-LINE-TAXES     PIC X(30)                              
+081500         VALUE 'State Current Charges - Taxes:'.                          
+081600     05  WS040-SSUM-FORMAT-TAXES   PIC $$$,$$$,$$$,$$$.99-.               
+081700     05  FILLER                   PIC X(27) VALUE SPACES.                 
+081800                                                                          
+081900 01  WS040-SSUM-SURCH.                                                    
+082000     05  FILLER                   PIC X(5) VALUE SPACES.                  
+082100     05  WS040-SSUM-LINE-SURCH     PIC X(30)                              
+082200         VALUE 'State Current Charges- Surchg:'.                          
+082300     05  WS040-SSUM-FORMAT-SURCH   PIC $$$,$$$,$$$,$$$.99-.               
+082400     05  FILLER                   PIC X(27) VALUE SPACES.                 
+082500                                                                          
+082600 01  WS040-SSUM-TOTAL.                                                    
+082700     05  FILLER                   PIC X(10) VALUE SPACES.                 
+082800     05  WS040-SSUM-LINE-TOTAL     PIC X(50)                              
+082900         VALUE 'Total State Current Charges:  '.                          
+083000     05  WS040-SSUM-FORMAT-TOTAL   PIC $$$,$$$,$$$,$$$.99-.               
+083100     05  FILLER                   PIC X(2) VALUE SPACES.                  
+083200                                                                          
+083300 01  WS040-DET8E.                                                         
+083400     05  WS040-DET8E-A            PIC X(30)                               
+083500         VALUE 'Number of USG records:        '.                          
+083600     05  WS040-USG-RECS-FORMAT    PIC ZZZ,ZZZ,ZZ9.                        
+083700     05  FILLER                   PIC X(39) VALUE SPACES.                 
+083800                                                                          
+083900 01  WS040-USGR-INTER.                                                    
+084000     05  FILLER                   PIC X(5) VALUE SPACES.                  
+084100     05  WS040-USGR-LINE-INTER     PIC X(30)                              
+084200         VALUE 'Usage Interstate Revenue:     '.                          
+084300     05  WS040-USGR-FORMAT-INTER   PIC $$$,$$$,$$$,$$$.99-.               
+084400     05  FILLER                   PIC X(27) VALUE SPACES.                 
+084500                                                                          
+084600 01  WS040-USGR-INTRA.                                                    
+084700     05  FILLER                   PIC X(5) VALUE SPACES.                  
+084800     05  WS040-USGR-LINE-INTRA     PIC X(30)                              
+084900         VALUE 'Usage Intrastate Revenue:     '.                          
+085000     05  WS040-USGR-FORMAT-INTRA   PIC $$$,$$$,$$$,$$$.99-.               
+085100     05  FILLER                   PIC X(27) VALUE SPACES.                 
+085200                                                                          
+085300 01  WS040-USGR-NJURI.                                                    
+085400     05  FILLER                   PIC X(5) VALUE SPACES.                  
+085500     05  WS040-USGR-LINE-NJURI     PIC X(30)                              
+085600         VALUE 'Usage Nonjurisdiction Amount: '.                          
+085700     05  WS040-USGR-FORMAT-NJURI   PIC $$$,$$$,$$$,$$$.99-.               
+085800     05  FILLER                   PIC X(27) VALUE SPACES.                 
+085900                                                                          
+086000 01  WS040-USGR-LOCAL.                                                    
+086100     05  FILLER                   PIC X(5) VALUE SPACES.                  
+086200     05  WS040-USGR-LINE-LOCAL     PIC X(30)                              
+086300         VALUE 'Usage Local Amount:           '.                          
+086400     05  WS040-USGR-FORMAT-LOCAL   PIC $$$,$$$,$$$,$$$.99-.               
+086500     05  FILLER                   PIC X(27) VALUE SPACES.                 
+086600                                                                          
+086700 01  WS040-USGR-TOTAL.                                                    
+086800     05  FILLER                   PIC X(10) VALUE SPACES.                 
+086900     05  WS040-USGR-LINE-TOTAL     PIC X(50)                              
+087000         VALUE 'Usage Total Revenue:          '.                          
+087100     05  WS040-USGR-FORMAT-TOTAL   PIC $$$,$$$,$$$,$$$.99-.               
+087200     05  FILLER                   PIC X(2) VALUE SPACES.                  
+087300                                                                          
+087400 01  WS040-USGM-INTER.                                                    
+087500     05  FILLER                   PIC X(5) VALUE SPACES.                  
+087600     05  WS040-USGM-LINE-INTER     PIC X(29)                              
+087700         VALUE 'Usage Stat Interstate MOU:   '.                           
+087800     05  WS040-USGM-FORMAT-INTER  PIC ZZZ,ZZZ,ZZZ,ZZZ,ZZ9.                
+087900     05  FILLER                   PIC X(27) VALUE SPACES.                 
+088000                                                                          
+088100 01  WS040-USGM-INTER-Z.                                                  
+088200     05  FILLER                   PIC X(5) VALUE SPACES.                  
+088300     05  WS040-USGM-LINE-INTER-Z   PIC X(29)                              
+088400         VALUE 'Usage Stat Inter MOU - CMRS: '.                           
+088500     05  WS040-USGM-FORMAT-INTER-Z PIC ZZZ,ZZZ,ZZZ,ZZZ,ZZ9.               
+088600     05  FILLER                   PIC X(27) VALUE SPACES.                 
+088700                                                                          
+088800 01  WS040-USGM-INTRA.                                                    
+088900     05  FILLER                   PIC X(5) VALUE SPACES.                  
+089000     05  WS040-USGM-LINE-INTRA     PIC X(29)                              
+089100         VALUE 'Usage Stat Intrastate MOU:   '.                           
+089200     05  WS040-USGM-FORMAT-INTRA  PIC ZZZ,ZZZ,ZZZ,ZZZ,ZZ9.                
+089300     05  FILLER                   PIC X(27) VALUE SPACES.                 
+089400                                                                          
+089500 01  WS040-USGM-INTRA-Z.                                                  
+089600     05  FILLER                   PIC X(5) VALUE SPACES.                  
+089700     05  WS040-USGM-LINE-INTRA-Z   PIC X(29)                              
+089800         VALUE 'Usage Stat Intra MOU - CMRS: '.                           
+089900     05  WS040-USGM-FORMAT-INTRA-Z PIC ZZZ,ZZZ,ZZZ,ZZZ,ZZ9.               
+090000     05  FILLER                   PIC X(27) VALUE SPACES.                 
+090100                                                                          
+090200 01  WS040-USGM-NJURI.                                                    
+090300     05  FILLER                   PIC X(5) VALUE SPACES.                  
+090400     05  WS040-USGM-LINE-NJURI     PIC X(29)                              
+090500         VALUE 'Usage Stat Nonjuris. MOU:    '.                           
+090600     05  WS040-USGM-FORMAT-NJURI  PIC ZZZ,ZZZ,ZZZ,ZZZ,ZZ9.                
+090700     05  FILLER                   PIC X(27) VALUE SPACES.                 
+090800                                                                          
+090900 01  WS040-USGM-NJURI-Z.                                                  
+091000     05  FILLER                   PIC X(5) VALUE SPACES.                  
+091100     05  WS040-USGM-LINE-NJURI-Z   PIC X(30)                              
+091200         VALUE 'Usage Stat Nonjuris. MOU-CMRS:'.                          
+091300     05  WS040-USGM-FORMAT-NJURI-Z PIC ZZ,ZZZ,ZZZ,ZZZ,ZZ9.                
+091400     05  FILLER                   PIC X(27) VALUE SPACES.                 
+091500                                                                          
+091600 01  WS040-USGM-LOCAL.                                                    
+091700     05  FILLER                   PIC X(5) VALUE SPACES.                  
+091800     05  WS040-USGM-LINE-LOCAL     PIC X(29)                              
+091900         VALUE 'Usage Stat Local MOU:        '.                           
+092000     05  WS040-USGM-FORMAT-LOCAL  PIC ZZZ,ZZZ,ZZZ,ZZZ,ZZ9.                
+092100     05  FILLER                   PIC X(27) VALUE SPACES.                 
+092200                                                                          
+092300 01  WS040-USGM-LOCAL-Z.                                                  
+092400     05  FILLER                   PIC X(5) VALUE SPACES.                  
+092500     05  WS040-USGM-LINE-LOCAL-Z   PIC X(29)                              
+092600         VALUE 'Usage Stat Local MOU-CMRS:   '.                           
+092700     05  WS040-USGM-FORMAT-LOCAL-Z PIC ZZZ,ZZZ,ZZZ,ZZZ,ZZ9.               
+092800     05  FILLER                   PIC X(27) VALUE SPACES.                 
+092900                                                                          
+093000 01  WS040-USGM-TOTAL.                                                    
+093100     05  FILLER                   PIC X(10) VALUE SPACES.                 
+093200     05  WS040-USGM-LINE-TOTAL     PIC X(49)                              
+093300         VALUE 'Usage Stat Total MOU:        '.                           
+093400     05  WS040-USGM-FORMAT-TOTAL  PIC ZZZ,ZZZ,ZZZ,ZZZ,ZZ9.                
+093500     05  FILLER                   PIC X(2) VALUE SPACES.                  
+093600                                                                          
+093700 01  WS040-USGM-TOTAL-Z.                                                  
+093800     05  FILLER                   PIC X(10) VALUE SPACES.                 
+093900     05  WS040-USGM-LINE-TOTAL-Z   PIC X(49)                              
+094000         VALUE 'Usage Stat Total MOU-CMRS:   '.                           
+094100     05  WS040-USGM-FORMAT-TOTAL-Z PIC ZZZ,ZZZ,ZZZ,ZZZ,ZZ9.               
+094200     05  FILLER                   PIC X(2) VALUE SPACES.                  
+094300                                                                          
+094400 01  WS040-DET9.                                                          
+094500     05  WS040-DET9-A             PIC X(30)                               
+094600         VALUE 'Intrastate Revenue:           '.                          
+094700     05  WS040-INTRA-REV-FORMAT   PIC $$$,$$$,$$$,$$$.99.                 
+094800     05  FILLER                   PIC X(32) VALUE SPACES.                 
+094900                                                                          
+095000 01  WS040-DET10.                                                         
+095100     05  WS040-DET10-A            PIC X(30)                               
+095200         VALUE 'Interstate Revenue:           '.                          
+095300     05  WS040-INTER-REV-FORMAT   PIC $$$,$$$,$$$,$$$.99.                 
+095400     05  FILLER                   PIC X(32) VALUE SPACES.                 
+095500                                                                          
+095600 01  WS040-DET11.                                                         
+095700     05  WS040-DET11-A            PIC X(30)                               
+095800         VALUE 'Total Revenue:                '.                          
+095900     05  WS040-TOTAL-REV-FORMAT   PIC $$$,$$$,$$$,$$$.99.                 
+096000     05  FILLER                   PIC X(32) VALUE SPACES.                 
+096100                                                                          
+096200 01  WS040-DET12.                                                         
+096300     05  WS040-DET12-A            PIC X(30)                               
+096400         VALUE 'Bill Dates Included:          '.                          
+096500     05  FILLER                   PIC X(50) VALUE SPACES.                 
+096600                                                                          
+096700 01  WS040-DET13.                                                         
+096800     05  WS040-DET13-A            PIC X(5)  VALUE SPACES.                 
+096900     05  WS040-BILL-MONTH         PIC X(2).                               
+097000     05  FILLER                   PIC X(1)  VALUE '-'.                    
+097100     05  WS040-BILL-DAY           PIC X(2).                               
+097200     05  FILLER                   PIC X(1)  VALUE '-'.                    
+097300     05  WS040-BILL-YEAR          PIC X(4).                               
+097400     05  FILLER                   PIC X(65) VALUE SPACES.                 
+097500                                                                          
+097600 01  WS040-WARN1.                                                         
+097700     05  FILLER               PIC X(40) VALUE                             
+097800         '****************************************'.                      
+097900     05  FILLER               PIC X(40) VALUE                             
+098000         '****************************************'.                      
+098100                                                                          
+098200 01  WS040-WARN2.                                                         
+098300     05  FILLER               PIC X(40) VALUE                             
+098400         '**                          W  A  R  N  '.                      
+098500     05  FILLER               PIC X(40) VALUE                             
+098600         'I  N  G                               **'.                      
+098700                                                                          
+098800 01  WS040-WARN3.                                                         
+098900     05  FILLER               PIC X(40) VALUE                             
+099000         '**                                      '.                      
+099100     05  FILLER               PIC X(40) VALUE                             
+099200         '                                      **'.                      
+099300                                                                          
+099400 01  WS040-WARN4.                                                         
+099500     05  FILLER               PIC X(40) VALUE                             
+099600         '**                    MISSING RAO BILL P'.                      
+099700     05  FILLER               PIC X(40) VALUE                             
+099800         'ERIOD                                 **'.                      
+099900                                                                          
+100000 01  WS040-WARN4A.                                                        
+100100     05  FILLER               PIC X(15) VALUE                             
+100200         '** BILL PERIOD '.                                               
+100300     05  WS040-WARN4A-BILL-DATE  PIC X(8).                                
+100400     05  FILLER               PIC X(22) VALUE                             
+100500         ' RAO MISSING          '.                                        
+100600     05  WS040-WARN4A-RAO     PIC X(3).                                   
+100700     05  FILLER               PIC X(7) VALUE SPACES.                      
+100800                                                                          
+100900**************************************************************            
+101000***                  PROCESSING DATA                       ***            
+101100**************************************************************            
+101200 01  SN01APD                    PIC X(8)  VALUE 'SN01APD '.               
+101300 01  SN01APD-AREA.                                                        
+101400     COPY SN01APD.                                                        
+101500                                                                          
+101600                                                                          
+101700 PROCEDURE DIVISION.                                                      
+101800                                                                          
+101900******************************************************************        
+102000***                0000-COUNT-ACAD-B-FILE                      ***        
+102100******************************************************************        
+102200 0000-COUNT-ACAD-B-FILES.                                                 
+102300                                                                          
+102400     DISPLAY 'PROGRAM DC08K132 - LAST CHANGED WR#03175'.          WR03175 
+102500                                                                          
+102600     PERFORM 1000-OPEN-PROCESSING.                                        
+102700                                                                          
+102800     PERFORM 0100-GET-NEXT-BAN.                                           
+102900     IF NOT BAN-FILE-EOF                                                  
+103000        PERFORM 2000-COUNT-BAN                                            
+103100           UNTIL BAN-FILE-EOF                                             
+103200     END-IF.                                                              
+103300                                                                          
+103400     PERFORM 0110-GET-NEXT-USOC.                                          
+103500     IF NOT USOC-FILE-EOF                                                 
+103600        PERFORM 2100-COUNT-USOC                                           
+103700           UNTIL USOC-FILE-EOF                                            
+103800     END-IF.                                                              
+103900                                                                          
+104000     PERFORM 0120-GET-NEXT-STAT.                                          
+104100     IF NOT STAT-FILE-EOF                                                 
+104200        PERFORM 2200-COUNT-STAT                                           
+104300           UNTIL STAT-FILE-EOF                                            
+104400     END-IF.                                                              
+104500                                                                          
+104600     PERFORM 0130-GET-NEXT-MISC.                                          
+104700     IF NOT MISC-FILE-EOF                                                 
+104800        PERFORM 2300-COUNT-MISC                                           
+104900           UNTIL MISC-FILE-EOF                                            
+105000     END-IF.                                                              
+105100                                                                          
+105200     PERFORM 0140-GET-NEXT-STATSUM.                                       
+105300     IF NOT STATSUM-FILE-EOF                                              
+105400        PERFORM 2400-COUNT-STATSUM                                        
+105500           UNTIL STATSUM-FILE-EOF                                         
+105600     END-IF.                                                              
+105700                                                                          
+105800     PERFORM 0150-GET-NEXT-USG.                                           
+105900     IF NOT USG-FILE-EOF                                                  
+106000        PERFORM 2500-COUNT-USG                                            
+106100           UNTIL USG-FILE-EOF                                             
+106200     END-IF.                                                              
+106300                                                                          
+106400     PERFORM 0160-GET-NEXT-BNA.                                           
+106500     IF NOT BNA-FILE-EOF                                                  
+106600        PERFORM 2600-COUNT-BNA                                            
+106700           UNTIL BNA-FILE-EOF                                             
+106800     END-IF.                                                              
+106900                                                                          
+107000     PERFORM 0180-GET-NEXT-BILL.                                          
+107100     PERFORM 0190-GET-NEXT-IBSRAO.                                        
+107200     IF BILL-FILE-EOF AND IBSRAO-FILE-EOF                                 
+107300        NEXT SENTENCE                                                     
+107400     ELSE                                                                 
+107500        PERFORM 3000-CHECK-BILL-PERIOD                                    
+107600           UNTIL BILL-FILE-EOF                                            
+107700     END-IF.                                                              
+107800     CLOSE I-BILLDATE-FILE.                                               
+107900                                                                          
+108000     MOVE 'N' TO WS010-BILL-FILE-EOF-IND.                                 
+108100     OPEN INPUT I-BILLDATE-FILE.                                          
+108200     PERFORM 0180-GET-NEXT-BILL.                                          
+108300     PERFORM 4000-CREATE-PERIOD-FILE                                      
+108400        UNTIL BILL-FILE-EOF.                                              
+108500     CLOSE I-BILLDATE-FILE.                                               
+108600                                                                          
+108700     IF (WS020-BAN-RECS-WRITTEN      =  ZERO  OR                          
+108800         WS020-USOC-RECS-WRITTEN     =  ZERO  OR                          
+108900         WS020-MISC-RECS-WRITTEN     =  ZERO  OR                          
+109000         WS020-STATSUM-RECS-WRITTEN  =  ZERO  OR                          
+109100         WS020-USG-RECS-WRITTEN      =  ZERO  OR                          
+109200         WS020-BNA-RECS-WRITTEN      =  ZERO)                             
+109300     DISPLAY 'ERROR:  ZERO RECORDS WRITTEN FOR AT LEAST ONE FILE'.        
+109400*          MOVE '1052'  TO  RETURN-CODE.                                  
+109500                                                                          
+109600     MOVE 'N' TO WS010-BILL-FILE-EOF-IND.                                 
+109700     OPEN INPUT I-BILLDATE-FILE.                                          
+109800                                                                          
+109900     PERFORM 8000-CREATE-EMAIL-FILE.                                      
+110000                                                                          
+110100     PERFORM 9000-CLOSE-PROCESSING.                                       
+110200                                                                          
+110300     GOBACK.                                                              
+110400                                                                          
+110500******************************************************************        
+110600***                1000-OPEN-PROCESSING                        ***        
+110700******************************************************************        
+110800 1000-OPEN-PROCESSING.                                                    
+110900                                                                          
+111000     OPEN INPUT I-BANSUM-FILE.                                            
+111100     OPEN INPUT I-BNA-FILE.                                               
+111200     OPEN INPUT I-MISCBILL-FILE.                                          
+111300     OPEN INPUT I-STATSUM-FILE.                                           
+111400     OPEN INPUT I-USGDET-FILE.                                            
+111500     OPEN INPUT I-USGSTAT-FILE.                                           
+111600     OPEN INPUT I-USOCDET-FILE.                                           
+111700     OPEN INPUT I-BILLDATE-FILE.                                          
+111800     OPEN INPUT I-IBSRAO-FILE.                                            
+111900                                                                          
+112000     OPEN OUTPUT O-IBSEMAIL-FILE.                                         
+112100     OPEN OUTPUT O-PERDCRIS-FILE.                                         
+112200                                                                          
+112300     CALL SN01APD USING SN01APD-AREA.                                     
+112400     CANCEL SN01APD.                                                      
+112500     MOVE PD-EXT-CALENDAR-DATE  TO  WS030-STAT-DATE.                      
+112600     MOVE PD-SITE-NAME          TO  WS030-STAT-SITE.                      
+112700     MOVE PD-TIME               TO  WS030-STAT-TIME.                      
+112800                                                                          
+112900     DISPLAY 'CURR DATE ' WS030-STAT-DATE.                                
+113000     DISPLAY 'CURR-SITE ' WS030-STAT-SITE.                                
+113100     DISPLAY 'CURR-TIME ' WS030-STAT-TIME.                                
+113200                                                                          
+113300     INITIALIZE WS030-RAOERR-TABLE.                                       
+113400                                                                          
+113500******************************************************************        
+113600***                   2000-COUNT-BAN                           ***        
+113700******************************************************************        
+113800 2000-COUNT-BAN.                                                          
+113900                                                                          
+114000     MOVE ZEROES TO WS020-TOTAL-REVENUE-T.                                
+114100                                                                          
+114200     ADD  +1  TO  WS020-BAN-RECS-WRITTEN.                                 
+114300                                                                          
+114400     ADD BBILL-CUR-CHGS-INTER TO WS020-BAN-INTER-REVENUE,                 
+114500                                 WS020-INTER-REVENUE,                     
+114600                                 WS020-TOTAL-REVENUE-T,                   
+114700                                 WS020-TOTAL-REVENUE.                     
+114800                                                                          
+114900     ADD BBILL-CUR-CHGS-INTRA TO WS020-BAN-INTRA-REVENUE,                 
+115000                                 WS020-INTRA-REVENUE,                     
+115100                                 WS020-TOTAL-REVENUE-T,                   
+115200                                 WS020-TOTAL-REVENUE.                     
+115300                                                                          
+115400     ADD BBILL-CUR-CHGS-NON-JURIS TO WS020-BAN-NJURI-REVENUE.             
+115500     ADD BBILL-CUR-CHGS-NON-JURIS TO WS020-TOTAL-REVENUE-T.               
+115600     ADD BBILL-CUR-CHGS-LOCAL     TO WS020-BAN-LOCAL-REVENUE.             
+115700     ADD BBILL-CUR-CHGS-LOCAL     TO WS020-TOTAL-REVENUE-T.               
+115800     ADD BBILL-TAXES              TO WS020-BAN-TAXES-REVENUE.             
+115900     ADD BBILL-TAXES              TO WS020-TOTAL-REVENUE-T.               
+116000     ADD BBILL-SURCHARGES         TO WS020-BAN-SURCH-REVENUE.             
+116100     ADD BBILL-SURCHARGES         TO WS020-TOTAL-REVENUE-T.               
+116200                                                                          
+116300     ADD BBILL-CUR-CHGS           TO WS020-BAN-TOTAL-REVENUE.             
+116400                                                                          
+116500     IF WS020-TOTAL-REVENUE-T = BBILL-CUR-CHGS                            
+116600          NEXT SENTENCE                                                   
+116700     ELSE                                                                 
+116800          DISPLAY 'BAN ' BBILL-BAN                                        
+116900                  ' BAN-TOTAL-REV ' BBILL-CUR-CHGS                        
+117000                  ' TEST-TOT-REV  ' WS020-TOTAL-REVENUE-T                 
+117100                  ' INTER  ' BBILL-CUR-CHGS-INTER                         
+117200                  ' INTRA  ' BBILL-CUR-CHGS-INTRA                         
+117300                  ' NONJURI' BBILL-CUR-CHGS-NON-JURIS                     
+117400                  ' LOCAL  ' BBILL-CUR-CHGS-LOCAL                         
+117500                  ' TAXES  ' BBILL-TAXES                                  
+117600                  ' SURCHGS ' BBILL-SURCHARGES.                           
+117700                                                                          
+117800     PERFORM 0100-GET-NEXT-BAN.                                           
+117900                                                                          
+118000******************************************************************        
+118100***                   2100-COUNT-USOC                          ***        
+118200******************************************************************        
+118300 2100-COUNT-USOC.                                                         
+118400                                                                          
+118500     ADD  +1  TO WS020-USOC-RECS-WRITTEN.                                 
+118600                                                                          
+118700     IF USOC-INTER-INTRA-IND = 'X'                                        
+118800         ADD  USOC-REVENUE TO WS020-USOC-INTER-REVENUE                    
+118900     ELSE                                                                 
+119000     IF USOC-INTER-INTRA-IND = 'A'                                        
+119100         ADD  USOC-REVENUE TO WS020-USOC-INTRA-REVENUE                    
+119200     ELSE                                                                 
+119300     IF USOC-INTER-INTRA-IND = 'L'                                        
+119400         ADD  USOC-REVENUE TO WS020-USOC-LOCAL-REVENUE                    
+119500     ELSE                                                                 
+119600         ADD  USOC-REVENUE TO WS020-USOC-NJURI-REVENUE.                   
+119700                                                                          
+119800     ADD USOC-REVENUE      TO WS020-USOC-TOTAL-REVENUE.                   
+119900                                                                          
+120000     PERFORM 0110-GET-NEXT-USOC.                                          
+120100                                                                          
+120200******************************************************************        
+120300***                   2200-COUNT-STAT                          ***        
+120400******************************************************************        
+120500 2200-COUNT-STAT.                                                         
+120600                                                                          
+120700     ADD  +1  TO  WS020-STAT-RECS-WRITTEN.                                
+120800                                                                          
+120900     ADD STAT-INTER-FACTOR-MOU    TO  WS020-USTAT-INTER-MOU.              
+121000     ADD STAT-INTRA-FACTOR-MOU    TO  WS020-USTAT-INTRA-MOU.              
+121100     ADD STAT-NONJURIS-FACTOR-MOU TO  WS020-USTAT-NJURI-MOU.              
+121200     ADD STAT-LOCAL-FACTOR-MOU    TO  WS020-USTAT-LOCAL-MOU.              
+121300     ADD STAT-TOT-RECORD-MOU      TO  WS020-USTAT-TOTAL-MOU.              
+121400                                                                          
+121500     PERFORM 0120-GET-NEXT-STAT.                                          
+121600                                                                          
+121700******************************************************************        
+121800***                   2300-COUNT-MISC                          ***        
+121900******************************************************************        
+122000 2300-COUNT-MISC.                                                         
+122100                                                                          
+122200     ADD  +1  TO  WS020-MISC-RECS-WRITTEN.                                
+122300                                                                          
+122400     ADD MISC-ADJUST-INTER     TO WS020-MISC-INTER-REVENUE.               
+122500     ADD MISC-ADJUST-INTRA     TO WS020-MISC-INTRA-REVENUE.               
+122600     ADD MISC-ADJUST-NON-JURIS TO WS020-MISC-NJURI-REVENUE.               
+122700     ADD MISC-ADJUST-LOCAL     TO WS020-MISC-LOCAL-REVENUE.               
+122800     ADD MISC-ADJUSTMENT       TO WS020-MISC-TOTAL-REVENUE.               
+122900                                                                          
+123000     PERFORM 0130-GET-NEXT-MISC.                                          
+123100                                                                          
+123200******************************************************************        
+123300***                   2400-COUNT-STATSUM                       ***        
+123400******************************************************************        
+123500 2400-COUNT-STATSUM.                                                      
+123600                                                                          
+123700     ADD  +1  TO  WS020-STATSUM-RECS-WRITTEN.                             
+123800                                                                          
+123900     ADD SBILL-CUR-CHGS-INTER     TO WS020-SSUM-INTER-REVENUE.            
+124000     ADD SBILL-CUR-CHGS-INTRA     TO WS020-SSUM-INTRA-REVENUE.            
+124100     ADD SBILL-CUR-CHGS-NON-JURIS TO WS020-SSUM-NJURI-REVENUE.            
+124200     ADD SBILL-CUR-CHGS-LOCAL     TO WS020-SSUM-LOCAL-REVENUE.            
+124300     ADD SBILL-TAXES              TO WS020-SSUM-TAXES-REVENUE.            
+124400     ADD SBILL-SURCHARGES         TO WS020-SSUM-SURCH-REVENUE.            
+124500     ADD SBILL-CUR-CHGS           TO WS020-SSUM-TOTAL-REVENUE.            
+124600                                                                          
+124700     PERFORM 0140-GET-NEXT-STATSUM.                                       
+124800                                                                          
+124900******************************************************************        
+125000***                   2500-COUNT-USG                           ***        
+125100******************************************************************        
+125200 2500-COUNT-USG.                                                          
+125300                                                                          
+125400     ADD  +1  TO  WS020-USG-RECS-WRITTEN.                                 
+125500                                                                          
+125600     ADD USG-REVENUE    TO WS020-USG-TOTAL-REVENUE.                       
+125700                                                                          
+125800     IF USG-INTER-INTRA-IND = 'X'                                         
+125900        ADD USG-REVENUE TO WS020-USG-INTER-REVENUE                        
+126000     ELSE                                                                 
+126100     IF USG-INTER-INTRA-IND = 'A'                                         
+126200        ADD USG-REVENUE TO WS020-USG-INTRA-REVENUE                        
+126300     ELSE                                                                 
+126400     IF USG-INTER-INTRA-IND = 'L'                                         
+126500        ADD USG-REVENUE TO WS020-USG-LOCAL-REVENUE                        
+126600     ELSE                                                                 
+126700        ADD USG-REVENUE TO WS020-USG-NJURI-REVENUE.                       
+126800                                                                          
+126900     PERFORM 0150-GET-NEXT-USG.                                           
+127000                                                                          
+127100******************************************************************        
+127200***                   2600-COUNT-BNA                           ***        
+127300******************************************************************        
+127400 2600-COUNT-BNA.                                                          
+127500                                                                          
+127600     ADD  +1  TO  WS020-BNA-RECS-WRITTEN.                                 
+127700                                                                          
+127800     PERFORM 0160-GET-NEXT-BNA.                                           
+127900                                                                          
+128000******************************************************************        
+128100***                   3000-CHECK-BILL-PERIOD                   ***        
+128200******************************************************************        
+128300 3000-CHECK-BILL-PERIOD.                                                  
+128400                                                                          
+128500     IF  BILL-DATE = IBSRAO-DATE                                          
+128600         PERFORM 3100-CHECK-RAO                                           
+128700                 UNTIL BILL-DATE NOT = IBSRAO-DATE                        
+128800                    OR IBSRAO-FILE-EOF.                                   
+128900                                                                          
+129000     IF  NOT RAO-A-PRESENT                                                
+129100         MOVE '054' TO WS030-RAO                                          
+129200         PERFORM 3300-IBSRAO-ERROR.                                       
+129300                                                                          
+129400     IF  NOT RAO-K-PRESENT                                                
+129500         MOVE '048' TO WS030-RAO                                          
+129600         PERFORM 3300-IBSRAO-ERROR.                                       
+129700                                                                          
+129800     IF  NOT RAO-L-PRESENT                                                
+129900         MOVE '046' TO WS030-RAO                                          
+130000         PERFORM 3300-IBSRAO-ERROR.                                       
+130100                                                                          
+130200     IF  NOT RAO-M-PRESENT                                                
+130300         MOVE '059' TO WS030-RAO                                          
+130400         PERFORM 3300-IBSRAO-ERROR.                                       
+130500                                                                          
+130600     IF  NOT RAO-T-PRESENT                                                
+130700         MOVE '047' TO WS030-RAO                                          
+130800         PERFORM 3300-IBSRAO-ERROR.                                       
+130900                                                                          
+131000     IF  NOT RAO-O-PRESENT                                                
+131100         MOVE '035' TO WS030-RAO                                          
+131200         PERFORM 3300-IBSRAO-ERROR.                                       
+131300                                                                          
+131400     IF  NOT RAO-P-PRESENT-CSR                                            
+131500         MOVE '063' TO WS030-RAO                                          
+131600         PERFORM 3300-IBSRAO-ERROR.                                       
+131700                                                                          
+131800     IF  NOT RAO-P-PRESENT-BDT                                            
+131900         MOVE '034' TO WS030-RAO                                          
+132000         PERFORM 3300-IBSRAO-ERROR.                                       
+132100                                                                          
+132200     IF  NOT RAO-Q-PRESENT                                                
+132300         MOVE '044' TO WS030-RAO                                          
+132400         PERFORM 3300-IBSRAO-ERROR.                                       
+132500                                                                          
+132600     IF  NOT RAO-R-PRESENT-CSR                                            
+132700         MOVE '180' TO WS030-RAO                                          
+132800         PERFORM 3300-IBSRAO-ERROR.                                       
+132900                                                                          
+133000     IF  NOT RAO-R-PRESENT-BDT                                            
+133100         MOVE '045' TO WS030-RAO                                          
+133200         PERFORM 3300-IBSRAO-ERROR.                                       
+133300                                                                          
+133400     IF  NOT RAO-W-PRESENT-CSR                                            
+133500         MOVE '198' TO WS030-RAO                                          
+133600         PERFORM 3300-IBSRAO-ERROR.                                       
+133700                                                                          
+133800     IF  NOT RAO-W-PRESENT-BDT                                            
+133900         MOVE '037' TO WS030-RAO                                          
+134000         PERFORM 3300-IBSRAO-ERROR.                                       
+134100                                                                          
+134200     IF  NOT RAO-X-PRESENT                                                
+134300         MOVE '036' TO WS030-RAO                                          
+134400         PERFORM 3300-IBSRAO-ERROR.                                       
+134500                                                                          
+134600     IF  NOT RAO-Y-PRESENT                                                
+134700         MOVE '056' TO WS030-RAO                                          
+134800         PERFORM 3300-IBSRAO-ERROR.                                       
+134900                                                                          
+135000     MOVE 'N' TO WS010-RAO-IND-A.                                         
+135100     MOVE 'N' TO WS010-RAO-IND-K.                                         
+135200     MOVE 'N' TO WS010-RAO-IND-L.                                         
+135300     MOVE 'N' TO WS010-RAO-IND-M.                                         
+135400     MOVE 'N' TO WS010-RAO-IND-T.                                         
+135500     MOVE 'N' TO WS010-RAO-IND-O.                                         
+135600     MOVE 'N' TO WS010-RAO-IND-P-CSR.                                     
+135700     MOVE 'N' TO WS010-RAO-IND-P-BDT.                                     
+135800     MOVE 'N' TO WS010-RAO-IND-Q.                                         
+135900     MOVE 'N' TO WS010-RAO-IND-R-CSR.                                     
+136000     MOVE 'N' TO WS010-RAO-IND-R-BDT.                                     
+136100     MOVE 'N' TO WS010-RAO-IND-W-CSR.                                     
+136200     MOVE 'N' TO WS010-RAO-IND-W-BDT.                                     
+136300     MOVE 'N' TO WS010-RAO-IND-X.                                         
+136400     MOVE 'N' TO WS010-RAO-IND-Y.                                         
+136500                                                                          
+136600     PERFORM 0180-GET-NEXT-BILL.                                          
+136700                                                                          
+136800******************************************************************        
+136900***                   3100-CHECK-RAO                           ***        
+137000******************************************************************        
+137100 3100-CHECK-RAO.                                                          
+137200                                                                          
+137300     EVALUATE TRUE                                                        
+137400        WHEN IBSRAO-RAO = '054'                                           
+137500             MOVE 'Y' TO WS010-RAO-IND-A                                  
+137600        WHEN IBSRAO-RAO = '048'                                           
+137700             MOVE 'Y' TO WS010-RAO-IND-K                                  
+137800        WHEN IBSRAO-RAO = '046'                                           
+137900             MOVE 'Y' TO WS010-RAO-IND-L                                  
+138000        WHEN IBSRAO-RAO = '059'                                           
+138100             MOVE 'Y' TO WS010-RAO-IND-M                                  
+138200        WHEN IBSRAO-RAO = '047'                                           
+138300             MOVE 'Y' TO WS010-RAO-IND-T                                  
+138400        WHEN IBSRAO-RAO = '035'                                           
+138500             MOVE 'Y' TO WS010-RAO-IND-O                                  
+138600        WHEN IBSRAO-RAO = '063'                                           
+138700             MOVE 'Y' TO WS010-RAO-IND-P-CSR                              
+138800        WHEN IBSRAO-RAO = '034'                                           
+138900             MOVE 'Y' TO WS010-RAO-IND-P-BDT                              
+139000        WHEN IBSRAO-RAO = '044'                                           
+139100             MOVE 'Y' TO WS010-RAO-IND-Q                                  
+139200        WHEN IBSRAO-RAO = '180'                                           
+139300             MOVE 'Y' TO WS010-RAO-IND-R-CSR                              
+139400        WHEN IBSRAO-RAO = '045'                                           
+139500             MOVE 'Y' TO WS010-RAO-IND-R-BDT                              
+139600        WHEN IBSRAO-RAO = '198'                                           
+139700             MOVE 'Y' TO WS010-RAO-IND-W-CSR                              
+139800        WHEN IBSRAO-RAO = '037'                                           
+139900             MOVE 'Y' TO WS010-RAO-IND-W-BDT                              
+140000        WHEN IBSRAO-RAO = '036'                                           
+140100             MOVE 'Y' TO WS010-RAO-IND-X                                  
+140200        WHEN IBSRAO-RAO = '056'                                           
+140300             MOVE 'Y' TO WS010-RAO-IND-Y                                  
+140400     END-EVALUATE.                                                        
+140500                                                                          
+140600     PERFORM 0190-GET-NEXT-IBSRAO.                                        
+140700                                                                          
+140800******************************************************************        
+140900***                   3300-IBSRAO-ERROR                        ***        
+141000******************************************************************        
+141100 3300-IBSRAO-ERROR.                                                       
+141200                                                                          
+141300     ADD  +1  TO  WS020-IBSRAO-ERRORS.                                    
+141400                                                                          
+141500     MOVE  'Y'      TO  WS010-BP-RAO-ERR-IND.                             
+141600* DON'T SET 'BAD' RETURN CODE FOR RIGHT NOW UNTIL WE SEE IF               
+141700* ALL RAO'S ALWAYS PROCESS THE SAME BILL PERIODS WEEKLY AND               
+141800* IF BILL PERIODS ON THE CRISIBS FILE ARE THE SAME AS THOSE ON            
+141900* THE CABSADSL FILE                                                       
+142000*    MOVE '1045'    TO  RETURN-CODE.                                      
+142100     DISPLAY 'MISSING BILL PERIOD-IBS ' BILL-DATE ' ' WS030-RAO.          
+142200                                                                          
+142300     ADD  +1  TO WS020-SUB.                                               
+142400                                                                          
+142500     IF  WS020-SUB > 40                                                   
+142600         DISPLAY 'MORE THAN 40 MISSING BILL PERIODS'                      
+142700     ELSE                                                                 
+142800         MOVE BILL-DATE  TO WS030-BILL-DATE-ERR (WS020-SUB)               
+142900         MOVE WS030-RAO  TO WS030-RAO-ERR (WS020-SUB).                    
+143000                                                                          
+143100******************************************************************        
+143200***                  4000-CREATE-PERIOD-FILE                   ***        
+143210***  CDS: THIS IS THE FILE CONTAINING BILL PERIODS THAT WILL   ***        
+143220***  WILL BE LOADED TO ICSMABS.PERIOD_CRIS TABLE               ***        
+143300******************************************************************        
+143400 4000-CREATE-PERIOD-FILE.                                                 
+143500      INITIALIZE PERIOD-TABLE-RECORD.                                     
+143600      MOVE BILL-DATE       TO PERIOD-BILL-DATE.                           
+143700                                                                          
+143800** UPDATE YEAR FIELD IF LAST BILL PERIOD OF YEAR (12/29):                 
+143900      IF BILL-MONTH = '12' AND BILL-DAY = '29'                    WR03125 
+144000         MOVE BILL-YEAR    TO PERIOD-BILL-YEAR                            
+144100      END-IF.                                                             
+144200                                                                          
+144300** UPDATE QUARTER FIELD IF MONTH IS 03, 06, 09, OR 12                     
+144400** AND DAY IS 29 (LAST BILL PERIOD OF QTR):                               
+144500      IF BILL-DAY  = '29'                                         WR03125 
+144600         EVALUATE TRUE                                                    
+144700         WHEN BILL-MONTH = '03'                                           
+144800              MOVE 'Q1'           TO PERIOD-QUARTER(1:2)                  
+144900              MOVE BILL-YEAR(3:2) TO PERIOD-QUARTER(3:2)                  
+145000         WHEN BILL-MONTH = '06'                                           
+145100              MOVE 'Q2'           TO PERIOD-QUARTER(1:2)                  
+145200              MOVE BILL-YEAR(3:2) TO PERIOD-QUARTER(3:2)                  
+145300         WHEN BILL-MONTH = '09'                                           
+145400              MOVE 'Q3'           TO PERIOD-QUARTER(1:2)                  
+145500              MOVE BILL-YEAR(3:2) TO PERIOD-QUARTER(3:2)                  
+145600         WHEN BILL-MONTH = '12'                                           
+145700              MOVE 'Q4'           TO PERIOD-QUARTER(1:2)                  
+145800              MOVE BILL-YEAR(3:2) TO PERIOD-QUARTER(3:2)                  
+145900         END-EVALUATE                                                     
+146000      END-IF.                                                             
+146100                                                                          
+146200** DETERMINE IF CURRENT YEAR IS A LEAP YEAR:                              
+146210      MOVE BILL-YEAR TO WS030-CURRENT-YEAR-NUM.                   WR03125 
+146220      DIVIDE WS030-CURRENT-YEAR-NUM BY 4                          WR03125 
+146230        GIVING WS030-YEAR-DIV-4-RESULT                            WR03125 
+146240        REMAINDER WS030-YEAR-DIV-4-REMAIN.                        WR03125 
+146250                                                                          
+146260** UPDATE MONTH FIELDS IF DAY IS 29 OR FEB 28 AND NOT LEAP YEAR:  WR03125 
+146300      IF BILL-DAY = '29'                                          WR03125 
+146301         OR                                                       WR03125 
+146310         (BILL-MONTH = '02' AND BILL-DAY = '28' AND               WR03125 
+146320                             WS030-YEAR-DIV-4-REMAIN NOT = 0)     WR03125 
+146400         EVALUATE TRUE                                                    
+146500           WHEN BILL-MONTH = '01'                                         
+146600                MOVE 'January '     TO PERIOD-MONTH-DESC                  
+146700                MOVE BILL-YEAR(3:2) TO PERIOD-MONTH-DESC(9:2)             
+146800           WHEN BILL-MONTH = '02'                                         
+146900                MOVE 'February '    TO PERIOD-MONTH-DESC                  
+147000                MOVE BILL-YEAR(3:2) TO PERIOD-MONTH-DESC(10:2)            
+147100           WHEN BILL-MONTH = '03'                                         
+147200                MOVE 'March '       TO PERIOD-MONTH-DESC                  
+147300                MOVE BILL-YEAR(3:2) TO PERIOD-MONTH-DESC(7:2)             
+147400           WHEN BILL-MONTH = '04'                                         
+147500                MOVE 'April '       TO PERIOD-MONTH-DESC                  
+147600                MOVE BILL-YEAR(3:2) TO PERIOD-MONTH-DESC(7:2)             
+147700           WHEN BILL-MONTH = '05'                                         
+147800                MOVE 'May '         TO PERIOD-MONTH-DESC                  
+147900                MOVE BILL-YEAR(3:2) TO PERIOD-MONTH-DESC(5:2)             
+148000           WHEN BILL-MONTH = '06'                                         
+148100                MOVE 'June '        TO PERIOD-MONTH-DESC                  
+148200                MOVE BILL-YEAR(3:2) TO PERIOD-MONTH-DESC(6:2)             
+148300           WHEN BILL-MONTH = '07'                                         
+148400                MOVE 'July '        TO PERIOD-MONTH-DESC                  
+148500                MOVE BILL-YEAR(3:2) TO PERIOD-MONTH-DESC(6:2)             
+148600           WHEN BILL-MONTH = '08'                                         
+148700                MOVE 'August '      TO PERIOD-MONTH-DESC                  
+148800                MOVE BILL-YEAR(3:2) TO PERIOD-MONTH-DESC(8:2)             
+148900           WHEN BILL-MONTH = '09'                                         
+149000                MOVE 'September '   TO PERIOD-MONTH-DESC                  
+149100                MOVE BILL-YEAR(3:2) TO PERIOD-MONTH-DESC(11:2)            
+149200           WHEN BILL-MONTH = '10'                                         
+149300                MOVE 'October '     TO PERIOD-MONTH-DESC                  
+149400                MOVE BILL-YEAR(3:2) TO PERIOD-MONTH-DESC(9:2)             
+149500           WHEN BILL-MONTH = '11'                                         
+149600                MOVE 'November '    TO PERIOD-MONTH-DESC                  
+149700                MOVE BILL-YEAR(3:2) TO PERIOD-MONTH-DESC(10:2)            
+149800           WHEN BILL-MONTH = '12'                                         
+149900                MOVE 'December '    TO PERIOD-MONTH-DESC                  
+150000                MOVE BILL-YEAR(3:2) TO PERIOD-MONTH-DESC(10:2)            
+150100         END-EVALUATE                                                     
+150200         MOVE BILL-DATE(1:6) TO  PERIOD-YR-MTH                            
+150300      END-IF.                                                             
+150400                                                                          
+150500      WRITE O-PERDCRIS-REC FROM PERIOD-TABLE-RECORD.                      
+150600      ADD  +1  TO WS020-PERD-RECS-WRITTEN.                                
+150700                                                                          
+150800      PERFORM 0180-GET-NEXT-BILL.                                         
+150900                                                                          
+151000******************************************************************        
+151100***                  8000-CREATE-EMAIL-FILE                    ***        
+151200******************************************************************        
+151300 8000-CREATE-EMAIL-FILE.                                                  
+151400                                                                          
+151500     WRITE O-IBSEMAIL-REC FROM WS040-BLANK-LINE.                          
+151600     WRITE O-IBSEMAIL-REC FROM WS040-BLANK-LINE.                          
+151700     WRITE O-IBSEMAIL-REC FROM WS040-BLANK-LINE.                          
+151800                                                                          
+151900     WRITE O-IBSEMAIL-REC FROM WS040-HDG1.                                
+152000     WRITE O-IBSEMAIL-REC FROM WS040-HDG2.                                
+152100                                                                          
+152200     MOVE WS030-STAT-DATE (2:2)  TO  WS040-HDG3-DATE (1:2).               
+152300     MOVE '-'                    TO  WS040-HDG3-DATE (3:1).               
+152400     MOVE WS030-STAT-DATE (4:2)  TO  WS040-HDG3-DATE (4:2).               
+152500     MOVE '-'                    TO  WS040-HDG3-DATE (6:1).               
+152600     MOVE WS030-STAT-DATE (6:4)  TO  WS040-HDG3-DATE (7:4).               
+152700     MOVE WS030-STAT-TIME (2:2)  TO  WS040-HDG3-TIME (1:2).               
+152800     MOVE ':'                    TO  WS040-HDG3-TIME (3:1).               
+152900     MOVE WS030-STAT-TIME (4:2)  TO  WS040-HDG3-TIME (4:2).               
+153000     WRITE O-IBSEMAIL-REC FROM WS040-HDG3.                                
+153100                                                                          
+153200     WRITE O-IBSEMAIL-REC FROM WS040-BLANK-LINE.                          
+153300     WRITE O-IBSEMAIL-REC FROM WS040-BLANK-LINE.                          
+153400                                                                          
+153500     MOVE WS020-BAN-RECS-WRITTEN  TO   WS040-BAN-RECS-FORMAT.             
+153600     WRITE O-IBSEMAIL-REC FROM WS040-DET4.                                
+153700                                                                          
+153800     MOVE WS020-USOC-RECS-WRITTEN  TO  WS040-USOC-RECS-FORMAT.            
+153900     WRITE O-IBSEMAIL-REC FROM WS040-DET5.                                
+154000                                                                          
+154100     MOVE WS020-STAT-RECS-WRITTEN  TO  WS040-STAT-RECS-FORMAT.            
+154200     WRITE O-IBSEMAIL-REC FROM WS040-DET7.                                
+154300                                                                          
+154400     MOVE WS020-MISC-RECS-WRITTEN  TO  WS040-MISC-RECS-FORMAT.            
+154500     WRITE O-IBSEMAIL-REC FROM WS040-DET8A.                               
+154600                                                                          
+154700     MOVE WS020-STATSUM-RECS-WRITTEN                                      
+154800                                   TO WS040-STATSUM-RECS-FORMAT.          
+154900     WRITE O-IBSEMAIL-REC FROM WS040-DET8D.                               
+155000                                                                          
+155100     MOVE WS020-USG-RECS-WRITTEN   TO  WS040-USG-RECS-FORMAT.             
+155200     WRITE O-IBSEMAIL-REC FROM WS040-DET8E.                               
+155300                                                                          
+155400     MOVE WS020-BNA-RECS-WRITTEN   TO  WS040-BNA-RECS-FORMAT.             
+155500     WRITE O-IBSEMAIL-REC FROM WS040-DETB.                                
+155600                                                                          
+155700     WRITE O-IBSEMAIL-REC FROM WS040-BLANK-LINE.                          
+155800     WRITE O-IBSEMAIL-REC FROM WS040-BLANK-LINE.                          
+155900                                                                          
+156000     MOVE WS020-BAN-INTER-REVENUE TO   WS040-BAN-FORMAT-INTER.            
+156100     WRITE O-IBSEMAIL-REC FROM WS040-BAN-INTER.                           
+156200                                                                          
+156300     MOVE WS020-BAN-INTRA-REVENUE TO   WS040-BAN-FORMAT-INTRA.            
+156400     WRITE O-IBSEMAIL-REC FROM WS040-BAN-INTRA.                           
+156500                                                                          
+156600     MOVE WS020-BAN-NJURI-REVENUE TO   WS040-BAN-FORMAT-NJURI.            
+156700     WRITE O-IBSEMAIL-REC FROM WS040-BAN-NJURI.                           
+156800                                                                          
+156900     MOVE WS020-BAN-LOCAL-REVENUE TO   WS040-BAN-FORMAT-LOCAL.            
+157000     WRITE O-IBSEMAIL-REC FROM WS040-BAN-LOCAL.                           
+157100                                                                          
+157200     MOVE WS020-BAN-TAXES-REVENUE TO   WS040-BAN-FORMAT-TAXES.            
+157300     WRITE O-IBSEMAIL-REC FROM WS040-BAN-TAXES.                           
+157400                                                                          
+157500     MOVE WS020-BAN-SURCH-REVENUE TO   WS040-BAN-FORMAT-SURCH.            
+157600     WRITE O-IBSEMAIL-REC FROM WS040-BAN-SURCH.                           
+157700                                                                          
+157800     MOVE WS020-BAN-TOTAL-REVENUE TO   WS040-BAN-FORMAT-TOTAL.            
+157900     WRITE O-IBSEMAIL-REC FROM WS040-BAN-TOTAL.                           
+158000                                                                          
+158100     WRITE O-IBSEMAIL-REC FROM WS040-BLANK-LINE.                          
+158200                                                                          
+158300     MOVE WS020-SSUM-INTER-REVENUE TO   WS040-SSUM-FORMAT-INTER.          
+158400     WRITE O-IBSEMAIL-REC FROM WS040-SSUM-INTER.                          
+158500                                                                          
+158600     MOVE WS020-SSUM-INTRA-REVENUE TO   WS040-SSUM-FORMAT-INTRA.          
+158700     WRITE O-IBSEMAIL-REC FROM WS040-SSUM-INTRA.                          
+158800                                                                          
+158900     MOVE WS020-SSUM-NJURI-REVENUE TO   WS040-SSUM-FORMAT-NJURI.          
+159000     WRITE O-IBSEMAIL-REC FROM WS040-SSUM-NJURI.                          
+159100                                                                          
+159200     MOVE WS020-SSUM-LOCAL-REVENUE TO   WS040-SSUM-FORMAT-LOCAL.          
+159300     WRITE O-IBSEMAIL-REC FROM WS040-SSUM-LOCAL.                          
+159400                                                                          
+159500     MOVE WS020-SSUM-TAXES-REVENUE TO   WS040-SSUM-FORMAT-TAXES.          
+159600     WRITE O-IBSEMAIL-REC FROM WS040-SSUM-TAXES.                          
+159700                                                                          
+159800     MOVE WS020-SSUM-SURCH-REVENUE TO   WS040-SSUM-FORMAT-SURCH.          
+159900     WRITE O-IBSEMAIL-REC FROM WS040-SSUM-SURCH.                          
+160000                                                                          
+160100     MOVE WS020-SSUM-TOTAL-REVENUE TO   WS040-SSUM-FORMAT-TOTAL.          
+160200     WRITE O-IBSEMAIL-REC FROM WS040-SSUM-TOTAL.                          
+160300                                                                          
+160400     WRITE O-IBSEMAIL-REC FROM WS040-BLANK-LINE.                          
+160500                                                                          
+160600     MOVE WS020-USOC-INTER-REVENUE TO   WS040-USOC-FORMAT-INTER.          
+160700     WRITE O-IBSEMAIL-REC FROM WS040-USOC-INTER.                          
+160800                                                                          
+160900     MOVE WS020-USOC-INTRA-REVENUE TO   WS040-USOC-FORMAT-INTRA.          
+161000     WRITE O-IBSEMAIL-REC FROM WS040-USOC-INTRA.                          
+161100                                                                          
+161200     MOVE WS020-USOC-NJURI-REVENUE TO   WS040-USOC-FORMAT-NJURI.          
+161300     WRITE O-IBSEMAIL-REC FROM WS040-USOC-NJURI.                          
+161400                                                                          
+161500     MOVE WS020-USOC-LOCAL-REVENUE TO   WS040-USOC-FORMAT-LOCAL.          
+161600     WRITE O-IBSEMAIL-REC FROM WS040-USOC-LOCAL.                          
+161700                                                                          
+161800     MOVE WS020-USOC-TOTAL-REVENUE TO   WS040-USOC-FORMAT-TOTAL.          
+161900     WRITE O-IBSEMAIL-REC FROM WS040-USOC-TOTAL.                          
+162000                                                                          
+162100     WRITE O-IBSEMAIL-REC FROM WS040-BLANK-LINE.                          
+162200                                                                          
+162300     MOVE WS020-MISC-INTER-REVENUE TO   WS040-MISC-FORMAT-INTER.          
+162400     WRITE O-IBSEMAIL-REC FROM WS040-MISC-INTER.                          
+162500                                                                          
+162600     MOVE WS020-MISC-INTRA-REVENUE TO   WS040-MISC-FORMAT-INTRA.          
+162700     WRITE O-IBSEMAIL-REC FROM WS040-MISC-INTRA.                          
+162800                                                                          
+162900     MOVE WS020-MISC-NJURI-REVENUE TO   WS040-MISC-FORMAT-NJURI.          
+163000     WRITE O-IBSEMAIL-REC FROM WS040-MISC-NJURI.                          
+163100                                                                          
+163200     MOVE WS020-MISC-LOCAL-REVENUE TO   WS040-MISC-FORMAT-LOCAL.          
+163300     WRITE O-IBSEMAIL-REC FROM WS040-MISC-LOCAL.                          
+163400                                                                          
+163500     MOVE WS020-MISC-TOTAL-REVENUE TO   WS040-MISC-FORMAT-TOTAL.          
+163600     WRITE O-IBSEMAIL-REC FROM WS040-MISC-TOTAL.                          
+163700                                                                          
+163800     WRITE O-IBSEMAIL-REC FROM WS040-BLANK-LINE.                          
+163900                                                                          
+164000     MOVE WS020-USG-INTER-REVENUE TO   WS040-USGR-FORMAT-INTER.           
+164100     WRITE O-IBSEMAIL-REC FROM WS040-USGR-INTER.                          
+164200                                                                          
+164300     MOVE WS020-USG-INTRA-REVENUE TO   WS040-USGR-FORMAT-INTRA.           
+164400     WRITE O-IBSEMAIL-REC FROM WS040-USGR-INTRA.                          
+164500                                                                          
+164600     MOVE WS020-USG-NJURI-REVENUE TO   WS040-USGR-FORMAT-NJURI.           
+164700     WRITE O-IBSEMAIL-REC FROM WS040-USGR-NJURI.                          
+164800                                                                          
+164900     MOVE WS020-USG-LOCAL-REVENUE TO   WS040-USGR-FORMAT-LOCAL.           
+165000     WRITE O-IBSEMAIL-REC FROM WS040-USGR-LOCAL.                          
+165100                                                                          
+165200     MOVE WS020-USG-TOTAL-REVENUE TO   WS040-USGR-FORMAT-TOTAL.           
+165300     WRITE O-IBSEMAIL-REC FROM WS040-USGR-TOTAL.                          
+165400                                                                          
+165500     WRITE O-IBSEMAIL-REC FROM WS040-BLANK-LINE.                          
+165600                                                                          
+165700     PERFORM 0180-GET-NEXT-BILL.                                          
+165800     IF NOT-BILL-FILE-EOF                                                 
+165900        MOVE 1  TO  WS020-BILL-DATE-COUNT                                 
+166000        WRITE O-IBSEMAIL-REC FROM WS040-DET12                             
+166100        PERFORM 8100-PRINT-BILL-DATES                                     
+166200            UNTIL BILL-FILE-EOF OR                                        
+166300                 (WS020-BILL-DATE-COUNT > 99)                             
+166400        IF WS020-BILL-DATE-COUNT > 99                                     
+166500*          MOVE '1016'    TO RETURN-CODE                                  
+166600           DISPLAY 'ERROR:  MORE THAN 99 BILL DATES ENCOUNTERED'          
+166700        END-IF                                                            
+166800     ELSE                                                                 
+166900*       MOVE '1020'    TO RETURN-CODE                                     
+167000        DISPLAY 'ERROR:  NO BILL DATE RECORDS FOUND'                      
+167100     END-IF.                                                              
+167200                                                                          
+167300* DON'T DISPLAY BILL PERIOD RAO ERRORS FOR RIGHT NOW                      
+167400*    IF  BILL-PERIOD-RAO-ERROR                                            
+167500*        PERFORM 8500-PRINT-WARNING-MESSAGE                               
+167600*    END-IF.                                                              
+167700                                                                          
+167800******************************************************************        
+167900***                   8100-PRINT-BILL-DATES                    ***        
+168000******************************************************************        
+168100 8100-PRINT-BILL-DATES.                                                   
+168200                                                                          
+168300     MOVE BILL-MONTH  TO  WS040-BILL-MONTH.                               
+168400     MOVE BILL-DAY    TO  WS040-BILL-DAY.                                 
+168500     MOVE BILL-YEAR   TO  WS040-BILL-YEAR.                                
+168600     WRITE O-IBSEMAIL-REC FROM WS040-DET13.                               
+168700                                                                          
+168800     PERFORM 0180-GET-NEXT-BILL.                                          
+168900                                                                          
+169000     IF NOT-BILL-FILE-EOF                                                 
+169100        ADD  1  TO  WS020-BILL-DATE-COUNT                                 
+169200     END-IF.                                                              
+169300                                                                          
+169400******************************************************************        
+169500***                   8500-PRINT-WARNING-MESSAGE               ***        
+169600******************************************************************        
+169700*8500-PRINT-WARNING-MESSAGE.                                              
+169800*                                                                         
+169900*    WRITE O-IBSEMAIL-REC FROM WS040-WARN1.                               
+170000*    WRITE O-IBSEMAIL-REC FROM WS040-WARN3.                               
+170100*    WRITE O-IBSEMAIL-REC FROM WS040-WARN2.                               
+170200*    WRITE O-IBSEMAIL-REC FROM WS040-WARN3.                               
+170300*    WRITE O-IBSEMAIL-REC FROM WS040-WARN1.                               
+170400*                                                                         
+170500*    WRITE O-IBSEMAIL-REC FROM WS040-WARN3.                               
+170600*                                                                         
+170700*    WRITE O-IBSEMAIL-REC FROM WS040-WARN1.                               
+170800*                                                                         
+170900*    WRITE O-IBSEMAIL-REC FROM WS040-WARN3.                               
+171000*    WRITE O-IBSEMAIL-REC FROM WS040-WARN4.                               
+171100*    WRITE O-IBSEMAIL-REC FROM WS040-WARN3.                               
+171200*    WRITE O-IBSEMAIL-REC FROM WS040-WARN1.                               
+171300*    WRITE O-IBSEMAIL-REC FROM WS040-WARN3.                               
+171400*    PERFORM 8600-PRINT-RAOERR-TBL                                        
+171500*       VARYING WS020-SUB FROM  1  BY  1                                  
+171600*         UNTIL WS020-SUB > 40.                                           
+171700*                                                                         
+171800*    WRITE O-IBSEMAIL-REC FROM WS040-WARN3.                               
+171900*                                                                         
+172000*    WRITE O-IBSEMAIL-REC FROM WS040-WARN1.                               
+172100                                                                          
+172200******************************************************************        
+172300***                   8600-PRINT-RAOERR-TBL                    ***        
+172400******************************************************************        
+172500*8600-PRINT-RAOERR-TBL.                                                   
+172600*                                                                         
+172700*     IF  WS030-BILL-DATE-ERR (WS020-SUB) NOT = SPACES                    
+172800*       MOVE WS030-BILL-DATE-ERR (WS020-SUB) TO                           
+172900*                                 WS040-WARN4A-BILL-DATE                  
+173000*       MOVE WS030-RAO-ERR (WS020-SUB) TO                                 
+173100*                                 WS040-WARN4A-RAO                        
+173200*       WRITE O-IBSEMAIL-REC FROM WS040-WARN4A.                           
+173300                                                                          
+173400******************************************************************        
+173500***                   0100-GET-NEXT-BAN                        ***        
+173600******************************************************************        
+173700 0100-GET-NEXT-BAN.                                                       
+173800                                                                          
+173900     READ I-BANSUM-FILE INTO BAN-RECORD                                   
+174000             AT END                                                       
+174100                MOVE 'Y' TO WS010-BAN-FILE-EOF-IND.                       
+174200                                                                          
+174300******************************************************************        
+174400***                   0110-GET-NEXT-USOC                       ***        
+174500******************************************************************        
+174600 0110-GET-NEXT-USOC.                                                      
+174700                                                                          
+174800     READ I-USOCDET-FILE INTO USOC-RECORD                                 
+174900          AT END                                                          
+175000             MOVE 'Y' TO WS010-USOC-FILE-EOF-IND.                         
+175100                                                                          
+175200                                                                          
+175300******************************************************************        
+175400***                   0120-GET-NEXT-STAT                       ***        
+175500******************************************************************        
+175600 0120-GET-NEXT-STAT.                                                      
+175700                                                                          
+175800     READ I-USGSTAT-FILE INTO STAT-RECORD                                 
+175900          AT END                                                          
+176000             MOVE 'Y' TO WS010-STAT-FILE-EOF-IND.                         
+176100                                                                          
+176200******************************************************************        
+176300***                   0130-GET-NEXT-MISC                       ***        
+176400******************************************************************        
+176500 0130-GET-NEXT-MISC.                                                      
+176600                                                                          
+176700     READ I-MISCBILL-FILE INTO MISC-RECORD                                
+176800          AT END                                                          
+176900             MOVE 'Y' TO WS010-MISC-FILE-EOF-IND.                         
+177000                                                                          
+177100******************************************************************        
+177200***                   0140-GET-NEXT-STATSUM                    ***        
+177300******************************************************************        
+177400 0140-GET-NEXT-STATSUM.                                                   
+177500                                                                          
+177600     READ I-STATSUM-FILE INTO STATSUM-RECORD                              
+177700          AT END                                                          
+177800             MOVE 'Y' TO WS010-STATSUM-FILE-EOF-IND.                      
+177900                                                                          
+178000******************************************************************        
+178100***                   0150-GET-NEXT-USG                        ***        
+178200******************************************************************        
+178300 0150-GET-NEXT-USG.                                                       
+178400                                                                          
+178500     READ I-USGDET-FILE INTO USG-RECORD                                   
+178600          AT END                                                          
+178700             MOVE 'Y' TO WS010-USG-FILE-EOF-IND.                          
+178800                                                                          
+178900******************************************************************        
+179000***                   0160-GET-NEXT-BNA                        ***        
+179100******************************************************************        
+179200 0160-GET-NEXT-BNA.                                                       
+179300                                                                          
+179400     READ I-BNA-FILE                                                      
+179500          AT END                                                          
+179600             MOVE 'Y' TO WS010-BNA-FILE-EOF-IND.                          
+179700                                                                          
+179800******************************************************************        
+179900***                   0180-GET-NEXT-BILL                       ***        
+180000******************************************************************        
+180100 0180-GET-NEXT-BILL.                                                      
+180200                                                                          
+180300     READ I-BILLDATE-FILE                                                 
+180400          INTO BILLDATE-RECORD                                            
+180500               AT END                                                     
+180600                  MOVE 'Y' TO WS010-BILL-FILE-EOF-IND.                    
+180700                                                                          
+180800******************************************************************        
+180900***                   0190-GET-NEXT-IBSRAO                     ***        
+181000******************************************************************        
+181100 0190-GET-NEXT-IBSRAO.                                                    
+181200                                                                          
+181300     READ I-IBSRAO-FILE INTO IBSRAO-RECORD                                
+181400          AT END                                                          
+181500             MOVE 'Y' TO WS010-IBSRAO-FILE-EOF-IND.                       
+181600                                                                          
+181700******************************************************************        
+181800***                9000-CLOSE-PROCESSING                       ***        
+181900******************************************************************        
+182000 9000-CLOSE-PROCESSING.                                                   
+182100                                                                          
+182200     DISPLAY '***** DC08K132 JOB STATISTICS *****'.                       
+182300     DISPLAY ' NUMBER OF PERIOD RECS:  ' WS020-PERD-RECS-WRITTEN.         
+182400     DISPLAY ' NUMBER OF BANSUM RECS:  ' WS020-BAN-RECS-WRITTEN.          
+182500     DISPLAY ' NUMBER OF USOC RECS:    ' WS020-USOC-RECS-WRITTEN.         
+182600     DISPLAY ' NUMBER OF STAT RECS:    ' WS020-STAT-RECS-WRITTEN.         
+182700     DISPLAY ' NUMBER OF MISC RECS:    ' WS020-MISC-RECS-WRITTEN.         
+182800     DISPLAY ' NUMBER OF STATSUM RECS: '                                  
+182900                                     WS020-STATSUM-RECS-WRITTEN.          
+183000     DISPLAY ' NUMBER OF USG RECS:     ' WS020-USG-RECS-WRITTEN.          
+183100     DISPLAY ' NUMBER OF BNA RECS:     ' WS020-BNA-RECS-WRITTEN.          
+183200     DISPLAY '**********************************'.                        
+183300     DISPLAY '**********************************'.                        
+183400                                                                          
+183500     DISPLAY ' BAN INTERSTATE REVENUE: ' WS020-BAN-INTER-REVENUE.         
+183600     DISPLAY ' BAN INTRASTATE REVENUE: ' WS020-BAN-INTRA-REVENUE.         
+183700     DISPLAY ' BAN NONJURIS.  REVENUE: ' WS020-BAN-NJURI-REVENUE.         
+183800     DISPLAY ' BAN LOCAL      REVENUE: ' WS020-BAN-LOCAL-REVENUE.         
+183900     DISPLAY ' BAN TAXES      REVENUE: ' WS020-BAN-TAXES-REVENUE.         
+184000     DISPLAY ' BAN SURCH      REVENUE: ' WS020-BAN-SURCH-REVENUE.         
+184100     DISPLAY ' BAN TOTAL REVENUE:      ' WS020-BAN-TOTAL-REVENUE.         
+184200     DISPLAY '**********************************'.                        
+184300                                                                          
+184400     DISPLAY ' USOC INTERSTATE REVENUE:' WS020-USOC-INTER-REVENUE.        
+184500     DISPLAY ' USOC INTRASTATE REVENUE:' WS020-USOC-INTRA-REVENUE.        
+184600     DISPLAY ' USOC NONJURIS.  REVENUE:' WS020-USOC-NJURI-REVENUE.        
+184700     DISPLAY ' USOC LOCAL      REVENUE:' WS020-USOC-LOCAL-REVENUE.        
+184800     DISPLAY ' USOC TOTAL REVENUE:     ' WS020-USOC-TOTAL-REVENUE.        
+184900     DISPLAY '**********************************'.                        
+185000                                                                          
+185100     DISPLAY ' MISC INTERSTATE REVENUE:' WS020-MISC-INTER-REVENUE.        
+185200     DISPLAY ' MISC INTRASTATE REVENUE:' WS020-MISC-INTRA-REVENUE.        
+185300     DISPLAY ' MISC NONJURIS.  REVENUE:' WS020-MISC-NJURI-REVENUE.        
+185400     DISPLAY ' MISC LOCAL      REVENUE:' WS020-MISC-LOCAL-REVENUE.        
+185500     DISPLAY ' MISC TOTAL REVENUE:     ' WS020-MISC-TOTAL-REVENUE.        
+185600     DISPLAY '**********************************'.                        
+185700                                                                          
+185800     DISPLAY ' SSUM INTERSTATE REVENUE:' WS020-SSUM-INTER-REVENUE.        
+185900     DISPLAY ' SSUM INTRASTATE REVENUE:' WS020-SSUM-INTRA-REVENUE.        
+186000     DISPLAY ' SSUM NONJURIS.  REVENUE:' WS020-SSUM-NJURI-REVENUE.        
+186100     DISPLAY ' SSUM LOCAL      REVENUE:' WS020-SSUM-LOCAL-REVENUE.        
+186200     DISPLAY ' SSUM TAXES      REVENUE:' WS020-SSUM-TAXES-REVENUE.        
+186300     DISPLAY ' SSUM SURCH      REVENUE:' WS020-SSUM-SURCH-REVENUE.        
+186400     DISPLAY ' SSUM TOTAL REVENUE:     ' WS020-SSUM-TOTAL-REVENUE.        
+186500     DISPLAY '**********************************'.                        
+186600                                                                          
+186700     DISPLAY ' USG INTERSTATE REVENUE: ' WS020-USG-INTER-REVENUE.         
+186800     DISPLAY ' USG INTRASTATE REVENUE: ' WS020-USG-INTRA-REVENUE.         
+186900     DISPLAY ' USG NONJURIS.  REVENUE: ' WS020-USG-NJURI-REVENUE.         
+187000     DISPLAY ' USG LOCAL      REVENUE: ' WS020-USG-LOCAL-REVENUE.         
+187100     DISPLAY ' USG TOTAL REVENUE:      ' WS020-USG-TOTAL-REVENUE.         
+187200     DISPLAY '**********************************'.                        
+187300                                                                          
+187400     DISPLAY ' USTAT INTERSTATE MOU:     ' WS020-USTAT-INTER-MOU.         
+187500     DISPLAY ' USTAT INTRASTATE MOU:     ' WS020-USTAT-INTRA-MOU.         
+187600     DISPLAY ' USTAT NJURI      MOU:     ' WS020-USTAT-NJURI-MOU.         
+187700     DISPLAY ' USTAT LOCAL      MOU:     ' WS020-USTAT-LOCAL-MOU.         
+187800     DISPLAY ' USTAT TOTAL MOU:          ' WS020-USTAT-TOTAL-MOU.         
+187900     DISPLAY '**********************************'.                        
+188000                                                                          
+188100     DISPLAY ' NUMBER OF BILL DATES:   ' WS020-BILL-DATE-COUNT.           
+188200                                                                          
+188300     IF  BILL-PERIOD-RAO-ERROR                                            
+188400         DISPLAY WS040-WARN4.                                             
+188500                                                                          
+188600     DISPLAY 'mETURN-CODE ==> ' RETURN-CODE.                              
+188700                                                                          
+188800     CLOSE I-BANSUM-FILE.                                                 
+188900     CLOSE I-BNA-FILE.                                                    
+189000     CLOSE I-MISCBILL-FILE.                                               
+189100     CLOSE I-STATSUM-FILE.                                                
+189200     CLOSE I-USGDET-FILE.                                                 
+189300     CLOSE I-USGSTAT-FILE.                                                
+189400     CLOSE I-USOCDET-FILE.                                                
+189500     CLOSE I-BILLDATE-FILE.                                               
+189600     CLOSE I-IBSRAO-FILE.                                                 
+189700                                                                          
+189800     CLOSE O-IBSEMAIL-FILE.                                               
+189900     CLOSE O-PERDCRIS-FILE.                                               
+190000                                                                          
+190100******************************************************************        
+190200*   END OF PROGRAM DC08K132                                               
+190300******************************************************************        
+  

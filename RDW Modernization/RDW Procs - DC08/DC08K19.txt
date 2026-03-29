@@ -1,0 +1,1825 @@
+//**********************************************************************        
+//**                                                                   *        
+//**  D C 0 8 K 1 9                                                    *        
+//**                                                                   *        
+//**  ACAD-C / ACAD-B PROCESSING                                       *        
+//**                                                                   *        
+//**  LOAD ACAD-C / ACAD-B TERADATA TABLES ON NIW                      *        
+//**                                                                   *        
+//**                                                                   *        
+//**  12/2003 PWB - WR#0203181-I                                       *        
+//**                INITIAL IMPLEMENTATION                             *        
+//**  06/2004 LWB - WR#0406031-I UPDATE TDP FOR NIW LOGON              *        
+//**                CHANGE PROC TO USE LOGON STATEMENT FROM FILE       *        
+//**  10/2004 PWB - WR#0307221-E                                       *        
+//**                ADD STEP TO UPDATE RATE ZONE FIELDS ON             *        
+//**                C_AGEOGRAPHY, C_ZGEOGRAPHY, AND B_WIRECENTER       *        
+//**                FROM THE ACAD.CABS_ZONES TABLE                     *        
+//**  07/2005 PWB - WR#02578                                           *        
+//**                ADD STEP TO LOAD ACAD.C_BNA FILE                   *        
+//**  06/2006 PWB - WR#02931                                           *        
+//**                CHANGE CIRCUIT INPUT FILE DATASET NAME FROM        *        
+//**                CIRCFILE GDG TO CIRCACAD.  ADD 200 BYTES TO        *        
+//**                CIRCUIT FILE LENGTH.                               *        
+//**  12/2006 CDS - WR=03018 (ADD LIMITED RELIEF INDICATOR TO USOCS)   *        
+//**  1. CHANGE STEP S030 TO READ THE USOC FILE FROM DC08J10 THAT      *        
+//**     HAS CONTAINS L IN FP-DISC-IND.                                *        
+//**                                                                   *        
+//**  07/2007 CDS - WR-32028 ADD REPORT OF DETAIL REV THAT DOESN'T     *        
+//**    MATCH SUMMARY REV IN SUMMARY BAN TABLE.                        *        
+//**                                                                   *        
+//**  02/2009 WR-03386 CDS                                             *        
+//**  ADD STEPS TO POPULATE ACAD SECURITY TABLE (ACNA_CUSTOMER_IND)    *        
+//**  FROM B_BNA TO NIW AND SIW.                                       *        
+//*                                                                    *        
+//*  CDS 10/2009 WR-03508 CHANGE EMAIL 'FROM' ADDRESS:                 *        
+//*      CHANGE WCO.DEV@BELLSOUTH.COM TO WCO.DEV@ATT.COM               *        
+//*                                                                    *        
+//*  2019/07 PR582K PID 296577B ADDED STEPS S200A,S200B,S200C TO       *        
+//*  POPULATE CAC FACTOR FOR TABLE ACAD.B_MISC_BILL                    *        
+//*           ADDED STEPS S040A,S040B,S040C TO POPULATE CAC FACTOR     *        
+//*           C FACTOR FOR TABLE ACAD.C_USOC                           *        
+//*                                                                    *        
+//*  2022/12 AP105P ADDING STEPS S010A ,S030A ,S040D ,S270A FOR FILE   *        
+//*          BACKUPS AND STEP S720MAIL FOR EMAIL NOTIFICATION          *        
+//**                                                                   *        
+//**                                                                   *        
+//**********************************************************************        
+//*                                                                             
+//DC08K19 PROC DUMP='D,HOLD=YES',                                               
+//            GDG0='0',                                                         
+//            GDG1='+1',                                                        
+//            PLIB=LP,                                                          
+//*           TLIB=LP,                                                          
+//            MSG='*',                                                          
+//            SITE='D',                                                         
+//*           NIWSITE=,                                                         
+//            PRMDYN=$ORTPRM6                                                   
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S010  REFORMAT ACAD-C CIRCUIT FILE FOR TERADATA LOAD                        
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S010   EXEC PGM=SYNCSORT,REGION=40M,                                          
+//             COND=(0,NE)                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&SITE..PFJ10.CIRCACAD,                                   
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&SITE..PFJ10.CIRCDET(&GDG1),                             
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(1320,(200,100),RLSE),                                     
+//             DCB=(LRECL=1320,BLKSIZE=0,RECFM=FB,DSORG=PS),                    
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19A),                               
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&PLIB..PARMLIB(&PRMDYN),                                
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S010A TAKING BACKUP OF FILE DC08D.PFJ10.CIRCACAD                            
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S010A    EXEC PGM=IEBGENER                                                    
+//SYSPRINT DD SYSOUT=*                                                          
+//SYSOUT   DD SYSOUT=*                                                          
+//SYUDUMP  DD SYSOUT=*                                                          
+//SYSUT1   DD DSN=DC08D.PFJ10.CIRCACAD,DISP=SHR                                 
+//SYSUT2   DD DSN=DC08D.PFJ10.CIRCACAD.BACKUP(+1),                              
+//            DISP=(NEW,CATLG,DELETE),                                          
+//            UNIT=CTAPE,                                                       
+//            VOL=(,,,10),                                                      
+//            RETPD=120,                                                        
+//            DATACLAS=DCTPILRG,                                                
+//            DCB=(LRECL=1400,BLKSIZE=0,RECFM=FB,DSORG=PS)                      
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S020  MULTILOAD THE ACAD.C_CIRCUIT TABLE                                    
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S020   EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19B),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFJ10.CIRCDET(&GDG1),                            
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S030  REFORMAT ACAD-C USOC FILE FOR TERADATA LOAD                           
+//*    2006/12 CDS WR-03018 - READ THE USOC FILE THAT HAS                       
+//*    FP-DISC-IND POPULATED AS LIMITED FOR LIMITED RELIEF USOCS.               
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S030   EXEC PGM=SYNCSORT,REGION=40M,                                          
+//             COND=(0,NE)                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&SITE..PFJ10.USOCACAD,                                   
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&SITE..PFJ10.USOCDET(&GDG1),                             
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(316,(600,300),RLSE),                                      
+//             DCB=(LRECL=316,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19C),                               
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&PLIB..PARMLIB(&PRMDYN),                                
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S030A TAKING BACKUP OF FILE DC08D.PFJ10.USOCACAD                            
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S030A    EXEC PGM=IEBGENER                                                    
+//SYSPRINT DD SYSOUT=*                                                          
+//SYSOUT   DD SYSOUT=*                                                          
+//SYUDUMP  DD SYSOUT=*                                                          
+//SYSUT1   DD DSN=DC08D.PFJ10.USOCACAD,DISP=SHR                                 
+//SYSUT2   DD DSN=DC08D.PFJ10.USOCACAD.BACKUP(+1),                              
+//            DISP=(NEW,CATLG,DELETE),                                          
+//            UNIT=CTAPE,                                                       
+//            VOL=(,,,10),                                                      
+//            RETPD=120,                                                        
+//            DATACLAS=DCTPILRG,                                                
+//            DCB=(LRECL=350,BLKSIZE=0,RECFM=FB,DSORG=PS)                       
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S040  MULTILOAD THE ACAD.C_USOC TABLE                                       
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S040   EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19D),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFJ10.USOCDET(&GDG1),                            
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//S040A     EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&SITE..PFK31.MRCALL,                                     
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&SITE..PFK19.TARCODE2(&GDG1),                            
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(81,(300,100),RLSE),                                       
+//             DCB=(LRECL=80,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K199),                               
+//             DISP=SHR                                                         
+//SORTPARM DD  DSN=D000.&PLIB..PARMLIB($ORTPRM6),                               
+//             DISP=SHR                                                         
+//*                                                                             
+//*S040B  EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K190),                              
+//*             DISP=SHR                                                        
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*DATAIN   DD  DSN=DC08&SITE..PFK19.TARCODE2(&GDG1),                           
+//*             DISP=SHR                                                        
+//*                                                                             
+//*S040C  EXEC PGM=BTQMAIN,                                                     
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSIN    DD  DSN=D000.LP.PARMLIB(DC08K1ZZ),                                  
+//*             DISP=SHR                                                        
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S040D TAKING BACKUP OF FILE DC08D.PFK31.MRCALL                              
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S040D    EXEC PGM=IEBGENER                                                    
+//SYSPRINT DD SYSOUT=*                                                          
+//SYSOUT   DD SYSOUT=*                                                          
+//SYUDUMP  DD SYSOUT=*                                                          
+//SYSUT1   DD DSN=DC08D.PFK31.MRCALL,DISP=SHR                                   
+//SYSUT2   DD DSN=DC08D.PFK31.MRCALL.BACKUP(+1),                                
+//            DISP=(NEW,CATLG,DELETE),                                          
+//            UNIT=CTAPE,                                                       
+//            VOL=(,,,10),                                                      
+//            RETPD=120,                                                        
+//            DATACLAS=DCTPILRG,                                                
+//            DCB=(LRECL=738,BLKSIZE=0,RECFM=FB,DSORG=PS)                       
+//*---------------------------------------------------------------------        
+//* S050  MULTILOAD THE ACAD.C_TWO_SIX_CODE TABLE                               
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S050   EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19E),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFJ10.TSCSRTD(&GDG0),                            
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S060  MULTILOAD THE ACAD.C_AGEOGRAPHY TABLE                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S060   EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19F),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFJ10.AGEOSRTD(&GDG0),                           
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S070  MULTILOAD THE ACAD.C_ZGEOGRAPHY TABLE                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S070   EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19G),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFJ10.ZGEOSRTD(&GDG0),                           
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S080  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S080     EXEC PGM=IEFBR14,                                                    
+//             COND=(0,NE)                                                      
+//OLD090   DD  DSN=DC08&SITE..PFK19.ANCILOAD,                                   
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S090  PULL ANCI VALUES FROM ACAD-C CIRCUIT FILE                             
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S090   EXEC PGM=SYNCSORT,REGION=40M,                                          
+//             COND=(0,NE)                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&SITE..PFJ10.CIRCFILE(&GDG0),                            
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&SITE..PFK19.ANCILOAD,                                   
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(12,(5,3),RLSE),                                           
+//             DCB=(LRECL=12,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19H),                               
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&PLIB..PARMLIB(&PRMDYN),                                
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S100  MULTILOAD THE ACAD.C_ANCI TABLE                                       
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S100   EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19I),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFK19.ANCILOAD,                                  
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S110  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S110     EXEC PGM=IEFBR14,                                                    
+//             COND=(0,NE)                                                      
+//OLD110   DD  DSN=DC08&SITE..PFK19.ZNCILOAD,                                   
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S120  PULL ZNCI VALUES FROM ACAD-C CIRCUIT FILE                             
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S120   EXEC PGM=SYNCSORT,REGION=40M,                                          
+//             COND=(0,NE)                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&SITE..PFJ10.CIRCFILE(&GDG0),                            
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&SITE..PFK19.ZNCILOAD,                                   
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(12,(5,3),RLSE),                                           
+//             DCB=(LRECL=12,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19J),                               
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&PLIB..PARMLIB(&PRMDYN),                                
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S130  MULTILOAD THE ACAD.C_ZNCI TABLE                                       
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S130   EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19K),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFK19.ZNCILOAD,                                  
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S140  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S140     EXEC PGM=IEFBR14,                                                    
+//             COND=(0,NE)                                                      
+//OLD140   DD  DSN=DC08&SITE..PFK19.NETCODE,                                    
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S150  PULL NETWORK CODE VALUES FROM ACAD-C CIRCUIT FILE                     
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S150   EXEC PGM=SYNCSORT,REGION=40M,                                          
+//             COND=(0,NE)                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&SITE..PFJ10.CIRCFILE(&GDG0),                            
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&SITE..PFK19.NETCODE,                                    
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(4,(5,3),RLSE),                                            
+//             DCB=(LRECL=4,BLKSIZE=0,RECFM=FB,DSORG=PS),                       
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19L),                               
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&PLIB..PARMLIB(&PRMDYN),                                
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S160  MULTILOAD THE ACAD.C_NETWORK_CODE TABLE                               
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S160   EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19M),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFK19.NETCODE,                                   
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S170  MULTILOAD THE ACAD.B_BILLING_SUMMARY_BAN TABLE                        
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S170   EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19N),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFK13.BANSUM1(&GDG0),                            
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S180  MULTILOAD THE ACAD.B_BILLING_SUMMARY_STATE TABLE                      
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S180   EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19O),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFK13.STATSUM1(&GDG0),                           
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S190  MULTILOAD THE ACAD.B_BNA TABLE                                        
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S190   EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19P),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFK13.BNAFILE1(&GDG0),                           
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S200  MULTILOAD THE ACAD.B_MISC_BILL TABLE                                  
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S200   EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19Q),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFK13.MISCBIL1(&GDG0),                           
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//S200A    EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                             
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SORTIN   DD  DSN=DC08&SITE..PFJ08.CABSTAR.WKLY(&GDG0),                        
+//             DISP=SHR                                                         
+//SORTOUT  DD  DSN=DC08&SITE..PFK19.TARCODE1(&GDG1),                            
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(99,(40,20),RLSE),                                         
+//             AVGREC=K,                                                        
+//             DCB=(RECFM=FB,LRECL=90,BLKSIZE=0)                                
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K196),                               
+//             DISP=SHR                                                         
+//SORTPARM DD  DSN=D000.&PLIB..PARMLIB(&PRMDYN),                                
+//             DISP=SHR                                                         
+//*                                                                             
+//*S200B  EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K197),                              
+//*             DISP=SHR                                                        
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*DATAIN   DD  DSN=DC08&SITE..PFK19.TARCODE1(&GDG1),                           
+//*             DISP=SHR                                                        
+//*                                                                             
+//*S200C  EXEC PGM=BTQMAIN,                                                     
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K198),                              
+//*             DISP=SHR                                                        
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S210  MULTILOAD THE ACAD.B_USAGE_DETAIL TABLE                               
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S210   EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19R),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFK13.USGDET1(&GDG0),                            
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S220  MULTILOAD THE ACAD.B_USAGE_STATS TABLE                                
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S220   EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19S),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFK13.USGSTAT1(&GDG0),                           
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S230  MULTILOAD THE ACAD.B_USOC_DETAIL TABLE                                
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S230   EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19T),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFK13.USOCDET1(&GDG0),                           
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S240  MULTILOAD THE ACAD.B_STATE_LATA TABLE                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S240   EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19U),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFK10.GEOSRTD(&GDG0),                            
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S250  MULTILOAD THE ACAD.B_WIRECENTER TABLE                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S250   EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19V),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFK10.WCTRSRTD(&GDG0),                           
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S260  MULTILOAD THE ACAD.PERIOD TABLE                                       
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S260   EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19W),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFK13.ACADPERD,                                  
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S270  UPDATE THE ACAD.PERIOD TABLE                                          
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S270   EXEC PGM=BTQMAIN,                                                     
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- BTEQ CONTROL STATEMENTS                                             
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19X),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S270A TAKING BACKUP OF FILE DC08D.PFK13.ACADPERD                            
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S270A    EXEC PGM=IEBGENER                                                    
+//SYSPRINT DD SYSOUT=*                                                          
+//SYSOUT   DD SYSOUT=*                                                          
+//SYUDUMP  DD SYSOUT=*                                                          
+//SYSUT1   DD DSN=DC08D.PFK13.ACADPERD,DISP=SHR                                 
+//SYSUT2   DD DSN=DC08D.PFK13.ACADPERD.BACKUP(+1),                              
+//            DISP=(NEW,CATLG,DELETE),                                          
+//            UNIT=CTAPE,                                                       
+//            VOL=(,,,10),                                                      
+//            RETPD=120,                                                        
+//            DATACLAS=DCTPILRG,                                                
+//            DCB=(LRECL=34,BLKSIZE=0,RECFM=FB,DSORG=PS)                        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S275  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S275     EXEC PGM=IEFBR14,                                                    
+//             COND=(0,NE)                                                      
+//OLD275   DD  DSN=DC08&SITE..PFK19.CCOSFILE,                                   
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S280  PULL CLASS OF SERVICE VALUES FROM ACAD-C CIRCUIT FILE                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S280   EXEC PGM=SYNCSORT,REGION=40M,                                          
+//             COND=(0,NE)                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&SITE..PFJ10.CIRCFILE(&GDG0),                            
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&SITE..PFK19.CCOSFILE,                                   
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(5,(5,3),RLSE),                                            
+//             DCB=(LRECL=5,BLKSIZE=0,RECFM=FB,DSORG=PS),                       
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K20A),                               
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&PLIB..PARMLIB(&PRMDYN),                                
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S285  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S285     EXEC PGM=IEFBR14,                                                    
+//             COND=(0,NE)                                                      
+//OLD285   DD  DSN=DC08&SITE..PFK19.BCOSFILE,                                   
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S290  PULL CLASS OF SERVICE VALUES FROM ACAD-B USOC FILE                    
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S290   EXEC PGM=SYNCSORT,REGION=40M,                                          
+//             COND=(0,NE)                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&SITE..PFK13.USOCDET1(&GDG0),                            
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&SITE..PFK19.BCOSFILE,                                   
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(5,(5,3),RLSE),                                            
+//             DCB=(LRECL=5,BLKSIZE=0,RECFM=FB,DSORG=PS),                       
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K20B),                               
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&PLIB..PARMLIB(&PRMDYN),                                
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S300  MULTILOAD NEW VALUES TO ACAD.CLASS_OF_SERVICE_DESCRIPTION             
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S300   EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K20C),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFK19.CCOSFILE,                                  
+//*             DISP=SHR                                                        
+//*         DD  DSN=DC08&SITE..PFK19.BCOSFILE,                                  
+//*            DISP=SHR                                                         
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S305  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S305     EXEC PGM=IEFBR14,                                                    
+//             COND=(0,NE)                                                      
+//OLD305   DD  DSN=DC08&SITE..PFK19.CUSOCFIL,                                   
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S310  PULL USOC VALUES FROM ACAD-C USOC FILE                                
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S310   EXEC PGM=SYNCSORT,REGION=40M,                                          
+//             COND=(0,NE)                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&SITE..PFJ10.USOCSRTD(&GDG0),                            
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&SITE..PFK19.CUSOCFIL,                                   
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(5,(5,3),RLSE),                                            
+//             DCB=(LRECL=5,BLKSIZE=0,RECFM=FB,DSORG=PS),                       
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K20D),                               
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&PLIB..PARMLIB(&PRMDYN),                                
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S315  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S315     EXEC PGM=IEFBR14,                                                    
+//             COND=(0,NE)                                                      
+//OLD315   DD  DSN=DC08&SITE..PFK19.BUSOCFIL,                                   
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S320  PULL USOC VALUES FROM ACAD-B USOC FILE                                
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S320   EXEC PGM=SYNCSORT,REGION=40M,                                          
+//             COND=(0,NE)                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&SITE..PFK13.USOCDET1(&GDG0),                            
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&SITE..PFK19.BUSOCFIL,                                   
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(5,(5,3),RLSE),                                            
+//             DCB=(LRECL=5,BLKSIZE=0,RECFM=FB,DSORG=PS),                       
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K20E),                               
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&PLIB..PARMLIB(&PRMDYN),                                
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S330  MULTILOAD NEW VALUES TO ACAD.USOC_DESCRIPTION                         
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S330   EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K20F),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFK19.CUSOCFIL,                                  
+//*             DISP=SHR                                                        
+//*         DD  DSN=DC08&SITE..PFK19.BUSOCFIL,                                  
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S335  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S335     EXEC PGM=IEFBR14,                                                    
+//             COND=(0,NE)                                                      
+//OLD335   DD  DSN=DC08&SITE..PFK19.CACNAFIL,                                   
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S340  PULL ACNA VALUES FROM ACAD-C CIRCUIT FILE                             
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S340   EXEC PGM=SYNCSORT,REGION=40M,                                          
+//             COND=(0,NE)                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&SITE..PFJ10.CIRCFILE(&GDG0),                            
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&SITE..PFK19.CACNAFIL,                                   
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(5,(5,3),RLSE),                                            
+//             DCB=(LRECL=5,BLKSIZE=0,RECFM=FB,DSORG=PS),                       
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K20G),                               
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&PLIB..PARMLIB(&PRMDYN),                                
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S345  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S345     EXEC PGM=IEFBR14,                                                    
+//             COND=(0,NE)                                                      
+//OLD345   DD  DSN=DC08&SITE..PFK19.BACNAFIL,                                   
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S350  PULL ACNA VALUES FROM ACAD-B BILL SUMMARY BAN FILE                    
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S350   EXEC PGM=SYNCSORT,REGION=40M,                                          
+//             COND=(0,NE)                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&SITE..PFK13.BANSUM1(&GDG0),                             
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&SITE..PFK19.BACNAFIL,                                   
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(5,(5,3),RLSE),                                            
+//             DCB=(LRECL=5,BLKSIZE=0,RECFM=FB,DSORG=PS),                       
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K20H),                               
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&PLIB..PARMLIB(&PRMDYN),                                
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S360  MULTILOAD NEW VALUES TO ACAD.CUSTOMER                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S360   EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K20I),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFK19.CACNAFIL,                                  
+//*             DISP=SHR                                                        
+//*         DD  DSN=DC08&SITE..PFK19.BACNAFIL,                                  
+//*            DISP=SHR                                                         
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S370  UPDATE THE ACAD.CUSTOMER_HISTORY TABLE                                
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S370   EXEC PGM=BTQMAIN,                                                     
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- BTEQ CONTROL STATEMENTS                                             
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K20J),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S380  UPDATE THE RATE ZONE FIELDS ON THE ACAD.C_AGEOGRAPHY,                 
+//*       ACAD.C_ZGEOGRAPHY AND ACAD.B_WIRECENTER TABLES FROM THE               
+//*       ACAD.CABS_ZONES TABLE                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S380   EXEC PGM=BTQMAIN,                                                     
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- BTEQ CONTROL STATEMENTS                                             
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K20L),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S390  MULTILOAD THE ACAD.C_BNA TABLE                                        
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S390   EXEC PGM=MLOAD,                                                       
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K20M),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFJ10.BNAFILE(&GDG0),                            
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//*  MULTILOAD THE B_BNA LOAD FILE INTO A WORK TABLE THAT                       
+//*  WILL BE USED TO POPULATE THE ACAD.ACNA_CUSTOMER_IND TABLE                  
+//*  (ACAD SECURITY TABLE) IN NEXT STEPS                                        
+//*  STEP ADDED: 200902 WR-03386 CDS                                            
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S400   EXEC PGM=MLOAD,COND=(0,NE)                                            
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K191),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFK13.BNAFILE1(&GDG0),                           
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* UPDATE THE ACAD SECURITY TABLE ON NIW (ACNA_CUSTOMER_IND)                   
+//* FROM WORK TABLE LOADED IN ABOVE STEP                                        
+//*  STEP ADDED: 200902 WR-03386 CDS                                            
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S410   EXEC PGM=BTQMAIN,COND=(0,NE)                                          
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- BTEQ CONTROL STATEMENTS                                             
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K192),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//*---------------------------------------------------------------------        
+//*  DELETE ACNACUST EXPORT FILE                                                
+//*  STEP ADDED: 200902 WR-03386 CDS                                            
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S415     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//ACNACUST DD  DSN=DC08&SITE..PFK19.ACNACUST.EXPORT,                            
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*---------------------------------------------------------------------        
+//* EXPORT NIW ACNA_CUSTOMER_IND TABLE TO FILE TO BE LOADED TO SIW              
+//* IN NEXT STEP                                                                
+//*  STEP ADDED: 200902 WR-03386 CDS                                            
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S420    EXEC PROC=COZPROC,                                                    
+//        ARGS='-LF,T m05346@cdodpcoz3.prod.az.3pc.att.com:8203',               
+//        COND=(0,NE)                                                           
+//COZCFG   DD DSN=D000.LP.PARMLIB(COZCONN),DISP=SHR                             
+//SNOWKEY DD DSN=DC08D.PRIVATE.KEY.ECARS,DISP=SHR                               
+//STDIN    DD DSN=D000.LP.PARMLIB(PASSFILE),DISP=SHR                            
+//         DD DSN=D000.LP.PARMLIB(SF08K193),DISP=SHR                            
+//COZLNCH.STDOUT  DD  DSN=DC08D.PFK19.ACNACUST.EXPORT,                          
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(120,(10,10),RLSE),                                        
+//             DCB=(LRECL=120,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//             AVGREC=K                                                         
+//SNOWOUT DD SYSOUT=*                                                           
+//*S420     EXEC PGM=XPORT,COND=(0,NE)                                          
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*SYSIN    DD  DSN=D000.LP.PARMLIB(DC08K193),                                  
+//*             DISP=SHR                                                        
+//*---- EXPORT FILE                                                             
+//*ACNACUST DD  DSN=DC08&SITE..PFK19.ACNACUST.EXPORT,                           
+//*             DISP=(NEW,CATLG,DELETE),                                        
+//*             UNIT=SYSDA,                                                     
+//*             SPACE=(120,(10,10),RLSE),                                       
+//*             DCB=(LRECL=120,BLKSIZE=0,RECFM=FB,DSORG=PS),                    
+//*             AVGREC=K                                                        
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* LOAD THE ACNA_CUSTOMER_IND TABLE ON SIW/RDW                                 
+//*  STEP ADDED: 200902 WR-03386 CDS                                            
+//*---------------------------------------------------------------------        
+//*S430     EXEC PGM=MLOAD,COND=(0,NE)                                  01911003
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K194),                              
+//*             DISP=SHR                                                        
+//*INFILE   DD  DSN=DC08&SITE..PFK19.ACNACUST.EXPORT,                           
+//*             DISP=SHR                                                        
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     00019000
+//*------------------------------------------------------------------           
+//*  S500 COLLECT STATISTICS ON ACAD TABLE INDICES                              
+//*    2009/02 WR-03386 CDS: ADD ACNA_CUSTOMER_IND TABLE                        
+//*------------------------------------------------------------------           
+//*                                                                             
+//*S500   EXEC PGM=BTQMAIN,                                                     
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- BTEQ CONTROL STATEMENTS                                             
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19Z),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     00019000
+//*------------------------------------------------------------------           
+//*  S510 COLLECT STATISTICS ON SIW/RDW TABLES                                  
+//*  STEP ADDED: 200902 WR-03386 CDS                                            
+//*------------------------------------------------------------------           
+//*                                                                             
+//*S510   EXEC PGM=BTQMAIN,                                                     
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- BTEQ CONTROL STATEMENTS                                             
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K195),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//*******************************************************************           
+//*  CREATE REPORT OF DETAIL REV THAT DOESN'T MATCH SUMMARY REV                 
+//*  BY COMPARING REV IN DETAIL TABLES VS SUMMARY BAN TABLE.                    
+//*  KEEP THIS STEP AND EMAIL STEP AT END OF PROC TO MAKE RETURN                
+//*  CODE LOGIC SIMPLER.                                                        
+//*******************************************************************           
+//*---------------------------------------------------------------------        
+//* DELETE PREVIOUS REVENUE COMPARISON REPORT                                   
+//*---------------------------------------------------------------------        
+//*S600DELR EXEC PGM=IEFBR14,                                                   
+//*             COND=(0,NE)                                                     
+//*OLDRPT   DD  DSN=DC08&SITE..PFK19.REVDIFF.RPT,                               
+//*             DISP=(MOD,DELETE),                                              
+//*             UNIT=SYSDA,                                                     
+//*             SPACE=(TRK,(1,1),RLSE)                                          
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* CREATE REVENUE COMPARISON/DISCREPANCIES REPORT                              
+//* QUIT WITH CC=1400 IF THERE IS DATA ON THE REPORT                            
+//* *** DON'T CHANGE THIS STEP NUM WITHOUT CHANGING*****                        
+//* *** RC LOGIC IN NEXT STEP AND RCFLIB!!!        *****                        
+//*---------------------------------------------------------------------        
+//*S610RPT  EXEC PGM=BTQMAIN,                                                   
+//*             COND=(0,NE)                                                     
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.NIW.APPLOAD.LOADLIB,                        
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&TLIB..APF.NIW.TRLOAD.LOADLIB,                         
+//*             DISP=SHR                                                        
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*-------- BTEQ CONTROL STATEMENTS                                             
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08K19Y),                              
+//*             DISP=SHR                                                        
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*-------- GET MIN BILL DATE THAT WAS LOADED                                   
+//*DATEFILE DD  DSN=DC08&SITE..PFK13.ACADPERD,                                  
+//*             DISP=SHR                                                        
+//*------- REPORT FILE --------------                                           
+//*RPTOUT   DD  DSN=DC08&SITE..PFK19.REVDIFF.RPT,                               
+//*             DISP=(NEW,CATLG,DELETE),                                        
+//*             UNIT=SYSDA,                                                     
+//*             SPACE=(100,(10,10),RLSE),                                       
+//*             DCB=(LRECL=100,BLKSIZE=0,RECFM=FB,DSORG=PS),                    
+//*             AVGREC=K                                                        
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//*---------------------------------------------------------------------        
+//*        EMAIL REPORT(S) TO CLIENTS & SYSTEM SUPPORT STAFF                    
+//*        IF THE DETAIL REV DIDN'T MATCH THE SUMMARY REV                       
+//*        (INDICATED BY RC=1400 IN PREVIOUS STEP)                              
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*DIFFMAIL IF (S610RPT.RC EQ 1400) THEN                                        
+//*S620MAIL EXEC PGM=SN07OM3,                                                   
+//*             PARM=('CUID=DD:CUIDFILE',                                       
+//*             'F=WCO.DEV@ATT.COM',                                            
+//*             'DSN=DC08&SITE..PFK19.REVDIFF.RPT',                             
+//*             'S=ACAD-B REVENUE DISCREPANCIES')                               
+//*                                                                             
+//*CUIDFILE DD  DSN=DC08&SITE..LU.PARMLIB(DC08K19A),                            
+//*             DISP=SHR                                                        
+//*DIFFMAIL ENDIF                                                               
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* EMAIL -SENDING AN ALERT WHEN JOB IS SUCCESSFUL                              
+//*---------------------------------------------------------------------        
+//*SNDEMAIL IF (S510.RC EQ 0000) THEN                                           
+//*S720MAIL  EXEC  PGM=IKJEFT01,DYNAMNBR=40,PARM='%SWMAIL'                      
+//*SYSPROC  DD DSN=SUPT.TCP.EXEC,DISP=SHR                                       
+//*SYSTSPRT DD SYSOUT=*                                                         
+//*SYSPRINT DD SYSOUT=*                                                         
+//*SYSIN    DD DUMMY,DCB=BLKSIZE=80                                             
+//*SYSTSIN  DD DUMMY,DCB=BLKSIZE=80                                             
+//*TO       DD DISP=SHR,DSN=DC08D.LU.PARMLIB(DC0819TO)                          
+//*CC       DD DISP=SHR,DSN=DC08D.LU.PARMLIB(DC0819CC)                          
+//*BCC      DD DUMMY,DCB=BLKSIZE=80                                             
+//*NOTE     DD DISP=SHR,DSN=DC08D.LU.PARMLIB(DC0819NO)                          
+//*PARMS    DD DISP=SHR,DSN=DC08D.LU.PARMLIB(DC0819PA)                          
+//*SNDEMAIL ENDIF                                                               
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION                                  
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF            *         
+//*********************************************************************         
+//SMTSCO1 EXEC PROC=DWMTSCON,                                                   
+//   SOURCE='PFJ10',REGION1='PF',TABLE='TABL024',HLQ='DC08D',                   
+//   PARM1='MLOADHTN1NULL'                                                      
+//STEP01.LOADCARD DD DSN=D000.&PLIB..PARMLIB(DC08K19B),DISP=SHR                 
+//STEP02.SORTIN DD  DSN=DC08&SITE..PFJ10.CIRCDET(&GDG1),DISP=SHR                
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE                     *         
+//*********************************************************************         
+//SNOWCOP1 EXEC PROC=MTSCON14,                                                  
+//   SOURCE='PFJ10',REGION1='PF',TABLE='TABL024',HLQ='DC08D'                    
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION                                  
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF            *         
+//*********************************************************************         
+//SMTSCO2 EXEC PROC=DWMTSCON,                                                   
+//   SOURCE='PFJ10',REGION1='PF',TABLE='TABL029',HLQ='DC08D',                   
+//   PARM1='MLOADHTN1NULL'                                                      
+//STEP01.LOADCARD DD DSN=D000.&PLIB..PARMLIB(DC08K19D),DISP=SHR                 
+//STEP02.SORTIN DD  DSN=DC08&SITE..PFJ10.USOCDET(&GDG1),DISP=SHR                
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE                     *         
+//*********************************************************************         
+//SNOWCOP2 EXEC PROC=MTSCON14,                                                  
+//   SOURCE='PFJ10',REGION1='PF',TABLE='TABL029',HLQ='DC08D'                    
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION                                  
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF            *         
+//*********************************************************************         
+//SMTSCO3 EXEC PROC=DWMTSCON,                                                   
+//   SOURCE='PFJ10',REGION1='PF',TABLE='TABL028',HLQ='DC08D',                   
+//   PARM1='MLOADHTN1NULL'                                                      
+//STEP01.LOADCARD DD DSN=D000.&PLIB..PARMLIB(DC08K19E),DISP=SHR                 
+//STEP02.SORTIN DD  DSN=DC08&SITE..PFJ10.TSCSRTD(&GDG0),DISP=SHR                
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE                     *         
+//*********************************************************************         
+//SNOWCOP3 EXEC PROC=MTSCON14,                                                  
+//   SOURCE='PFJ10',REGION1='PF',TABLE='TABL028',HLQ='DC08D'                    
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION                                  
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF            *         
+//*********************************************************************         
+//SMTSCO4 EXEC PROC=DWMTSCON,                                                   
+//   SOURCE='PFJ10',REGION1='PF',TABLE='TABL021',HLQ='DC08D',                   
+//   PARM1='MLOADHTN1NULL'                                                      
+//STEP01.LOADCARD DD DSN=D000.&PLIB..PARMLIB(DC08K19F),DISP=SHR                 
+//STEP02.SORTIN DD  DSN=DC08&SITE..PFJ10.AGEOSRTD(&GDG0),DISP=SHR               
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE                     *         
+//*********************************************************************         
+//SNOWCOP4 EXEC PROC=MTSCON14,                                                  
+//   SOURCE='PFJ10',REGION1='PF',TABLE='TABL021',HLQ='DC08D'                    
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION                                  
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF            *         
+//*********************************************************************         
+//SMTSCO5 EXEC PROC=DWMTSCON,                                                   
+//   SOURCE='PFK13',REGION1='PF',TABLE='TABL003',HLQ='DC08D',                   
+//   PARM1='MLOADHTN1NULL'                                                      
+//STEP01.LOADCARD DD DSN=D000.&PLIB..PARMLIB(DC08K19N),DISP=SHR                 
+//STEP02.SORTIN DD  DSN=DC08&SITE..PFK13.BANSUM1(&GDG0),DISP=SHR                
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE                     *         
+//*********************************************************************         
+//SNOWCOP5 EXEC PROC=MTSCON14,                                                  
+//   SOURCE='PFK13',REGION1='PF',TABLE='TABL003',HLQ='DC08D'                    
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION                                  
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF            *         
+//*********************************************************************         
+//SMTSCO6 EXEC PROC=DWMTSCON,                                                   
+//   SOURCE='PFK13',REGION1='PF',TABLE='TABL004',HLQ='DC08D',                   
+//   PARM1='MLOADHTN1NULL'                                                      
+//STEP01.LOADCARD DD DSN=D000.&PLIB..PARMLIB(DC08K19O),DISP=SHR                 
+//STEP02.SORTIN DD  DSN=DC08&SITE..PFK13.STATSUM1(&GDG0),DISP=SHR               
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE                     *         
+//*********************************************************************         
+//SNOWCOP6 EXEC PROC=MTSCON14,                                                  
+//   SOURCE='PFK13',REGION1='PF',TABLE='TABL004',HLQ='DC08D'                    
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION                                  
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF            *         
+//*********************************************************************         
+//SMTSCO7 EXEC PROC=DWMTSCON,                                                   
+//   SOURCE='PFK13',REGION1='PF',TABLE='TABL005',HLQ='DC08D',                   
+//   PARM1='MLOADHTN1NULL'                                                      
+//STEP01.LOADCARD DD DSN=D000.&PLIB..PARMLIB(DC08K19P),DISP=SHR                 
+//STEP02.SORTIN DD  DSN=DC08&SITE..PFK13.BNAFILE1(&GDG0),DISP=SHR               
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE                     *         
+//*********************************************************************         
+//SNOWCOP7 EXEC PROC=MTSCON14,                                                  
+//   SOURCE='PFK13',REGION1='PF',TABLE='TABL005',HLQ='DC08D'                    
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION                                  
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF            *         
+//*********************************************************************         
+//SMTSCO8 EXEC PROC=DWMTSCON,                                                   
+//   SOURCE='PFK13',REGION1='PF',TABLE='TABL008',HLQ='DC08D',                   
+//   PARM1='MLOADHTN1NULL'                                                      
+//STEP01.LOADCARD DD DSN=D000.&PLIB..PARMLIB(DC08K19Q),DISP=SHR                 
+//STEP02.SORTIN DD  DSN=DC08&SITE..PFK13.MISCBIL1(&GDG0),DISP=SHR               
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE                     *         
+//*********************************************************************         
+//SNOWCOP8 EXEC PROC=MTSCON14,                                                  
+//   SOURCE='PFK13',REGION1='PF',TABLE='TABL008',HLQ='DC08D'                    
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION                                  
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF            *         
+//*********************************************************************         
+//SMTSCO9 EXEC PROC=DWMTSCON,                                                   
+//   SOURCE='PFK13',REGION1='PF',TABLE='TABL015',HLQ='DC08D',                   
+//   PARM1='MLOADHTN1NULL'                                                      
+//STEP01.LOADCARD DD DSN=D000.&PLIB..PARMLIB(DC08K19R),DISP=SHR                 
+//STEP02.SORTIN DD  DSN=DC08&SITE..PFK13.USGDET1(&GDG0),DISP=SHR                
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE                     *         
+//*********************************************************************         
+//SNOWCOP9 EXEC PROC=MTSCON14,                                                  
+//   SOURCE='PFK13',REGION1='PF',TABLE='TABL015',HLQ='DC08D'                    
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION                                  
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF            *         
+//*********************************************************************         
+//SMTSC10 EXEC PROC=DWMTSCON,                                                   
+//   SOURCE='PFK13',REGION1='PF',TABLE='TABL017',HLQ='DC08D',                   
+//   PARM1='MLOADHTN1NULL'                                                      
+//STEP01.LOADCARD DD DSN=D000.&PLIB..PARMLIB(DC08K19S),DISP=SHR                 
+//STEP02.SORTIN DD  DSN=DC08&SITE..PFK13.USGSTAT1(&GDG0),DISP=SHR               
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE                     *         
+//*********************************************************************         
+//SNOWCO10 EXEC PROC=MTSCON14,                                                  
+//   SOURCE='PFK13',REGION1='PF',TABLE='TABL017',HLQ='DC08D'                    
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION                                  
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF            *         
+//*********************************************************************         
+//SMTSC11 EXEC PROC=DWMTSCON,                                                   
+//   SOURCE='PFK13',REGION1='PF',TABLE='TABL018',HLQ='DC08D',                   
+//   PARM1='MLOADHTN1NULL'                                                      
+//STEP01.LOADCARD DD DSN=D000.&PLIB..PARMLIB(DC08K19T),DISP=SHR                 
+//STEP02.SORTIN DD  DSN=DC08&SITE..PFK13.USOCDET1(&GDG0),DISP=SHR               
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE                     *         
+//*********************************************************************         
+//SNOWCO11 EXEC PROC=MTSCON14,                                                  
+//   SOURCE='PFK13',REGION1='PF',TABLE='TABL018',HLQ='DC08D'                    
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION                                  
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF            *         
+//*********************************************************************         
+//SMTSC12 EXEC PROC=DWMTSCON,                                                   
+//   SOURCE='PFK13',REGION1='PF',TABLE='TABL013',HLQ='DC08D',                   
+//   PARM1='MLOADHTN1NULL'                                                      
+//STEP01.LOADCARD DD DSN=D000.&PLIB..PARMLIB(DC08K19U),DISP=SHR                 
+//STEP02.SORTIN DD  DSN=DC08&SITE..PFK10.GEOSRTD(&GDG0),DISP=SHR                
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE                     *         
+//*********************************************************************         
+//SNOWCO12 EXEC PROC=MTSCON14,                                                  
+//   SOURCE='PFK13',REGION1='PF',TABLE='TABL013',HLQ='DC08D'                    
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION                                  
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF            *         
+//*********************************************************************         
+//SMTSC13 EXEC PROC=DWMTSCON,                                                   
+//   SOURCE='PFK10',REGION1='PF',TABLE='TABL019',HLQ='DC08D',                   
+//   PARM1='MLOADHTN1NULL'                                                      
+//STEP01.LOADCARD DD DSN=D000.&PLIB..PARMLIB(DC08K19V),DISP=SHR                 
+//STEP02.SORTIN DD  DSN=DC08&SITE..PFK10.WCTRSRTD(&GDG0),DISP=SHR               
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE                     *         
+//*********************************************************************         
+//SNOWCO13 EXEC PROC=MTSCON14,                                                  
+//   SOURCE='PFK10',REGION1='PF',TABLE='TABL019',HLQ='DC08D'                    
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION                                  
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF            *         
+//*********************************************************************         
+//SMTSC14 EXEC PROC=DWMTSCON,                                                   
+//   SOURCE='PFJ10',REGION1='PF',TABLE='TABL023',HLQ='DC08D',                   
+//   PARM1='MLOADHTN1NULL'                                                      
+//STEP01.LOADCARD DD DSN=D000.&PLIB..PARMLIB(DC08K20M),DISP=SHR                 
+//STEP02.SORTIN DD  DSN=DC08&SITE..PFJ10.BNAFILE(&GDG0),DISP=SHR                
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE                     *         
+//*********************************************************************         
+//SNOWCO14 EXEC PROC=MTSCON14,                                                  
+//   SOURCE='PFJ10',REGION1='PF',TABLE='TABL023',HLQ='DC08D'                    
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION                                  
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF            *         
+//*************************************************************                 
+//SORT15 EXEC PGM=SORT                                                          
+//SORTIN  DD DSN=DC08D.PFK19.NETCODE,DISP=(OLD,KEEP,KEEP)                       
+//SORTOUT DD DSN=DC08D.PFK19.PF.TABL027.MTSCON(+1),                             
+//            DISP=(NEW,CATLG,DELETE),UNIT=VTSTAPE                              
+//SYSOUT DD SYSOUT=*                                                            
+//SYSIN DD DSN=D000.LP.PARMLIB(SRTRHRTR),DISP=SHR                               
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE                     *         
+//*********************************************************************         
+//SNOWCO15 EXEC PROC=MTSCON14,                                                  
+//   SOURCE='PFK19',REGION1='PF',TABLE='TABL027',HLQ='DC08D'                    
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION                                  
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF            *         
+//*************************************************************                 
+//SORT16 EXEC PGM=SORT                                                          
+//SORTIN  DD DSN=DC08D.PFK19.ANCILOAD,DISP=(OLD,KEEP,KEEP)                      
+//SORTOUT DD DSN=DC08D.PFK19.PF.TABL022.MTSCON(+1),                             
+//            DISP=(NEW,CATLG,DELETE),UNIT=VTSTAPE                              
+//SYSOUT DD SYSOUT=*                                                            
+//SYSIN DD DSN=D000.LP.PARMLIB(SRTRHRTR),DISP=SHR                               
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE                     *         
+//*********************************************************************         
+//SNOWCO16 EXEC PROC=MTSCON14,                                                  
+//   SOURCE='PFK19',REGION1='PF',TABLE='TABL022',HLQ='DC08D'                    
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION RX293P                           
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF            *         
+//*********************************************************************         
+//SORT17 EXEC PGM=SORT                                                          
+//SORTIN  DD DSN=DC08&SITE..PFK19.CCOSFILE,DISP=(OLD,KEEP,KEEP)                 
+//        DD DSN=DC08&SITE..PFK19.BCOSFILE,DISP=(OLD,KEEP,KEEP)                 
+//SORTOUT DD DSN=DC08D.SORTOF01.PF.TABL038.MTSCON(+1),                          
+//            DISP=(NEW,CATLG,DELETE),UNIT=VTSTAPE                              
+//SYSOUT DD SYSOUT=*                                                            
+//SYSIN DD DSN=D000.LP.PARMLIB(SRTRHRTR),DISP=SHR                               
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE                     *         
+//*********************************************************************         
+//SNOWCO17 EXEC PROC=MTSCON14,                                                  
+//   SOURCE='SORTOF01',REGION1='PF',TABLE='TABL038',HLQ='DC08D'                 
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION RX293P                           
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF            *         
+//*********************************************************************         
+//SORT18 EXEC PGM=SORT                                                          
+//SORTIN  DD DSN=DC08&SITE..PFK19.ZNCILOAD,DISP=(OLD,KEEP,KEEP)                 
+//SORTOUT DD DSN=DC08D.SORTOF01.PK.TABL033.MTSCON(+1),                          
+//            DISP=(NEW,CATLG,DELETE),UNIT=VTSTAPE                              
+//SYSOUT DD SYSOUT=*                                                            
+//SYSIN DD DSN=D000.LP.PARMLIB(SRTRHRTR),DISP=SHR                               
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE                     *         
+//*********************************************************************         
+//SNOWCO18 EXEC PROC=MTSCON14,                                                  
+//   SOURCE='SORTOF01',REGION1='PK',TABLE='TABL033',HLQ='DC08D'                 
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION  FOR GEOGRAPHY TABLE             
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF            *         
+//*********************************************************************         
+//SMTSC19 EXEC PROC=DWMTSCON,                                                   
+//   SOURCE='PFJ10',REGION1='PJ',TABLE='TABL032',HLQ='DC08D',                   
+//   PARM1='MLOADHTN1NULL'                                                      
+//STEP01.LOADCARD DD DSN=D000.&PLIB..PARMLIB(DC08K19G),DISP=SHR                 
+//STEP02.SORTIN DD  DSN=DC08&SITE..PFJ10.ZGEOSRTD(&GDG0),DISP=SHR               
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE RX293P              *         
+//*********************************************************************         
+//SNOWCO19 EXEC PROC=MTSCON14,                                                  
+//   SOURCE='PFJ10',REGION1='PJ',TABLE='TABL032',HLQ='DC08D'                    
+//*********************************************************************         
+//SORT20 EXEC PGM=SORT                                                          
+//SORTIN  DD DSN=DC08&SITE..PFK19.CACNAFIL,DISP=(OLD,KEEP,KEEP)                 
+//        DD DSN=DC08&SITE..PFK19.BACNAFIL,DISP=(OLD,KEEP,KEEP)                 
+//SORTOUT DD DSN=DC08D.PFK19.PF.TABL048.MTSCON(+1),                             
+//            DISP=(NEW,CATLG,DELETE),UNIT=VTSTAPE                              
+//SYSOUT DD SYSOUT=*                                                            
+//SYSIN DD DSN=D000.LP.PARMLIB(SRTRHRTR),DISP=SHR                               
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE                     *         
+//*********************************************************************         
+//SNOWCO20 EXEC PROC=MTSCON14,                                                  
+//   SOURCE='PFK19',REGION1='PF',TABLE='TABL048',HLQ='DC08D'                    
+//**********************************************************************        
+//*           END OF PROC DC08K19                                               
+//**********************************************************************        
+

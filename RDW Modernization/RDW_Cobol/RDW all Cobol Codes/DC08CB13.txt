@@ -1,0 +1,804 @@
+                                                                        10/27/03
+                                                                        DC08CB13
+                                                                           LV021
+00001  IDENTIFICATION DIVISION.                                         10/27/03
+00002  PROGRAM-ID.  DC08CB13.                                           DC08CB13
+00003 *****************************************************************    LV021
+00004 *   THIS PROGRAM EXTRACTS THE BILLDAY CONSUMER LIVE AND FINAL   * DC08CB13
+00005 *   DATA DAILY FROM THE JTFASO01 INPUT FILE. THE DAILY FILE IS  * DC08CB13
+00006 *   READ AND WRITTEN AND THEN THE MTD FILE IS APPENDED TO THE   * DC08CB13
+00007 *   DAILY FILE TO CREATE A NEW MTD FILE.                        * DC08CB13
+00008 *                                                               * DC08CB13
+00009 *                                                               * DC08CB13
+00010 *   THE RECORDS CONTAIN CERTAIN FIELDS WHICH ARE NOT POPULATED  * DC08CB13
+00011 *   IN THIS PROGRAM, BUT ARE INCLUEDED HERE TO AVOID HAVING     * DC08CB13
+00012 *   MULTIPLE FILE LAYOUTS.  THESE FIELDS ARE POPULATED BY THE   * DC08CB13
+00013 *   MONTHLY PROCESS BY PROGRAM DC08CB38.                        * DC08CB13
+00014 *   CYCLE CHECKING IS DONE USING                                * DC08CB13
+00015 *   HEADER RECORD FROM THE BILLACT FILE AND THE FIRST RECORD    * DC08CB13
+00016 *   ON THE RES BILLDAY MTD FILE.                                * DC08CB13
+00017 *   NOTE: THIS PROGRAM RUNS FOR BOTH THE "B" SIDE AND "C"       * DC08CB13
+00018 *         SIDE OF BILLING.  THE "C" SIDE OF BILLING IS RUN BY   * DC08CB13
+00019 *         JOB DC08CB2 ON SITES L AND T ONLY.  JOB DC08CB1 RUNS  * DC08CB13
+00020 *         ON ALL 12 RAOS.                                       * DC08CB13
+00021 ***************************************************************** DC08CB13
+00022 * INPUT FILES FOR PROCESSING "B" SIDE OF BILLING:               * DC08CB13
+00023 *   RL30?.PFB55.JTFASO01       - RES BILLDAY FILE               * DC08CB13
+00024 *   RL30?.PFB55.BILLACT        - DAILY BILLED ACTIVITY FILE     * DC08CB13
+00025 *   DC08?.PFCB130.BDAYRES.OUTBOUND(0) - MTD RES BILLDAY FILE    * DC08CB13
+00026 * INPUT FILES FOR PROCESSING "C" SIDE OF BILLING:               * DC08CB13
+00027 *   RL30?.PFC55.EXTRACT.SORTOUT- STRATA EXTRACT FILE            * DC08CB13
+00028 *   RL30?.PFC55.BILLACT        - DAILY BILLED ACTIVITY FILE     * DC08CB13
+00029 *   DC08?.PFCB230.BDAYRES.OUTBOUND(0) - MTD RES BILLDAY FILE    * DC08CB13
+00030 * INPUT TABLES:                                                 * DC08CB13
+00031 *   NONE                                                        * DC08CB13
+00032 ***************************************************************** DC08CB13
+00033 * OUTPUT FILES FOR PROCESSING "B" SIDE OF BILLING:              * DC08CB13
+00034 *   DC08?.PFCB130.BDAYRES.OUTBOUND(+1)- MTD RES BILLDAY FILE    * DC08CB13
+00035 * OUTPUT FILES FOR PROCESSING "C" SIDE OF BILLING:              * DC08CB13
+00036 *   DC08?.PFCB230.BDAYRES.OUTBOUND(+1)- MTD RES BILLDAY FILE    * DC08CB13
+00037 ***************************************************************** DC08CB13
+00038 ***************************************************************** DC08CB13
+00039 * CALLED PROGRAMS:                                              * DC08CB13
+00040 *   COPYBOOK DC08CPD2 WHICH CONTAINS DATE SUBROUTINE            * DC08CB13
+00041 ***************************************************************** DC08CB13
+00042 *        M O D I F I C A T I O N S   T O   C O D E                DC08CB13
+00043 ***************************************************************** DC08CB13
+00044 *  CHANGES:                                                     * DC08CB13
+00045 *  09/25/03  INITIAL VERSION MODELED AFTER DC08CB12     PZKQRCQ * DC08CB13
+00046 ***************************************************************** DC08CB13
+00047  AUTHOR.        GARY JOHNSON.                                     DC08CB13
+00048  DATE-WRITTEN.  SEPTEMBER 25, 2003.                               DC08CB13
+00049  DATE-COMPILED.                                                   DC08CB13
+00050  ENVIRONMENT DIVISION.                                            DC08CB13
+00051                                                                   DC08CB13
+00052  CONFIGURATION SECTION.                                           DC08CB13
+00053                                                                   DC08CB13
+00054  SOURCE-COMPUTER. IBM-370.                                        DC08CB13
+00055  OBJECT-COMPUTER. IBM-370.                                        DC08CB13
+00056                                                                   DC08CB13
+00057  INPUT-OUTPUT SECTION.                                            DC08CB13
+00058  FILE-CONTROL.                                                    DC08CB13
+00059      SELECT IN-MTD-RES-BDAY-FILE   ASSIGN TO  MTDINPUT.           DC08CB13
+00060      SELECT IN-RES-BDAY-FILE       ASSIGN TO  RESBDIN.            DC08CB13
+00061      SELECT IN-BILLACT-FILE        ASSIGN TO  BILLACIN.           DC08CB13
+00062      SELECT OUT-MTD-RES-BDAY-FILE  ASSIGN TO  MTDOUT.             DC08CB13
+00063      EJECT                                                        DC08CB13
+00064  DATA DIVISION.                                                   DC08CB13
+00065  FILE SECTION.                                                    DC08CB13
+00066                                                                   DC08CB13
+00067  FD  IN-MTD-RES-BDAY-FILE                                         DC08CB13
+00068      BLOCK CONTAINS 0 RECORDS                                     DC08CB13
+00069      RECORDING MODE IS F                                          DC08CB13
+00070      LABEL RECORDS ARE STANDARD                                   DC08CB13
+00071      RECORD CONTAINS 230  CHARACTERS                              DC08CB13
+00072      DATA RECORD IS   IN-MTD-RES-BDAY-REC.                        DC08CB13
+00073  01  IN-MTD-RES-BDAY-REC.                                         DC08CB13
+00074      05  IMRB-LIV-FNL-IND     PIC X(01).                          DC08CB13
+00075      05  IMRB-TRAN-TYPE       PIC X(08).                          DC08CB13
+00076      05  IMRB-CRIS-CYCLE-NUM  PIC X(04).                          DC08CB13
+00077      05  FILLER               PIC X(217).                         DC08CB13
+00078                                                                   DC08CB13
+00079  FD  IN-RES-BDAY-FILE                                             DC08CB13
+00080      BLOCK CONTAINS 0 RECORDS                                     DC08CB13
+00081      RECORD CONTAINS 4028 CHARACTERS                              DC08CB13
+00082      LABEL RECORDS ARE STANDARD                                   DC08CB13
+00083      RECORDING MODE IS F                                          DC08CB13
+00084      DATA RECORDS ARE RES-BDAY-LIVE-REC                           DC08CB13
+00085                       RES-BDAY-FINAL-REC.                         DC08CB13
+00086  01  RES-BDAY-LIVE-REC.                                           DC08CB13
+00087      COPY RL30ASO1.                                               DC08CB13
+00088  01  RES-BDAY-FINAL-REC.                                          DC08CB13
+00089      COPY RL30ASO2.                                               DC08CB13
+00090                                                                   DC08CB13
+00091  FD  IN-BILLACT-FILE                                              DC08CB13
+00092      BLOCK CONTAINS 0 RECORDS                                     DC08CB13
+00093      RECORD VARYING FROM 1 TO 3100 CHARACTERS                     DC08CB13
+00094      LABEL RECORDS ARE STANDARD                                   DC08CB13
+00095      RECORDING MODE IS V                                          DC08CB13
+00096      DATA RECORDS IS  BILL-HDR-REC.                               DC08CB13
+00097  01  BILL-HDR-REC.                                                DC08CB13
+00098      COPY RK06A000 REPLACING 'ZZZ' BY ==HDR==.                    DC08CB13
+00099                                                                   DC08CB13
+00100  FD  OUT-MTD-RES-BDAY-FILE                                        DC08CB13
+00101      BLOCK CONTAINS 0 RECORDS                                     DC08CB13
+00102      RECORDING MODE IS F                                          DC08CB13
+00103      LABEL RECORDS ARE STANDARD                                   DC08CB13
+00104      RECORD CONTAINS  230 CHARACTERS                              DC08CB13
+00105      DATA RECORDS ARE OUT-MTD-RES-BDAY-REC                        DC08CB13
+00106                       OMRL                                        DC08CB13
+00107                       OMRF.                                       DC08CB13
+00108  01  OUT-MTD-RES-BDAY-REC.                                        DC08CB13
+00109      05  FILLER                      PIC X(230).                  DC08CB13
+00110 **** OUT-MTD-RES-LIVE-REC.                                        DC08CB13
+00111  01  OMRL.                                                        DC08CB13
+00112      COPY DC08CB14.                                               DC08CB13
+00113 **** OUT-MTD-RES-FINAL-REC.                                       DC08CB13
+00114  01  OMRF.                                                        DC08CB13
+00115      COPY DC08CB15.                                               DC08CB13
+00116                                                                   DC08CB13
+00117  WORKING-STORAGE SECTION.                                         DC08CB13
+00118                                                                   DC08CB13
+00119  01  BILL-MY-REC-NUM                   PIC X(3).                  DC08CB13
+00120  01  BILL-MY-REC-NUM-RED REDEFINES BILL-MY-REC-NUM PIC X(3).      DC08CB13
+00121      88  BILL-HEADER-REC            VALUE '000'.                  DC08CB13
+00122      88  720-REC                    VALUE '720'.                  DC08CB13
+00123                                                                   DC08CB13
+00124  01  HOLD-MTD-RES-CYCLE-NUMBER         PIC X(4).                  DC08CB13
+00125  01  WS-MTD-RES-CYCLE-NUM REDEFINES                               DC08CB13
+00126         HOLD-MTD-RES-CYCLE-NUMBER      PIC 9(4).                  DC08CB13
+00127                                                                   DC08CB13
+00128  01  HOLD-BILLHDR-CYCLE-NUMBER         PIC X(4).                  DC08CB13
+00129  01  WS-BILLHDR-CYCLE-NUM REDEFINES                               DC08CB13
+00130         HOLD-BILLHDR-CYCLE-NUMBER      PIC 9(4).                  DC08CB13
+00131                                                                   DC08CB13
+00132  01  HOLD-STRATA-CYCLE-NUMBER          PIC X(4).                  DC08CB13
+00133  01  WS-STRATA-CYCLE-NUM REDEFINES                                DC08CB13
+00134         HOLD-STRATA-CYCLE-NUMBER       PIC 9(4).                  DC08CB13
+00135                                                                   DC08CB13
+00136  01  WS-TEMP-CURRENT-DATE.                                        DC08CB13
+00137      05 WS-TEMP-MONTH                  PIC X(2).                  DC08CB13
+00138      05 WS-TEMP-DAY                    PIC X(2).                  DC08CB13
+00139      05 WS-TEMP-YEAR                   PIC X(2).                  DC08CB13
+00140                                                                   DC08CB13
+00141  01  WS-MOVE-CURRENT-DATE.                                        DC08CB13
+00142      05 WS-MOVE-YEAR                   PIC X(2).                  DC08CB13
+00143      05 WS-MOVE-MONTH                  PIC X(2).                  DC08CB13
+00144      05 WS-MOVE-DAY                    PIC X(2).                  DC08CB13
+00145                                                                   DC08CB13
+00146  01  WS-HDR-CURRENT-DATE.                                         DC08CB13
+00147      05 WS-HDR-CURRENT-YEAR            PIC X(4).                  DC08CB13
+00148      05 WS-HDR-CURRENT-MONTH           PIC X(2).                  DC08CB13
+00149      05 WS-HDR-CURRENT-DAY             PIC X(2).                  DC08CB13
+00150                                                                   DC08CB13
+00151  01  WS-HDR-BP-1-TODAY.                                           DC08CB13
+00152      05 WS-HDR-BP-1-YEAR               PIC X(4).                  DC08CB13
+00153      05 WS-HDR-BP-1-MONTH              PIC X(2).                  DC08CB13
+00154      05 WS-HDR-BP-1-DAY                PIC X(2).                  DC08CB13
+00155                                                                   DC08CB13
+00156  01  WS-UNFORMATTED-DATE.                                         DC08CB13
+00157      05 WS-MONTH                       PIC X(2).                  DC08CB13
+00158      05 WS-SLASH1                      PIC X(1).                  DC08CB13
+00159      05 WS-DAY                         PIC X(2).                  DC08CB13
+00160      05 WS-SLASH2                      PIC X(1).                  DC08CB13
+00161      05 WS-YEAR                        PIC X(4).                  DC08CB13
+00162  01 STRATAEXT-DATE-ENTRIES.                                       DC08CB13
+00163      05 STRATAEXT-INPUT-DATE        PIC X(8).                     DC08CB13
+00164      05 STRATAEXT-INPUT-DATE-1 REDEFINES STRATAEXT-INPUT-DATE.    DC08CB13
+00165         10 STRATAEXT-INPUT-DATE-YYYY PIC 9(4).                    DC08CB13
+00166         10 STRATAEXT-INPUT-DATE-MM PIC 9(2).                      DC08CB13
+00167         10 STRATAEXT-INPUT-DATE-DD PIC 9(2).                      DC08CB13
+00168      05 STRATAEXT-OUTPUT-DATE    PIC X(8).                        DC08CB13
+00169      05 STRATAEXT-OUTPUT-DATE-1 REDEFINES STRATAEXT-OUTPUT-DATE.  DC08CB13
+00170         10 STRATAEXT-OUTPUT-DATE-CCYY.                            DC08CB13
+00171            15 STRATAEXT-OUTPUT-DATE-CC PIC 9(2).                  DC08CB13
+00172            15 STRATAEXT-OUTPUT-DATE-YY PIC 9(2).                  DC08CB13
+00173         10 STRATAEXT-OUTPUT-DATE-YYYY REDEFINES                   DC08CB13
+00174                  STRATAEXT-OUTPUT-DATE-CCYY PIC 9(4).             DC08CB13
+00175         10 STRATAEXT-OUTPUT-DATE-MM    PIC 9(2).                  DC08CB13
+00176              88 STRATAEXT-MONTH31   VALUE 01, 03, 05, 07,         DC08CB13
+00177                                           08, 10, 12.             DC08CB13
+00178              88 STRATAEXT-MONTH30   VALUE 04, 06, 09, 11.         DC08CB13
+00179              88 STRATAEXT-MONTH28   VALUE 02.                     DC08CB13
+00180         10 STRATAEXT-OUTPUT-DATE-DD    PIC 9(2).                  DC08CB13
+00181            05 STRATAEXT-QUOTIENT       PIC 9(4).                  DC08CB13
+00182            05 STRATAEXT-REMAINDER      PIC 9(4).                  DC08CB13
+00183                                                                   DC08CB13
+00184  01  WS-FORMATTED-DATE.                                           DC08CB13
+00185      05 WS-FORMAT-YEAR                 PIC X(4).                  DC08CB13
+00186      05 WS-FORMAT-MONTH                PIC X(2).                  DC08CB13
+00187      05 WS-FORMAT-DAY                  PIC X(2).                  DC08CB13
+00188                                                                   DC08CB13
+00189  01  INDICATORS.                                                  DC08CB13
+00190      05  INPUT-BILLACT-EOF-IND         PIC X(01) VALUE 'N'.       DC08CB13
+00191          88  INPUT-BILLACT-EOF         VALUE 'Y'.                 DC08CB13
+00192      05  INPUT-MTD-RES-EOF-IND         PIC X(01) VALUE 'N'.       DC08CB13
+00193          88  INPUT-MTD-RES-EOF         VALUE 'Y'.                 DC08CB13
+00194      05  INPUT-RES-BDAY-EOF-IND        PIC X(01) VALUE 'N'.       DC08CB13
+00195          88  INPUT-RES-BDAY-EOF        VALUE 'Y'.                 DC08CB13
+00196      05  BILLACT-01BP-IND              PIC X(01) VALUE 'N'.       DC08CB13
+00197          88  BILLACT-01BP              VALUE 'Y'.                 DC08CB13
+00198                                                                   DC08CB13
+00199  01  COUNTERS.                                                    DC08CB13
+00200      05  BDAY-MTD-RECS-READ            PIC 9(09) VALUE ZERO.      DC08CB13
+00201      05  PRT-BDAY-MTD-RECS-READ        PIC ZZZ,ZZZ,ZZ9.           DC08CB13
+00202                                                                   DC08CB13
+00203      05  RES-FINAL-RECS-READ           PIC 9(09) VALUE ZERO.      DC08CB13
+00204      05  PRT-RES-FINAL-RECS-READ       PIC ZZZ,ZZZ,ZZ9.           DC08CB13
+00205                                                                   DC08CB13
+00206      05  RES-LIVE-RECS-READ            PIC 9(09) VALUE ZERO.      DC08CB13
+00207      05  PRT-RES-LIVE-RECS-READ        PIC ZZZ,ZZZ,ZZ9.           DC08CB13
+00208                                                                   DC08CB13
+00209      05  RES-BDAY-EXT-RECS-READ        PIC 9(09) VALUE ZERO.      DC08CB13
+00210      05  PRT-RES-BDAY-EXT-RECS-READ    PIC ZZZ,ZZZ,ZZ9.           DC08CB13
+00211                                                                   DC08CB13
+00212      05  BDAY-MTD-RECS-WRITTEN         PIC 9(09) VALUE ZERO.      DC08CB13
+00213      05  PRT-BDAY-MTD-RECS-WRITTEN     PIC ZZZ,ZZZ,ZZ9.           DC08CB13
+00214                                                                   DC08CB13
+00215 ***************************************************************** DC08CB13
+00216 * DATE COPYBOOK                                                   DC08CB13
+00217 ***************************************************************** DC08CB13
+00218      COPY DC08CWD2.                                               DC08CB13
+00219                                                                   DC08CB13
+00220 ***************************************************************** DC08CB13
+00221 * ABEND FIELDS NEEDED FOR ABEND ROUTINE SN01AAB                   DC08CB13
+00222 ***************************************************************** DC08CB13
+00223  01  CALL-ABEND-FIELDS.                                           DC08CB13
+00224      05 SN01AAB             PIC X(8) VALUE 'SN01AAB '.            DC08CB13
+00225      05 ABEND-CODE-901      PIC S9(9) COMP SYNC VALUE +901.       DC08CB13
+00226      05 ABEND-CODE-902      PIC S9(9) COMP SYNC VALUE +902.       DC08CB13
+00227      05 ABEND-CODE-905      PIC S9(9) COMP SYNC VALUE +905.       DC08CB13
+00228      05 ABEND-CODE-906      PIC S9(9) COMP SYNC VALUE +906.       DC08CB13
+00229      05 ABEND-CODE-907      PIC S9(9) COMP SYNC VALUE +907.       DC08CB13
+00230      05 ABEND-CODE-908      PIC S9(9) COMP SYNC VALUE +908.       DC08CB13
+00231      05 ABEND-CODE-909      PIC S9(9) COMP SYNC VALUE +909.       DC08CB13
+00232      05 ABEND-CODE-910      PIC S9(9) COMP SYNC VALUE +910.       DC08CB13
+00233      05 ABEND-CODE-911      PIC S9(9) COMP SYNC VALUE +911.       DC08CB13
+00234      05 ABEND-CODE-912      PIC S9(9) COMP SYNC VALUE +912.       DC08CB13
+00235                                                                   DC08CB13
+00236      EJECT                                                        DC08CB13
+00237  PROCEDURE DIVISION.                                              DC08CB13
+00238 ***************************************************************** DC08CB13
+00239 * 0000-MAIN-CONTROL.                                            * DC08CB13
+00240 * CALLS: 1000-INITIALIZE                                        * DC08CB13
+00241 *        3000-PROCESS-RECORDS                                   * DC08CB13
+00242 *        4000-PROCESS-MTD-RES-BDAY-FILE                         * DC08CB13
+00243 ***************************************************************** DC08CB13
+00244  0000-MAIN-CONTROL.                                               DC08CB13
+00245      DISPLAY 'START OF DC08CB13'.                                 DC08CB13
+00246      DISPLAY '  '.                                                DC08CB13
+00247                                                                   DC08CB13
+00248      PERFORM 1000-INITIALIZE.                                     DC08CB13
+00249                                                                   DC08CB13
+00250      PERFORM 3000-PROCESS-RECORDS UNTIL INPUT-RES-BDAY-EOF.       DC08CB13
+00251                                                                   DC08CB13
+00252      IF BILLACT-01BP-IND = 'N'                                    DC08CB13
+00253          PERFORM 4000-PROCESS-MTD-RES-BDAY-FILE                   DC08CB13
+00254              UNTIL INPUT-MTD-RES-EOF                              DC08CB13
+00255      END-IF.                                                      DC08CB13
+00256                                                                   DC08CB13
+00257 ***************************************************************** DC08CB13
+00258 *     DISPLAY TRAILERS / CLOSE FILES  / RETURN CONTROL          * DC08CB13
+00259 ***************************************************************** DC08CB13
+00260                                                                   DC08CB13
+00261      MOVE BDAY-MTD-RECS-READ TO PRT-BDAY-MTD-RECS-READ.           DC08CB13
+00262      DISPLAY 'MTD STRATA EXTRACT INPUT RECORDS READ:             'DC08CB13
+00263           PRT-BDAY-MTD-RECS-READ.                                 DC08CB13
+00264      DISPLAY ' '.                                                 DC08CB13
+00265                                                                   DC08CB13
+00266      MOVE RES-LIVE-RECS-READ TO PRT-RES-LIVE-RECS-READ.           DC08CB13
+00267      DISPLAY 'DAILY BDAY   LIVE RECORDS READ:    '                DC08CB13
+00268           PRT-RES-LIVE-RECS-READ.                                 DC08CB13
+00269                                                                   DC08CB13
+00270      MOVE RES-FINAL-RECS-READ TO PRT-RES-FINAL-RECS-READ.         DC08CB13
+00271      DISPLAY 'DAILY BDAY   FINAL RECORDS READ:   '                DC08CB13
+00272           PRT-RES-FINAL-RECS-READ.                                DC08CB13
+00273                                                                   DC08CB13
+00274      MOVE RES-BDAY-EXT-RECS-READ TO PRT-RES-BDAY-EXT-RECS-READ.   DC08CB13
+00275      DISPLAY 'DAILY RES BDAY EXT RECORDS READ:                   'DC08CB13
+00276           PRT-RES-BDAY-EXT-RECS-READ.                             DC08CB13
+00277                                                                   DC08CB13
+00278      MOVE BDAY-MTD-RECS-WRITTEN TO PRT-BDAY-MTD-RECS-WRITTEN.     DC08CB13
+00279      DISPLAY 'MTD RES BDAY RECORDS WRITTEN:                      'DC08CB13
+00280           PRT-BDAY-MTD-RECS-WRITTEN.                              DC08CB13
+00281                                                                   DC08CB13
+00282      DISPLAY ' '.                                                 DC08CB13
+00283                                                                   DC08CB13
+00284      CLOSE  IN-MTD-RES-BDAY-FILE                                  DC08CB13
+00285             IN-RES-BDAY-FILE                                      DC08CB13
+00286             IN-BILLACT-FILE                                       DC08CB13
+00287             OUT-MTD-RES-BDAY-FILE.                                DC08CB13
+00288                                                                   DC08CB13
+00289      DISPLAY ' '.                                                 DC08CB13
+00290      DISPLAY 'END OF DC08CB13'.                                   DC08CB13
+00291      GOBACK.                                                      DC08CB13
+00292                                                                   DC08CB13
+00293      EJECT                                                        DC08CB13
+00294                                                                   DC08CB13
+00295  1000-INITIALIZE.                                                 DC08CB13
+00296 ***************************************************************** DC08CB13
+00297 * 1000-INITIALIZE.                                              * DC08CB13
+00298 * THIS PARAGRAPH PERFORMS PRIMING READS OF THE MTD-RES EXT      * DC08CB13
+00299 * AND BILL ACTIVITY FILES                                       * DC08CB13
+00300 * THIS PARAGRAPH VERIFIES THAT A HEADER RECORD EXISTS           * DC08CB13
+00301 * AS THE FIRST RECORD ON EACH OF THE FILES. IF IT DOES NOT, THE * DC08CB13
+00302 * PROGRAM WILL ABEND. IF HEADERS DO  EXIST, A PARAGRAPH IS      * DC08CB13
+00303 * CALLED THAT PERFORMS CYCLE NUMBER CHECKING.                   * DC08CB13
+00304 * CALLED BY: 0000-MAIN-CONTROL                                  * DC08CB13
+00305 * CALLS    : 9000-READ-MTD-RES-BDAY-FILE                        * DC08CB13
+00306 *            9100-READ-MTD-BILLDAY-FILE                         * DC08CB13
+00307 *            9200-READ-BILLDAY-FILE                             * DC08CB13
+00308 *            9300-READ-BILLACT-FILE                             * DC08CB13
+00309 *            2000-CYCLE-CHECK                                   * DC08CB13
+00310 ***************************************************************** DC08CB13
+00311      OPEN INPUT   IN-MTD-RES-BDAY-FILE                            DC08CB13
+00312                   IN-RES-BDAY-FILE                                DC08CB13
+00313                   IN-BILLACT-FILE                                 DC08CB13
+00314           OUTPUT  OUT-MTD-RES-BDAY-FILE.                          DC08CB13
+00315                                                                   DC08CB13
+00316      MOVE ZEROS TO   BDAY-MTD-RECS-READ                           DC08CB13
+00317                      RES-FINAL-RECS-READ                          DC08CB13
+00318                      RES-LIVE-RECS-READ                           DC08CB13
+00319                      BDAY-MTD-RECS-WRITTEN                        DC08CB13
+00320                                                                   DC08CB13
+00321      MOVE SPACES TO WS-UNFORMATTED-DATE.                          DC08CB13
+00322      MOVE SPACES TO WS-FORMATTED-DATE.                            DC08CB13
+00323                                                                   DC08CB13
+00324 **PRIMING READS FOLLOW***                                         DC08CB13
+00325      PERFORM 9000-READ-MTD-RES-BDAY-FILE.                         DC08CB13
+00326                                                                   DC08CB13
+00327      IF INPUT-MTD-RES-EOF                                         DC08CB13
+00328           DISPLAY '!-------------------------------!'             DC08CB13
+00329           DISPLAY '! NO RECORDS ON MTD STRATA EXT  !'             DC08CB13
+00330           DISPLAY '! FILE THIS MESSAGE WILL CAUSE  !'             DC08CB13
+00331           DISPLAY '! USER ABEND CODE 901.          !'             DC08CB13
+00332           DISPLAY '!-------------------------------!'             DC08CB13
+00333           CALL SN01AAB USING ABEND-CODE-901                       DC08CB13
+00334      ELSE                                                         DC08CB13
+00335           MOVE IMRB-CRIS-CYCLE-NUM                                DC08CB13
+00336                       TO HOLD-MTD-RES-CYCLE-NUMBER                DC08CB13
+00337      END-IF.                                                      DC08CB13
+00338                                                                   DC08CB13
+00339      PERFORM 9200-READ-BILLDAY-FILE.                              DC08CB13
+00340      IF INPUT-RES-BDAY-EOF                                        DC08CB13
+00341           DISPLAY '!-------------------------------!'             DC08CB13
+00342           DISPLAY '! NO RECORDS ON INPUT DAILY     !'             DC08CB13
+00343           DISPLAY '! RES BILLDAY FILE              !'             DC08CB13
+00344           DISPLAY '! THIS MESSAGE RESULTS IN A     !'             DC08CB13
+00345           DISPLAY '! USER ABEND CODE 905.          !'             DC08CB13
+00346           DISPLAY '!-------------------------------!'             DC08CB13
+00347           CALL SN01AAB USING ABEND-CODE-905                       DC08CB13
+00348      END-IF.                                                      DC08CB13
+00349                                                                   DC08CB13
+00350      PERFORM 9300-READ-BILLACT-FILE.                              DC08CB13
+00351      IF INPUT-BILLACT-EOF                                         DC08CB13
+00352           DISPLAY '!-------------------------------!'             DC08CB13
+00353           DISPLAY '! NO RECORDS ON INPUT BILL      !'             DC08CB13
+00354           DISPLAY '! ACTIVITY FILE.                !'             DC08CB13
+00355           DISPLAY '! THIS MESSAGE RESULTS IN A     !'             DC08CB13
+00356           DISPLAY '! USER ABEND CODE 907.          !'             DC08CB13
+00357           DISPLAY '!-------------------------------!'             DC08CB13
+00358           CALL SN01AAB USING ABEND-CODE-907                       DC08CB13
+00359      ELSE                                                         DC08CB13
+00360          IF BILL-HEADER-REC                                       DC08CB13
+00361               PERFORM 2000-CYCLE-CHECK                            DC08CB13
+00362          ELSE                                                     DC08CB13
+00363               DISPLAY '!-------------------------------!'         DC08CB13
+00364               DISPLAY '! 1ST RECORD ON BILL ACTIVITY   !'         DC08CB13
+00365               DISPLAY '! FILE IS NOT A 000 HEADER      !'         DC08CB13
+00366               DISPLAY '! RECORD.                       !'         DC08CB13
+00367               DISPLAY '! THIS MESSAGE RESULTS IN A     !'         DC08CB13
+00368               DISPLAY '! USER ABEND CODE 908.          !'         DC08CB13
+00369               DISPLAY '!-------------------------------!'         DC08CB13
+00370               CALL SN01AAB USING ABEND-CODE-908                   DC08CB13
+00371          END-IF                                                   DC08CB13
+00372      END-IF.                                                      DC08CB13
+00373                                                                   DC08CB13
+00374 *******************                                               DC08CB13
+00375 * DC08CPD2 COPYLIB*                                               DC08CB13
+00376 *******************                                               DC08CB13
+00377      COPY DC08CPD2.                                               DC08CB13
+00378                                                                   DC08CB13
+00379      EJECT                                                        DC08CB13
+00380                                                                   DC08CB13
+00381  2000-CYCLE-CHECK.                                                DC08CB13
+00382 ***************************************************************** DC08CB13
+00383 * 2000-CYCLE-CHECK.                                             * DC08CB13
+00384 * THIS PARAGRAPH PERFORMS CYCLE NUMBER CHECKING.                * DC08CB13
+00385 * THE BILL ACTIVITY FILE IS READ FOR THE SOLE PURPOSE OF        * DC08CB13
+00386 * OBTAINING THE CYCLE AND BILLING PERIOD NUMBERS.  THE BILLACT  * DC08CB13
+00387 * CYCLE NUMBER SHOULD BE ONE GREATER THAN THE CYCLE NUMBER ON   * DC08CB13
+00388 * THE FIRST RECORD ON THE STRATA MTD FILE.                      * DC08CB13
+00389 * IF NOT, THE PROGRAM WILL ABEND.                               * DC08CB13
+00390 * THERE IS NO HEADER RECORD ON THE STRATA MTD OR EXTRACT FILE.  * DC08CB13
+00391 * THE BILLING PERIOD IS USED TO DETERMINE WHEN TO RESET THE     * DC08CB13
+00392 * STRATA MTD FILE.                                              * DC08CB13
+00393 * IF INVALID CYCLE NUMBER IS FOUND, THE PROGRAM WILL ABEND.     * DC08CB13
+00394 * CALLED BY: 1000-INITIALIZE                                    * DC08CB13
+00395 * CALLS: COMMON DATE SUBROUTINE DC08CPD2                        * DC08CB13
+00396 ***************************************************************** DC08CB13
+00397      IF HDR-CYCLE-IN OF BILL-HDR-REC =                            DC08CB13
+00398                              WS-MTD-RES-CYCLE-NUM + 1             DC08CB13
+00399         IF HDR-BP-1-DAY OF BILL-HDR-REC = '01'                    DC08CB13
+00400            MOVE 'Y' TO BILLACT-01BP-IND                           DC08CB13
+00401         ELSE                                                      DC08CB13
+00402            MOVE 'N' TO BILLACT-01BP-IND                           DC08CB13
+00403         END-IF                                                    DC08CB13
+00404         DISPLAY '!-----------------------------!'                 DC08CB13
+00405         DISPLAY '! MTD-RES CYCLE AND           !'                 DC08CB13
+00406         DISPLAY '! BILLACT HEADER RECORDS      !'                 DC08CB13
+00407         DISPLAY '! SUCCESSFULLY PROCESSED.     !'                 DC08CB13
+00408         DISPLAY '! PROCESSING STATISTICS       !'                 DC08CB13
+00409         DISPLAY '! FOLLOW:                     !'                 DC08CB13
+00410         DISPLAY '!-----------------------------!'                 DC08CB13
+00411         DISPLAY 'BILL ACT INPUT CYCLE NUM:       '                DC08CB13
+00412              HDR-CYCLE-IN OF BILL-HDR-REC                         DC08CB13
+00413         DISPLAY 'BILL ACT HDR BP-1-DAY         :   '              DC08CB13
+00414              HDR-BP-1-DAY OF BILL-HDR-REC                         DC08CB13
+00415                                                                   DC08CB13
+00416         DISPLAY ' '                                               DC08CB13
+00417         DISPLAY 'MTD STRATA CYCLE NUM          : '                DC08CB13
+00418              WS-MTD-RES-CYCLE-NUM                                 DC08CB13
+00419 *       DISPLAY 'NEW STRATA EXTRACT HDR CYCLE  : '                DC08CB13
+00420 *            STRATAEXT-CYCLE-NO OF OUT-MTD-RES-BDAY-REC           DC08CB13
+00421         DISPLAY ' '                                               DC08CB13
+00422         DISPLAY ' '                                               DC08CB13
+00423                                                                   DC08CB13
+00424             IF HDR-BP-1-TODAY OF BILL-HDR-REC NUMERIC             DC08CB13
+00425                 MOVE HDR-BP-1-TODAY OF BILL-HDR-REC TO            DC08CB13
+00426                    DC08CPD2-INPUT-DATE                            DC08CB13
+00427                 PERFORM DC08CPD2                                  DC08CB13
+00428                 MOVE DC08CPD2-OUTPUT-DATE TO WS-HDR-BP-1-TODAY    DC08CB13
+00429             ELSE                                                  DC08CB13
+00430             IF HDR-NEXT-BP-1  OF BILL-HDR-REC NUMERIC             DC08CB13
+00431                 MOVE HDR-NEXT-BP-1  OF BILL-HDR-REC TO            DC08CB13
+00432                    DC08CPD2-INPUT-DATE                            DC08CB13
+00433                 PERFORM DC08CPD2                                  DC08CB13
+00434                 MOVE DC08CPD2-OUTPUT-DATE TO WS-HDR-BP-1-TODAY    DC08CB13
+00435             ELSE                                                  DC08CB13
+00436             DISPLAY '!-----------------------------!'             DC08CB13
+00437             DISPLAY '! BILLACT HDR-BP-1 AND NEXT   !'             DC08CB13
+00438             DISPLAY '! ARE NOT NUMERIC.            !'             DC08CB13
+00439             DISPLAY '!                             !'             DC08CB13
+00440             DISPLAY '! THIS CONDITION RESULTS IN   !'             DC08CB13
+00441             DISPLAY '! USER ABEND CODE 910         !'             DC08CB13
+00442             DISPLAY '! ADDITIONAL INFO FOLLOWS     !'             DC08CB13
+00443             DISPLAY '!-----------------------------!'             DC08CB13
+00444             DISPLAY 'BILLACT HDR-BP-1-TODAY =      : '            DC08CB13
+00445                 HDR-BP-1-TODAY OF BILL-HDR-REC                    DC08CB13
+00446             DISPLAY 'BILLACT HDR-NEXT-BP-1  =      : '            DC08CB13
+00447                 HDR-NEXT-BP-1  OF BILL-HDR-REC                    DC08CB13
+00448             CALL SN01AAB USING ABEND-CODE-910                     DC08CB13
+00449             END-IF                                                DC08CB13
+00450 ***HDR-CURRENT-DATE WAS IN FORMAT MMDDYY; DATE ROUTINE DC08CPD2** DC08CB13
+00451 ***REQUIRES THAT THE DATE BE IN FORMAT YYMMDD, SO I REARRANGED ** DC08CB13
+00452 ***THE DATE BEFORE PASSING TO DATE ROUTINE.                    ** DC08CB13
+00453 *               MOVE HDR-CURRENT-DATE OF BILL-HDR-REC TO          DC08CB13
+00454 *                  WS-TEMP-CURRENT-DATE                           DC08CB13
+00455 *               MOVE WS-TEMP-YEAR TO WS-MOVE-YEAR                 DC08CB13
+00456 *               MOVE WS-TEMP-MONTH TO WS-MOVE-MONTH               DC08CB13
+00457 *               MOVE WS-TEMP-DAY TO WS-MOVE-DAY                   DC08CB13
+00458 *               MOVE WS-MOVE-CURRENT-DATE  TO DC08CPD2-INPUT-DATE DC08CB13
+00459 *               PERFORM DC08CPD2                                  DC08CB13
+00460 *               MOVE DC08CPD2-OUTPUT-DATE TO WS-HDR-BP-1-TODAY    DC08CB13
+00461 *           END-IF                                                DC08CB13
+00462             MOVE HDR-CURRENT-DATE OF BILL-HDR-REC TO              DC08CB13
+00463                    WS-TEMP-CURRENT-DATE                           DC08CB13
+00464             MOVE WS-TEMP-YEAR TO WS-MOVE-YEAR                     DC08CB13
+00465             MOVE WS-TEMP-MONTH TO WS-MOVE-MONTH                   DC08CB13
+00466             MOVE WS-TEMP-DAY TO WS-MOVE-DAY                       DC08CB13
+00467             MOVE WS-MOVE-CURRENT-DATE  TO DC08CPD2-INPUT-DATE     DC08CB13
+00468             PERFORM DC08CPD2                                      DC08CB13
+00469             MOVE DC08CPD2-OUTPUT-DATE TO WS-HDR-CURRENT-DATE      DC08CB13
+00470        ELSE                                                       DC08CB13
+00471             DISPLAY '!-----------------------------!'             DC08CB13
+00472             DISPLAY '! INPUT CYCLE NUM FROM STRATA !'             DC08CB13
+00473             DISPLAY '! EXTRACT INPUT FILE IS       !'             DC08CB13
+00474             DISPLAY '! NOT 1 GREATER THAN CYCLE NUM!'             DC08CB13
+00475             DISPLAY '! FROM MTD STRATA FILE.       !'             DC08CB13
+00476             DISPLAY '! THIS CONDITION RESULTS IN   !'             DC08CB13
+00477             DISPLAY '! USER ABEND CODE 909         !'             DC08CB13
+00478             DISPLAY '! ADDITIONAL INFO FOLLOWS     !'             DC08CB13
+00479             DISPLAY '!-----------------------------!'             DC08CB13
+00480             DISPLAY 'STRATA EXTRACT INPUT CYCLE NUM: '            DC08CB13
+00481                WS-MTD-RES-CYCLE-NUM                               DC08CB13
+00482             DISPLAY 'HDR CYCLE IN                  : '            DC08CB13
+00483                HDR-CYCLE-IN OF BILL-HDR-REC                       DC08CB13
+00484             CALL SN01AAB USING ABEND-CODE-909                     DC08CB13
+00485      END-IF.                                                      DC08CB13
+00486                                                                   DC08CB13
+00487      EJECT                                                        DC08CB13
+00488                                                                   DC08CB13
+00489  3000-PROCESS-RECORDS.                                            DC08CB13
+00490 ***************************************************************** DC08CB13
+00491 * 3000-PROCESS-RECORDS.                                         * DC08CB13
+00492 * THIS PARAGRAPH PROCESSES THE RES BDAY RECORDS.                * DC08CB13
+00493 * RECORD TYPES L AND F.                                         * DC08CB13
+00494 * CALLED BY: 0000-MAIN-CONTROL                                  * DC08CB13
+00495 * CALLS: 3100-PROCESS-LIVE-RECORD                               * DC08CB13
+00496 *        3200-PROCESS-FINAL-RECORD                              * DC08CB13
+00497 *        9200-READ-BILLDAY-FILE                                 * DC08CB13
+00498 ***************************************************************** DC08CB13
+00499      IF SOR-LIV-OE-LIVE (1:1) = 'L'                               DC08CB13
+00500 *      AND SOR-LIV-RTA-INSTR-CODE NOT = 'NOUPDATE'                DC08CB13
+00501          ADD 1 TO RES-LIVE-RECS-READ                              DC08CB13
+00502          PERFORM 3100-PROCESS-LIVE-RECORD                         DC08CB13
+00503      ELSE                                                         DC08CB13
+00504      IF SOR-FNL-OE-FINAL (1:1) = 'F'                              DC08CB13
+00505         ADD 1 TO RES-FINAL-RECS-READ                              DC08CB13
+00506         PERFORM 3200-PROCESS-FINAL-RECORD                         DC08CB13
+00507      ELSE                                                         DC08CB13
+00508         DISPLAY ' INVALID RES BILLDAY RECORD TYPE =    '          DC08CB13
+00509            SOR-LIV-OE-LIVE                                        DC08CB13
+00510                 ' ACCT = ' SOR-LIV-ACCT                           DC08CB13
+00511                 ' INSTR-CODE = ' SOR-LIV-RTA-INSTR-CODE           DC08CB13
+00512          END-IF                                                   DC08CB13
+00513      END-IF.                                                      DC08CB13
+00514                                                                   DC08CB13
+00515      PERFORM 9200-READ-BILLDAY-FILE.                              DC08CB13
+00516                                                                   DC08CB13
+00517      EJECT                                                        DC08CB13
+00518  3100-PROCESS-LIVE-RECORD.                                        DC08CB13
+00519 ***************************************************************** DC08CB13
+00520 * 3100-PROCESS-LIVE-RECORD.                                     * DC08CB13
+00521 * THIS PARAGRAPH PROCESSES RES RECORDS FROM THE STRATA EXTRACT  * DC08CB13
+00522 * FILE.                                                         * DC08CB13
+00523 *                                                               * DC08CB13
+00524 * CALLED BY:  3000-PROCESS-RECORDS                              * DC08CB13
+00525 * CALLS: 5000-WRITE-MTD-RES-BDAY-RECORDS                        * DC08CB13
+00526 *        8000-FORMAT-DATE                                       * DC08CB13
+00527 ***************************************************************** DC08CB13
+00528      INITIALIZE OMRL.                                             DC08CB13
+00529                                                                   DC08CB13
+00530 ***** CAPTURE HEADER INFORMATION ******************************** DC08CB13
+00531      MOVE SOR-LIV-OE-LIVE (1:1)                                   DC08CB13
+00532                       TO RBD-LIV-FNL-IND.                         DC08CB13
+00533      MOVE HDR-CYCLE-IN                                            DC08CB13
+00534                       TO RBD-LIV-CRIS-CYCLE-NUM.                  DC08CB13
+00535                                                                   DC08CB13
+00536      MOVE SOR-LIV-ACCT                                            DC08CB13
+00537                       TO RBD-LIV-ACCOUNT-NUMBER.                  DC08CB13
+00538      MOVE WS-HDR-BP-1-TODAY                                       DC08CB13
+00539                       TO RBD-LIV-BP-CCYYMMDD.                     DC08CB13
+00540                                                                   DC08CB13
+00541                                                                   DC08CB13
+00542 ***** CAPTURE DETAIL INFORMATION ******************************** DC08CB13
+00543      MOVE SOR-LIV-RTA-INSTR-CODE                                  DC08CB13
+00544                TO RBD-LIV-RTA-INSTR-CODE.                         DC08CB13
+00545      MOVE SOR-LIV-RTA-ACTN-CODE                                   DC08CB13
+00546                TO RBD-LIV-RTA-ACTN-CODE.                          DC08CB13
+00547      MOVE SOR-LIV-RTA-INTR-DELAY-DAY                              DC08CB13
+00548                TO RBD-LIV-RTA-INTR-DELAY-DAY.                     DC08CB13
+00549      MOVE SOR-LIV-RTA-ATR-LIST-LEN                                DC08CB13
+00550                TO RBD-LIV-RTA-ATR-LIST-LEN.                       DC08CB13
+00551      MOVE SOR-LIV-RUN-DATE-TIME                                   DC08CB13
+00552                TO RBD-LIV-RUN-DATE-TIME.                          DC08CB13
+00553      MOVE SOR-LIV-OE-LIVE                                         DC08CB13
+00554                TO RBD-LIV-OE-LIVE.                                DC08CB13
+00555      MOVE SOR-LIV-SEGMENT-ID                                      DC08CB13
+00556                TO RBD-LIV-SEGMENT-ID.                             DC08CB13
+00557      MOVE SOR-LIV-TEST-GROUP                                      DC08CB13
+00558                TO RBD-LIV-TEST-GROUP.                             DC08CB13
+00559      MOVE SOR-LIV-DECISION-ID                                     DC08CB13
+00560                TO RBD-LIV-DECISION-ID.                            DC08CB13
+00561      MOVE SOR-LIV-REPORT-GROUP                                    DC08CB13
+00562                TO RBD-LIV-REPORT-GROUP.                           DC08CB13
+00563      MOVE SOR-LIV-SCORE-MODEL                                     DC08CB13
+00564                TO RBD-LIV-SCORE-MODEL.                            DC08CB13
+00565      MOVE SOR-LIV-RAW-SCORE                                       DC08CB13
+00566                TO RBD-LIV-RAW-SCORE.                              DC08CB13
+00567      MOVE SOR-LIV-CC                                              DC08CB13
+00568                TO RBD-LIV-CC.                                     DC08CB13
+00569      MOVE SOR-LIV-STA                                             DC08CB13
+00570                TO RBD-LIV-STA.                                    DC08CB13
+00571      MOVE SOR-LIV-RTA                                             DC08CB13
+00572                TO RBD-LIV-RTA.                                    DC08CB13
+00573      MOVE SOR-LIV-PB                                              DC08CB13
+00574                TO RBD-LIV-PB.                                     DC08CB13
+00575      IF SOR-LIV-RA NOT NUMERIC                                    DC08CB13
+00576          MOVE +00            TO SOR-LIV-RA                        DC08CB13
+00577      END-IF.                                                      DC08CB13
+00578      MOVE SOR-LIV-RA                                              DC08CB13
+00579                TO RBD-LIV-RA.                                     DC08CB13
+00580      MOVE SOR-LIV-RANE                                            DC08CB13
+00581                TO RBD-LIV-RANE.                                   DC08CB13
+00582      IF SOR-LIV-RB NOT NUMERIC                                    DC08CB13
+00583          MOVE +00            TO SOR-LIV-RB                        DC08CB13
+00584      END-IF.                                                      DC08CB13
+00585      MOVE SOR-LIV-RB                                              DC08CB13
+00586                TO RBD-LIV-RB.                                     DC08CB13
+00587      MOVE SOR-LIV-RAA                                             DC08CB13
+00588                TO RBD-LIV-RAA.                                    DC08CB13
+00589      IF SOR-LIV-NDD NOT NUMERIC                                   DC08CB13
+00590          MOVE 0              TO SOR-LIV-NDD                       DC08CB13
+00591      END-IF.                                                      DC08CB13
+00592      MOVE SOR-LIV-NDD                                             DC08CB13
+00593                TO RBD-LIV-NDD.                                    DC08CB13
+00594      MOVE SOR-LIV-RBA                                             DC08CB13
+00595                TO RBD-LIV-RBA.                                    DC08CB13
+00596      MOVE SOR-LIV-ERA                                             DC08CB13
+00597                TO RBD-LIV-ERA.                                    DC08CB13
+00598      MOVE SOR-LIV-ERAA                                            DC08CB13
+00599                TO RBD-LIV-ERAA.                                   DC08CB13
+00600      MOVE SOR-LIV-ENE                                             DC08CB13
+00601                TO RBD-LIV-ENE.                                    DC08CB13
+00602      MOVE SOR-LIV-ERB                                             DC08CB13
+00603                TO RBD-LIV-ERB.                                    DC08CB13
+00604      MOVE SOR-LIV-ERBA                                            DC08CB13
+00605                TO RBD-LIV-ERBA.                                   DC08CB13
+00606      MOVE SOR-LIV-MIN-PAY-AMT                                     DC08CB13
+00607                TO RBD-LIV-MIN-PAY-AMT.                            DC08CB13
+00608      MOVE SOR-LIV-TCL-DOLR-AMT                                    DC08CB13
+00609                TO RBD-LIV-TCL-DOLR-AMT.                           DC08CB13
+00610      MOVE SOR-LIV-TCL-PERC-AMT                                    DC08CB13
+00611                TO RBD-LIV-TCL-PERC-AMT.                           DC08CB13
+00612      MOVE SOR-LIV-REG-STA                                         DC08CB13
+00613                TO RBD-LIV-REG-STA.                                DC08CB13
+00614      MOVE SOR-LIV-REG-RTA                                         DC08CB13
+00615                TO RBD-LIV-REG-RTA.                                DC08CB13
+00616      MOVE SOR-LIV-UNREG-STA                                       DC08CB13
+00617                TO RBD-LIV-UNREG-STA.                              DC08CB13
+00618      MOVE SOR-LIV-UNREG-RTA                                       DC08CB13
+00619                TO RBD-LIV-UNREG-RTA.                              DC08CB13
+00620      MOVE SOR-LIV-NON-TOLL-STA                                    DC08CB13
+00621                TO RBD-LIV-NON-TOLL-STA.                           DC08CB13
+00622      MOVE SOR-LIV-NON-TOLL-RTA                                    DC08CB13
+00623                TO RBD-LIV-NON-TOLL-RTA.                           DC08CB13
+00624      MOVE SOR-LIV-TOLL-STA                                        DC08CB13
+00625                TO RBD-LIV-TOLL-STA.                               DC08CB13
+00626      MOVE SOR-LIV-TOLL-RTA                                        DC08CB13
+00627                TO RBD-LIV-TOLL-RTA.                               DC08CB13
+00628      MOVE SOR-LIV-AFF-STA                                         DC08CB13
+00629                TO RBD-LIV-AFF-STA.                                DC08CB13
+00630      MOVE SOR-LIV-AFF-RTA                                         DC08CB13
+00631                TO RBD-LIV-AFF-RTA.                                DC08CB13
+00632      MOVE SOR-LIV-ALT-DATE-CALC                                   DC08CB13
+00633                TO RBD-LIV-ALT-DATE-CALC.                          DC08CB13
+00634      MOVE SOR-LIV-SALES-ELIGIBILITY-IND                           DC08CB13
+00635                TO RBD-LIV-SALES-ELIGIBILITY-IND.                  DC08CB13
+00636 ******************* END OF COPYBOOK DC08CB14 ******************** DC08CB13
+00637                                                                   DC08CB13
+00638      PERFORM 5000-WRITE-MTD-RES-BDAY-RECS.                        DC08CB13
+00639                                                                   DC08CB13
+00640      EJECT                                                        DC08CB13
+00641  3200-PROCESS-FINAL-RECORD.                                       DC08CB13
+00642 ***************************************************************** DC08CB13
+00643 * 3200-PROCESS-FINAL-RECORD.                                    * DC08CB13
+00644 * THIS PARAGRAPH PROCESSES BUS RECORDS FROM THE STRATA EXTRACT  * DC08CB13
+00645 * FILE.                                                         * DC08CB13
+00646 *                                                               * DC08CB13
+00647 * CALLED BY:  3000-PROCESS-RECORDS                              * DC08CB13
+00648 * CALLS: 5000-WRITE-MTD-RES-BDAY-RECS                           * DC08CB13
+00649 *        8000-FORMAT-DATE                                       * DC08CB13
+00650 ***************************************************************** DC08CB13
+00651      INITIALIZE OMRF.                                             DC08CB13
+00652                                                                   DC08CB13
+00653 ***** CAPTURE HEADER INFORMATION ******************************** DC08CB13
+00654      MOVE SOR-FNL-OE-FINAL (1:1)                                  DC08CB13
+00655                       TO RBD-FNL-LIV-IND.                         DC08CB13
+00656      MOVE HDR-CYCLE-IN                                            DC08CB13
+00657                       TO RBD-FNL-CRIS-CYCLE-NUM.                  DC08CB13
+00658                                                                   DC08CB13
+00659      MOVE SOR-FNL-ACCT-NUM                                        DC08CB13
+00660                       TO RBD-FNL-ACCOUNT-NUMBER.                  DC08CB13
+00661      MOVE WS-HDR-BP-1-TODAY                                       DC08CB13
+00662                       TO RBD-FNL-BP-CCYYMMDD.                     DC08CB13
+00663                                                                   DC08CB13
+00664 ***** CAPTURE DETAIL INFORMATION ******************************** DC08CB13
+00665      MOVE SOR-FNL-RTA-INSTR-CODE                                  DC08CB13
+00666                TO RBD-FNL-RTA-INSTR-CODE.                         DC08CB13
+00667      MOVE SOR-FNL-RTA-ACTN-CODE                                   DC08CB13
+00668                TO RBD-FNL-RTA-ACTN-CODE.                          DC08CB13
+00669      MOVE SOR-FNL-RTA-INTR-DELAY-DAY                              DC08CB13
+00670                TO RBD-FNL-RTA-INTR-DELAY-DAY.                     DC08CB13
+00671      MOVE SOR-FNL-RTA-ATR-LIST-LEN                                DC08CB13
+00672                TO RBD-FNL-RTA-ATR-LIST-LEN.                       DC08CB13
+00673      MOVE SOR-FNL-RUN-DATE-TIME                                   DC08CB13
+00674                TO RBD-FNL-RUN-DATE-TIME.                          DC08CB13
+00675      MOVE SOR-FNL-OE-FINAL                                        DC08CB13
+00676                TO RBD-FNL-OE-FINAL.                               DC08CB13
+00677      MOVE SOR-FNL-SEGMENT-ID                                      DC08CB13
+00678                TO RBD-FNL-SEGMENT-ID.                             DC08CB13
+00679      MOVE SOR-FNL-TEST-GROUP                                      DC08CB13
+00680                TO RBD-FNL-TEST-GROUP.                             DC08CB13
+00681      MOVE SOR-FNL-DECISION-ID                                     DC08CB13
+00682                TO RBD-FNL-DECISION-ID.                            DC08CB13
+00683      MOVE SOR-FNL-REPORT-GROUP                                    DC08CB13
+00684                TO RBD-FNL-REPORT-GROUP.                           DC08CB13
+00685      MOVE SOR-FNL-SCORE-MODEL                                     DC08CB13
+00686                TO RBD-FNL-SCORE-MODEL.                            DC08CB13
+00687      MOVE SOR-FNL-RAW-SCORE                                       DC08CB13
+00688                TO RBD-FNL-RAW-SCORE.                              DC08CB13
+00689      MOVE SOR-FNL-FPB                                             DC08CB13
+00690                TO RBD-FNL-FPB.                                    DC08CB13
+00691      MOVE SOR-FNL-A1                                              DC08CB13
+00692                TO RBD-FNL-A1.                                     DC08CB13
+00693      MOVE SOR-FNL-A2                                              DC08CB13
+00694                TO RBD-FNL-A2.                                     DC08CB13
+00695      MOVE SOR-FNL-A3                                              DC08CB13
+00696                TO RBD-FNL-A3.                                     DC08CB13
+00697      MOVE SOR-FNL-OCA                                             DC08CB13
+00698                TO RBD-FNL-OCA.                                    DC08CB13
+00699      MOVE SOR-FNL-A1-ACT                                          DC08CB13
+00700                TO RBD-FNL-A1-ACT.                                 DC08CB13
+00701      MOVE SOR-FNL-A2-ACT                                          DC08CB13
+00702                TO RBD-FNL-A2-ACT.                                 DC08CB13
+00703      MOVE SOR-FNL-A3-ACT                                          DC08CB13
+00704                TO RBD-FNL-A3-ACT.                                 DC08CB13
+00705      MOVE SOR-FNL-OCA-ACT                                         DC08CB13
+00706                TO RBD-FNL-OCA-ACT.                                DC08CB13
+00707      MOVE SOR-FNL-LO-INTVL                                        DC08CB13
+00708                TO RBD-FNL-LO-INTVL.                               DC08CB13
+00709      MOVE SOR-FNL-LO-SER-LEV                                      DC08CB13
+00710                TO RBD-FNL-LO-SER-LEV.                             DC08CB13
+00711      MOVE SOR-FNL-MO-INTVL                                        DC08CB13
+00712                TO RBD-FNL-MO-INTVL.                               DC08CB13
+00713      MOVE SOR-FNL-MO-SER-LEV                                      DC08CB13
+00714                TO RBD-FNL-MO-SER-LEV.                             DC08CB13
+00715      MOVE SOR-FNL-PRI-SEC                                         DC08CB13
+00716                TO RBD-FNL-PRI-SEC.                                DC08CB13
+00717      MOVE SOR-FNL-SEC-TER                                         DC08CB13
+00718                TO RBD-FNL-SEC-TER.                                DC08CB13
+00719 ***************** END OF COPYBOOK DC08CB15 ********************** DC08CB13
+00720                                                                   DC08CB13
+00721      PERFORM 5000-WRITE-MTD-RES-BDAY-RECS.                        DC08CB13
+00722                                                                   DC08CB13
+00723      EJECT                                                        DC08CB13
+00724  4000-PROCESS-MTD-RES-BDAY-FILE.                                  DC08CB13
+00725 ***************************************************************** DC08CB13
+00726 * 4000-PROCESS-MTD-RES-BDAY-FILE                                * DC08CB13
+00727 * THIS PARAGRAPH APPENDS RECORDS FROM THE PREVIOUS MTD STRATA   * DC08CB13
+00728 * FILE TO THE CURRENT DAY'S RECORDS. IT IS NOT EXECUTED         * DC08CB13
+00729 * WHEN  THE BP INDICATOR IS SET TO Y.  (BP = 01)                * DC08CB13
+00730 *                                                               * DC08CB13
+00731 * CALLED BY:  0000-MAIN-CONTROL                                 * DC08CB13
+00732 * CALLS: 9000-READ-MTD-RES-BDAY-FILE                            * DC08CB13
+00733 *        5000-WRITE-MTD-RES-BDAY-RECS                           * DC08CB13
+00734 ***************************************************************** DC08CB13
+00735                                                                   DC08CB13
+00736      MOVE IN-MTD-RES-BDAY-REC                                     DC08CB13
+00737                  TO OUT-MTD-RES-BDAY-REC.                         DC08CB13
+00738                                                                   DC08CB13
+00739      PERFORM 5000-WRITE-MTD-RES-BDAY-RECS.                        DC08CB13
+00740                                                                   DC08CB13
+00741      PERFORM 9000-READ-MTD-RES-BDAY-FILE.                         DC08CB13
+00742                                                                   DC08CB13
+00743 *    EJECT                                                        DC08CB13
+00744  5000-WRITE-MTD-RES-BDAY-RECS.                                    DC08CB13
+00745 ***************************************************************** DC08CB13
+00746 * 5000-WRITE-MTD-RES-BDAY-RECS                                  * DC08CB13
+00747 * THIS PARAGRAPH WRITES THE BDAY   EXTRACT RECORDS FROM THE     * DC08CB13
+00748 * PREVIOUS BDAY   MTD FILE AND THE CURRENT DAILY EXTRACT FILE.  * DC08CB13
+00749 * CALLED BY:  4000-PROCESS-MTD-RES-BDAY-FILE                    * DC08CB13
+00750 ***************************************************************** DC08CB13
+00751                                                                   DC08CB13
+00752      WRITE OUT-MTD-RES-BDAY-REC.                                  DC08CB13
+00753                                                                   DC08CB13
+00754      ADD 1 TO BDAY-MTD-RECS-WRITTEN.                              DC08CB13
+00755                                                                   DC08CB13
+00756      EJECT                                                        DC08CB13
+00757  9000-READ-MTD-RES-BDAY-FILE.                                     DC08CB13
+00758 ***************************************************************** DC08CB13
+00759 * 9000-READ-MTD-RES-BDAY-FILE                                   * DC08CB13
+00760 * CALLED BY:  1000-INITIALIZE                                   * DC08CB13
+00761 *             4000-PROCESS-MTD-RES-BDAY-FILE                    * DC08CB13
+00762 ***************************************************************** DC08CB13
+00763      READ IN-MTD-RES-BDAY-FILE AT END                             DC08CB13
+00764           MOVE 'Y' TO INPUT-MTD-RES-EOF-IND.                      DC08CB13
+00765                                                                   DC08CB13
+00766      IF NOT INPUT-MTD-RES-EOF                                     DC08CB13
+00767           ADD 1       TO BDAY-MTD-RECS-READ                       DC08CB13
+00768      END-IF.                                                      DC08CB13
+00769                                                                   DC08CB13
+00770      EJECT                                                        DC08CB13
+00771  9200-READ-BILLDAY-FILE.                                          DC08CB13
+00772 ***************************************************************** DC08CB13
+00773 * 9200-READ-BILLDAY-FILE.                                       * DC08CB13
+00774 *      READ DAILY INPUT FILE                                    * DC08CB13
+00775 * CALLED BY: 1000-INITIALIZE                                    * DC08CB13
+00776 *            3000-PROCESS-RECORDS                               * DC08CB13
+00777 ***************************************************************** DC08CB13
+00778                                                                   DC08CB13
+00779      READ IN-RES-BDAY-FILE AT END                                 DC08CB13
+00780           MOVE 'Y' TO INPUT-RES-BDAY-EOF-IND.                     DC08CB13
+00781                                                                   DC08CB13
+00782      IF NOT INPUT-RES-BDAY-EOF                                    DC08CB13
+00783           ADD 1       TO RES-BDAY-EXT-RECS-READ                   DC08CB13
+00784      END-IF.                                                      DC08CB13
+00785                                                                   DC08CB13
+00786      EJECT                                                        DC08CB13
+00787  9300-READ-BILLACT-FILE.                                          DC08CB13
+00788 ***************************************************************** DC08CB13
+00789 * 9300-READ-BILLACT-FILE.                                       * DC08CB13
+00790 * CALLED BY: 1000-INITIALIZE                                    * DC08CB13
+00791 * BILLACT FILE HEADER RECORD IS ONLY ONE READ. IT PROVIDES THE  * DC08CB13
+00792 * CYCLE NUMBER TO BE ADDED TO THE EXTRACT RECORDS.              * DC08CB13
+00793 ***************************************************************** DC08CB13
+00794                                                                   DC08CB13
+00795      READ IN-BILLACT-FILE AT END                                  DC08CB13
+00796          MOVE 'Y' TO INPUT-BILLACT-EOF-IND.                       DC08CB13
+00797                                                                   DC08CB13
+00798      MOVE HDR-RCD-TYPE OF BILL-HDR-REC TO BILL-MY-REC-NUM.        DC08CB13
+00799                                                                   DC08CB13
+00800 ************** END OF PROGRAM DC08CB13 ************************** DC08CB13
+  

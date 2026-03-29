@@ -1,0 +1,793 @@
+00001  IDENTIFICATION DIVISION.                                         04/19/99
+00002  PROGRAM-ID. DC08C781.                                            DC08C781
+00003  AUTHOR.        GARY JOHNSON.                                        LV029
+00004  INSTALLATION.  BELLSOUTH SERVICES.                               DC08C781
+00005  DATE-WRITTEN.  OCTOBER 31, 1995.                                 DC08C781
+00006  DATE-COMPILED. DATE-WILL-BE-SUPPLIED-BY-OS.                      DC08C781
+00007  SKIP2                                                            DC08C781
+00008 ***********************N O T I C E******************************* DC08C781
+00009 *   NOT FOR DISCLOSURE OUTSIDE THE BELLSOUTH COMPANIES          * DC08C781
+00010 ***************************************************************** DC08C781
+00011 *                                                               * DC08C781
+00012 *  OBJECTIVES:  ADD SYSTEM ASSIGNED NUMBER (SAAN) TO            * DC08C781
+00013 *               CPNI RECORDS FROM CRIS AND WRITE OUT FILES      * DC08C781
+00014 *               FOR ALL RECORDS AND FOR LIVE RECORDS.           * DC08C781
+00015 *                                                               * DC08C781
+00016 *  INPUT:      SAANACCT - VSAM FILE WITH CUSTOMER ACCOUNT       * DC08C781
+00017 *                         NUMBERS AND SYSTEM ASSIGNED ACCOUNT   * DC08C781
+00018 *                         NUMBERS                               * DC08C781
+00019 *              CPNIFILE - CPNI FILE FROM CRIS                   * DC08C781
+00020 *              DATEFILE - DATE VALIDATION FILE.                 * DC08C781
+00021 *                                                               * DC08C781
+00022 *  OUTPUT:     RCPNIAST - RESIDENTIAL CPNI-ALL ACCOUNTS         * DC08C781
+00023 *                         WITH SAAN SEQ                         * DC08C781
+00024 *              BCPNIAST - BUSINESS CPNI-ALL ACCOUNTS            * DC08C781
+00025 *                         WITH SAAN SEQ                         * DC08C781
+00026 *              RCPNIREC - RESIDENTIAL CPNI-RECAST FILE          * DC08C781
+00027 *                         WITH SAAN SEQ                         * DC08C781
+00028 *              BCPNIREC - BUSINESS CPNI-RECAST FILE             * DC08C781
+00029 *                         WITH SAAN SEQ                         * DC08C781
+00030 *                                                               * DC08C781
+00031 *  MAJOR                                                        * DC08C781
+00032 *  FUNCTIONS:  RANDOMLY READ SAAN FILE AND REPLACE CUSTOMER     * DC08C781
+00033 *              ACCOUNT NUMBER ON CPNI FILE WITH SAAN            * DC08C781
+00034 *                                                               * DC08C781
+00035 *  CALLED                                                       * DC08C781
+00036 *  PROGRAMS:   NONE                                             * DC08C781
+00037 *                                                               * DC08C781
+00038 *+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++* DC08C781
+00039 *                  HISTORY OF PROGRAM                           * DC08C781
+00040 *  DATE      CHANGES                                   USERID   * DC08C781
+00041 *  10/31/95  ORIGINAL CODE                             PZKQRCQ  * DC08C781
+00042 *  05/02/96  REPLACE LIVE FILE OUT WITH RECAST FILE    PZKQRCQ  * DC08C781
+00043 *  11/08/96  ADD DATE VALIDATION FILE                  PZKQRCQ  * DC08C781
+00044 *  04/10/97  ADD ACCT-TYPE-CD (RESELLER)               PZKQRCQ  * DC08C781
+00045 *  01/27/98  ADD CPNI-CAL                              PZKQRCQ  * DC08C781
+00046 *  09/18/98  UPDATE FOR Y2K                            PZKQRCQ  * DC08C781
+00047 *  04/19/99  UPDATED TO USE DATASET CURRENTLY USED FOR BLWSXXY  * DC08C781
+00048 *            FASTLOADING THE CURRENT MONTH ONLY CPNI   BLWSXXY  * DC08C781
+00049 *            FILE TO MULTILOAD A 6 MONTH HISTORY OF    BLWSXXY  * DC08C781
+00050 *            CPNI VALUES THAT ARE NOT RECAST                    * DC08C781
+00051 ***************************************************************** DC08C781
+00052  ENVIRONMENT DIVISION.                                            DC08C781
+00053  SKIP2                                                            DC08C781
+00054  CONFIGURATION SECTION.                                           DC08C781
+00055  SKIP2                                                            DC08C781
+00056  SOURCE-COMPUTER. IBM-370.                                        DC08C781
+00057  OBJECT-COMPUTER. IBM-370.                                        DC08C781
+00058  SKIP2                                                            DC08C781
+00059  SPECIAL-NAMES.                                                   DC08C781
+00060      C01 IS TOP-OF-PAGE.                                          DC08C781
+00061                                                                   DC08C781
+00062  EJECT                                                            DC08C781
+00063  INPUT-OUTPUT SECTION.                                            DC08C781
+00064  SKIP2                                                            DC08C781
+00065  FILE-CONTROL.                                                    DC08C781
+00066                                                                   DC08C781
+00067      SELECT I-SAANACCT      ASSIGN TO  SAANACCT                   DC08C781
+00068             ORGANIZATION    IS         INDEXED                    DC08C781
+00069             ACCESS          IS         DYNAMIC                    DC08C781
+00070             RECORD KEY      IS         SAANACCT-KEY               DC08C781
+00071             FILE STATUS     IS         WS-SL-IND-VSAM-STATUS.     DC08C781
+00072                                                                   DC08C781
+00073      SELECT I-CPNIFILE      ASSIGN TO  CPNIFILE                   DC08C781
+00074             FILE STATUS     IS         WS-IND-FILE-STATUS.        DC08C781
+00075                                                                   DC08C781
+00076      SELECT I-DATEFILE      ASSIGN TO  DATEFILE                   DC08C781
+00077             FILE STATUS     IS         WS-IND-FILE-STATUS.        DC08C781
+00078                                                                   DC08C781
+00079      SELECT O-RCPNIAST      ASSIGN TO  RCPNIAST                   DC08C781
+00080             FILE STATUS     IS         WS-IND-FILE-STATUS.        DC08C781
+00081                                                                   DC08C781
+00082      SELECT O-BCPNIAST      ASSIGN TO  BCPNIAST                   DC08C781
+00083             FILE STATUS     IS         WS-IND-FILE-STATUS.        DC08C781
+00084                                                                   DC08C781
+00085      SELECT O-RCPNIREC      ASSIGN TO  RCPNIREC                   DC08C781
+00086             FILE STATUS     IS         WS-IND-FILE-STATUS.        DC08C781
+00087                                                                   DC08C781
+00088      SELECT O-BCPNIREC      ASSIGN TO  BCPNIREC                   DC08C781
+00089             FILE STATUS     IS         WS-IND-FILE-STATUS.        DC08C781
+00090                                                                   DC08C781
+00091  DATA DIVISION.                                                   DC08C781
+00092  SKIP2                                                            DC08C781
+00093  FILE SECTION.                                                    DC08C781
+00094  SKIP2                                                            DC08C781
+00095  FD  I-CPNIFILE                                                   DC08C781
+00096      LABEL RECORDS ARE STANDARD                                   DC08C781
+00097      RECORDING MODE F                                             DC08C781
+00098      RECORD CONTAINS  43 CHARACTERS                               DC08C781
+00099      BLOCK CONTAINS 0 CHARACTERS                                  DC08C781
+00100      DATA RECORD IS I-CPNI-REC.                                   DC08C781
+00101  SKIP1                                                            DC08C781
+00102  01  I-CPNI-REC.                                                  DC08C781
+00103      COPY DC08C017.                                               DC08C781
+00104  SKIP2                                                            DC08C781
+00105  FD  I-DATEFILE                                                   DC08C781
+00106      LABEL RECORDS ARE STANDARD                                   DC08C781
+00107      RECORDING MODE F                                             DC08C781
+00108      RECORD CONTAINS  24 CHARACTERS                               DC08C781
+00109      BLOCK CONTAINS 0 CHARACTERS                                  DC08C781
+00110      DATA RECORD IS I-DATEFILE-REC.                               DC08C781
+00111  SKIP1                                                            DC08C781
+00112  01  I-DATEFILE-REC.                                              DC08C781
+00113      COPY DC08CXY1.                                               DC08C781
+00114  SKIP2                                                            DC08C781
+00115  FD  I-SAANACCT                                                   DC08C781
+00116      LABEL RECORDS ARE STANDARD                                   DC08C781
+00117      RECORD CONTAINS 47  CHARACTERS                               DC08C781
+00118      BLOCK CONTAINS 0 CHARACTERS                                  DC08C781
+00119      DATA RECORD IS I-SAANACCT-REC.                               DC08C781
+00120  SKIP1                                                            DC08C781
+00121  01  I-SAANACCT-REC.                                              DC08C781
+00122      COPY DC08CX71.                                               DC08C781
+00123  SKIP2                                                            DC08C781
+00124  FD  O-RCPNIAST                                                   DC08C781
+00125      LABEL RECORDS ARE STANDARD                                   DC08C781
+00126      RECORDING MODE F                                             DC08C781
+00127      RECORD CONTAINS  21 CHARACTERS                               DC08C781
+00128      BLOCK CONTAINS 0 CHARACTERS                                  DC08C781
+00129      DATA RECORD IS I-RCPNIAST-REC.                               DC08C781
+00130  SKIP1                                                            DC08C781
+00131  01  O-RCPNIAST-REC.                                              DC08C781
+00132      COPY DC08C787.                                               DC08C781
+00133  SKIP2                                                            DC08C781
+00134  FD  O-BCPNIAST                                                   DC08C781
+00135      LABEL RECORDS ARE STANDARD                                   DC08C781
+00136      RECORDING MODE F                                             DC08C781
+00137      RECORD CONTAINS  24 CHARACTERS                               DC08C781
+00138      BLOCK CONTAINS 0 CHARACTERS                                  DC08C781
+00139      DATA RECORD IS I-BCPNIAST-REC.                               DC08C781
+00140  SKIP1                                                            DC08C781
+00141  01  O-BCPNIAST-REC.                                              DC08C781
+00142      COPY DC08C788.                                               DC08C781
+00143  SKIP2                                                            DC08C781
+00144  FD  O-RCPNIREC                                                   DC08C781
+00145      LABEL RECORDS ARE STANDARD                                   DC08C781
+00146      RECORDING MODE F                                             DC08C781
+00147      RECORD CONTAINS  11 CHARACTERS                               DC08C781
+00148      BLOCK CONTAINS 0 CHARACTERS                                  DC08C781
+00149      DATA RECORD IS I-RCPNIREC-REC.                               DC08C781
+00150  SKIP1                                                            DC08C781
+00151  01  O-RCPNIREC-REC.                                              DC08C781
+00152      COPY DC08C785.                                               DC08C781
+00153  SKIP2                                                            DC08C781
+00154  FD  O-BCPNIREC                                                   DC08C781
+00155      LABEL RECORDS ARE STANDARD                                   DC08C781
+00156      RECORDING MODE F                                             DC08C781
+00157      RECORD CONTAINS  11 CHARACTERS                               DC08C781
+00158      BLOCK CONTAINS 0 CHARACTERS                                  DC08C781
+00159      DATA RECORD IS I-BCPNIREC-REC.                               DC08C781
+00160  SKIP1                                                            DC08C781
+00161  01  O-BCPNIREC-REC.                                              DC08C781
+00162      COPY DC08C785.                                               DC08C781
+00163  EJECT                                                            DC08C781
+00164  WORKING-STORAGE SECTION.                                         DC08C781
+00165  01  FILLER                         PIC X(32)                     DC08C781
+00166                          VALUE 'WORKING-STORAGE BEGINS HERE'.     DC08C781
+00167  SKIP2                                                            DC08C781
+00168 ************************************************************      DC08C781
+00169 *                  CONSTANTS                                      DC08C781
+00170 ************************************************************      DC08C781
+00171  01  CONSTANTS.                                                   DC08C781
+00172        05  WS-CON-NO                         PIC X  VALUE 'N'.    DC08C781
+00173        05  WS-CON-YES                        PIC X  VALUE 'Y'.    DC08C781
+00174  SKIP2                                                            DC08C781
+00175 ************************************************************      DC08C781
+00176 *                  COUNTERS                                       DC08C781
+00177 ************************************************************      DC08C781
+00178  01  COUNTERS.                                                    DC08C781
+00179        05  WS-CTR-READ-CPNI                  PIC 9(09) COMP-3     DC08C781
+00180                                                     VALUE ZEROS.  DC08C781
+00181        05  WS-CTR-WRITE-RCPNIAST             PIC 9(09) COMP-3     DC08C781
+00182                                                     VALUE ZEROS.  DC08C781
+00183        05  WS-CTR-WRITE-BCPNIAST             PIC 9(09) COMP-3     DC08C781
+00184                                                     VALUE ZEROS.  DC08C781
+00185        05  WS-CTR-WRITE-RCPNIREC             PIC 9(09) COMP-3     DC08C781
+00186                                                     VALUE ZEROS.  DC08C781
+00187        05  WS-CTR-WRITE-BCPNIREC             PIC 9(09) COMP-3     DC08C781
+00188                                                     VALUE ZEROS.  DC08C781
+00189  SKIP2                                                            DC08C781
+00190 ************************************************************      DC08C781
+00191 *                  INDICATORS                                     DC08C781
+00192 ************************************************************      DC08C781
+00193  01  INDICATORS.                                                  DC08C781
+00194                                                                   DC08C781
+00195        05  WS-IND-EOF-CPNI                   PIC X  VALUE 'N'.    DC08C781
+00196            88  WS-IND-EOF-CPNI-NOT-REACHD           VALUE 'N'.    DC08C781
+00197            88  WS-IND-EOF-CPNI-REACHED              VALUE 'Y'.    DC08C781
+00198                                                                   DC08C781
+00199        05  WS-IND-EOF-DATEFILE               PIC X  VALUE 'N'.    DC08C781
+00200            88  WS-IND-EOF-DATEFILE-NOT-REACHD       VALUE 'N'.    DC08C781
+00201            88  WS-IND-EOF-DATEFILE-REACHED          VALUE 'Y'.    DC08C781
+00202                                                                   DC08C781
+00203        05  WS-IND-FILE-STATUS.                                    DC08C781
+00204            10  WS-IND-FILE-STATUS-POS1       PIC X.               DC08C781
+00205                88  WS-IND-STATUS-OK      VALUES ARE '0' THRU '1'. DC08C781
+00206                88  WS-IND-STATUS-BAD     VALUES ARE '2' THRU '9'. DC08C781
+00207            10  WS-IND-FILE-STATUS-POS2       PIC X.               DC08C781
+00208                                                                   DC08C781
+00209 ************************************************************      DC08C781
+00210 *                  DATES                                          DC08C781
+00211 ************************************************************      DC08C781
+00212                                                                   DC08C781
+00213      COPY DC08CWD0.                                               DC08C781
+00214                                                                   DC08C781
+00215 *    05  WS-EXTRACT-DATE                   PIC 9(6).              DC08C781
+00216 *    05  FILLER REDEFINES WS-EXTRACT-DATE.                        DC08C781
+00217 *        10  WS-EXTRACT-YEAR               PIC 99.                DC08C781
+00218 *        10  WS-EXTRACT-MONTH              PIC 99.                DC08C781
+00219 *        10  WS-EXTRACT-DAY                PIC 99.                DC08C781
+00220                                                                   DC08C781
+00221      COPY DC08CWD1.                                               DC08C781
+00222  EJECT                                                            DC08C781
+00223 ***************************************************************** DC08C781
+00224 **                     DISPLAY MESSAGES                        ** DC08C781
+00225 ***************************************************************** DC08C781
+00226  01  DISPLAY-MESSAGES.                                            DC08C781
+00227        05  WS-RPT-HEADING-1.                                      DC08C781
+00228            10 WS-RPT-HEADING-1-CC            PIC X  VALUE '1'.    DC08C781
+00229            10 FILLER                         PIC X(24)            DC08C781
+00230                                                     VALUE SPACES. DC08C781
+00231            10 FILLER                         PIC X(26)            DC08C781
+00232               VALUE 'SIW/ICD PROGRAM STATISTICS'.                 DC08C781
+00233        05  WS-RPT-HEADING-2.                                      DC08C781
+00234            10 WS-RPT-HEADING-2-CC            PIC X  VALUE ' '.    DC08C781
+00235            10 FILLER                         PIC X(22)            DC08C781
+00236                                                     VALUE SPACES. DC08C781
+00237            10 FILLER                         PIC X(31)            DC08C781
+00238               VALUE 'CPNI SAAN ASSIGNMENT (DC08C781)'.            DC08C781
+00239        05  WS-RPT-HEADING-3.                                      DC08C781
+00240            10 WS-RPT-HEADING-3-CC            PIC X  VALUE ' '.    DC08C781
+00241            10 FILLER                         PIC X(10)            DC08C781
+00242                                              VALUE 'RUN DATE: '.  DC08C781
+00243            10 WS-RPT-HEADING-MONTH           PIC XX.              DC08C781
+00244            10 FILLER                         PIC X  VALUE '/'.    DC08C781
+00245            10 WS-RPT-HEADING-DAY             PIC XX.              DC08C781
+00246            10 FILLER                         PIC X  VALUE '/'.    DC08C781
+00247            10 WS-RPT-HEADING-YEAR            PIC XXXX.            DC08C781
+00248        05  WS-RPT-HEADING-4.                                      DC08C781
+00249            10 WS-RPT-HEADING-4-CC            PIC X  VALUE ' '.    DC08C781
+00250            10 FILLER                         PIC X(30)            DC08C781
+00251               VALUE 'VALIDATION EXTRACT DATE USED: '.             DC08C781
+00252            10 WS-RPT-VALID-MONTH             PIC XX.              DC08C781
+00253            10 FILLER                         PIC X  VALUE '/'.    DC08C781
+00254            10 WS-RPT-VALID-DAY               PIC XX.              DC08C781
+00255            10 FILLER                         PIC X  VALUE '/'.    DC08C781
+00256            10 WS-RPT-VALID-YEAR              PIC XXXX.            DC08C781
+00257                                                                   DC08C781
+00258        05  WS-RPT-RECS-READ.                                      DC08C781
+00259            10 FILLER                         PIC X  VALUE ' '.    DC08C781
+00260            10 FILLER                         PIC X(42) VALUE      DC08C781
+00261                       'CPNI RECORDS READ:                     '.  DC08C781
+00262            10 FILLER                         PIC X  VALUE SPACE.  DC08C781
+00263            10 WS-RPT-RECS-READ-CNT           PIC ZZZ,ZZZ,ZZ9.     DC08C781
+00264        05  WS-RPT-SAAN-RECS-FOUND.                                DC08C781
+00265            10 FILLER                         PIC X  VALUE ' '.    DC08C781
+00266            10 FILLER                         PIC X(42) VALUE      DC08C781
+00267                       'SAAN RECORDS FOUND:                    '.  DC08C781
+00268            10 FILLER                         PIC X  VALUE SPACE.  DC08C781
+00269            10 WS-RPT-SAAN-RECS-CNT           PIC ZZZ,ZZZ,ZZ9.     DC08C781
+00270        05  WS-RPT-RCPNIAST-RECS-WRITTEN.                          DC08C781
+00271            10 FILLER                         PIC X  VALUE ' '.    DC08C781
+00272            10 FILLER                         PIC X(42) VALUE      DC08C781
+00273                       'RESIDENTIAL RECORDS WRITTEN (RCPNIAST):'.  DC08C781
+00274            10 FILLER                         PIC X  VALUE SPACE.  DC08C781
+00275            10 WS-RPT-RECS-RCPNIAST-CNT       PIC ZZZ,ZZZ,ZZ9.     DC08C781
+00276        05  WS-RPT-BCPNIAST-RECS-WRITTEN.                          DC08C781
+00277            10 FILLER                         PIC X  VALUE ' '.    DC08C781
+00278            10 FILLER                         PIC X(42) VALUE      DC08C781
+00279                       'BUSINESS RECORDS WRITTEN    (BCPNIAST):'.  DC08C781
+00280            10 FILLER                         PIC X  VALUE SPACE.  DC08C781
+00281            10 WS-RPT-RECS-BCPNIAST-CNT       PIC ZZZ,ZZZ,ZZ9.     DC08C781
+00282        05  WS-RPT-RCPNIREC-RECS-WRITTEN.                          DC08C781
+00283            10 FILLER                         PIC X  VALUE ' '.    DC08C781
+00284            10 FILLER                         PIC X(42) VALUE      DC08C781
+00285                       'RES RECAST RECORDS WRITTEN  (RCPNIREC):'.  DC08C781
+00286            10 FILLER                         PIC X  VALUE SPACE.  DC08C781
+00287            10 WS-RPT-RECS-RCPNIREC-CNT       PIC ZZZ,ZZZ,ZZ9.     DC08C781
+00288        05  WS-RPT-BCPNIREC-RECS-WRITTEN.                          DC08C781
+00289            10 FILLER                         PIC X  VALUE ' '.    DC08C781
+00290            10 FILLER                         PIC X(42) VALUE      DC08C781
+00291                       'BUS RECAST RECORDS WRITTEN  (BCPNIREC):'.  DC08C781
+00292            10 FILLER                         PIC X  VALUE SPACE.  DC08C781
+00293            10 WS-RPT-RECS-BCPNIREC-CNT       PIC ZZZ,ZZZ,ZZ9.     DC08C781
+00294                                                                   DC08C781
+00295 ************************************************************      DC08C781
+00296 *                  ERROR-MESSAGES                                 DC08C781
+00297 ************************************************************      DC08C781
+00298      COPY DC08CWS9.                                               DC08C781
+00299                                                                   DC08C781
+00300        05  WS-ERR-READ-CPNI                  PIC X(40)            DC08C781
+00301                 VALUE '**  UNABLE TO READ CPNI FILE          **'. DC08C781
+00302        05  WS-ERR-WRITE-RCPNIAST             PIC X(40)            DC08C781
+00303                 VALUE '**  UNABLE TO WRITE RCPNIAST FILE     **'. DC08C781
+00304        05  WS-ERR-WRITE-BCPNIAST             PIC X(40)            DC08C781
+00305                 VALUE '**  UNABLE TO WRITE BCPNIAST FILE     **'. DC08C781
+00306        05  WS-ERR-WRITE-RCPNIREC             PIC X(40)            DC08C781
+00307                 VALUE '**  UNABLE TO WRITE RCPNIREC FILE     **'. DC08C781
+00308        05  WS-ERR-WRITE-BCPNIREC             PIC X(40)            DC08C781
+00309                 VALUE '**  UNABLE TO WRITE BCPNIREC FILE     **'. DC08C781
+00310        05  WS-ERR-READ-DATEFILE              PIC X(40)            DC08C781
+00311                 VALUE '**  UNABLE TO READ DATEFILE RECORD    **'. DC08C781
+00312        05  WS-ERR-EMPTY-DATEFILE              PIC X(40)           DC08C781
+00313                 VALUE '**  DATE VALIDATION FILE IS EMPTY     **'. DC08C781
+00314        05  WS-ERR-INVALID-EXTRACT-DATE       PIC X(40)            DC08C781
+00315                 VALUE '** INVALID EXTRACT DATE ON INPUT FILE **'. DC08C781
+00316  EJECT                                                            DC08C781
+00317      COPY DC08CX72.                                               DC08C781
+00318                                                                   DC08C781
+00319  01  FILLER                         PIC X(32)                     DC08C781
+00320                          VALUE 'WORKING-STORAGE ENDS HERE  '.     DC08C781
+00321  EJECT                                                            DC08C781
+00322  PROCEDURE DIVISION.                                              DC08C781
+00323 ************************************************************      DC08C781
+00324 *                                                          *      DC08C781
+00325 *            0000-MAINLINE                                 *      DC08C781
+00326 *                                                          *      DC08C781
+00327 * PURPOSE:   CONTROLS THE FLOW OF THE LOGIC.               *      DC08C781
+00328 *                                                          *      DC08C781
+00329 * CALLS:     0010-INITIALIZATION                           *      DC08C781
+00330 *            0020-DISPLAY-STATS                            *      DC08C781
+00331 *            1200-CPNI-PROCESS-RECORD.                     *      DC08C781
+00332 *                                                          *      DC08C781
+00333 * CALLED BY: NONE.                                         *      DC08C781
+00334 *                                                          *      DC08C781
+00335 ************************************************************      DC08C781
+00336                                                                   DC08C781
+00337  0000-MAINLINE.                                                   DC08C781
+00338                                                                   DC08C781
+00339      PERFORM 0010-INITIALIZATION                                  DC08C781
+00340         THRU 0010-INITIALIZATION-EXIT.                            DC08C781
+00341                                                                   DC08C781
+00342      PERFORM 1200-CPNI-PROCESS-RECORD                             DC08C781
+00343         THRU 1200-CPNI-PROCESS-RECORD-EXIT                        DC08C781
+00344            UNTIL WS-IND-EOF-CPNI-REACHED.                         DC08C781
+00345                                                                   DC08C781
+00346      PERFORM 0020-DISPLAY-STATS                                   DC08C781
+00347         THRU 0020-DISPLAY-STATS-EXIT.                             DC08C781
+00348                                                                   DC08C781
+00349      CLOSE            I-CPNIFILE                                  DC08C781
+00350                       I-DATEFILE                                  DC08C781
+00351                       I-SAANACCT                                  DC08C781
+00352                       O-RCPNIAST                                  DC08C781
+00353                       O-BCPNIAST                                  DC08C781
+00354                       O-RCPNIREC                                  DC08C781
+00355                       O-BCPNIREC.                                 DC08C781
+00356                                                                   DC08C781
+00357      GOBACK.                                                      DC08C781
+00358                                                                   DC08C781
+00359  EJECT                                                            DC08C781
+00360 ************************************************************      DC08C781
+00361 *                                                          *      DC08C781
+00362 *            0010-INITIALIZATION                           *      DC08C781
+00363 *                                                          *      DC08C781
+00364 * PURPOSE:   PREPARE FOR PROCESSING.                       *      DC08C781
+00365 *                                                          *      DC08C781
+00366 * LOGIC:     OPENS FILES, PERFORM INITIAL READ, AND        *      DC08C781
+00367 *            MOVE RUN DATE TO REPORT HEADER.               *      DC08C781
+00368 *                                                          *      DC08C781
+00369 * CALLS:     1110-READ-CPNI.                               *      DC08C781
+00370 *                                                          *      DC08C781
+00371 * CALLED BY: 0000-MAINLINE.                                 *     DC08C781
+00372 *                                                          *      DC08C781
+00373 ************************************************************      DC08C781
+00374                                                                   DC08C781
+00375  0010-INITIALIZATION.                                             DC08C781
+00376                                                                   DC08C781
+00377      OPEN     INPUT   I-CPNIFILE                                  DC08C781
+00378                       I-DATEFILE                                  DC08C781
+00379                       I-SAANACCT                                  DC08C781
+00380               OUTPUT  O-RCPNIAST                                  DC08C781
+00381                       O-BCPNIAST                                  DC08C781
+00382                       O-RCPNIREC                                  DC08C781
+00383                       O-BCPNIREC.                                 DC08C781
+00384                                                                   DC08C781
+00385      PERFORM 1110-READ-CPNI                                       DC08C781
+00386         THRU 1110-READ-CPNI-EXIT.                                 DC08C781
+00387                                                                   DC08C781
+00388      IF NOT WS-IND-EOF-CPNI-REACHED                               DC08C781
+00389          MOVE CPNI-EXTRACT-DATE TO DC08CPD1-EXTRACT-DATE          DC08C781
+00390          PERFORM DC08CPD1                                         DC08C781
+00391      END-IF.                                                      DC08C781
+00392      PERFORM 1120-READ-DATEFILE                                   DC08C781
+00393         THRU 1120-READ-DATEFILE-EXIT.                             DC08C781
+00394                                                                   DC08C781
+00395      PERFORM DC08CPD0.                                            DC08C781
+00396                                                                   DC08C781
+00397      MOVE DC08CPD0-RUN-DATE-MM   TO  WS-RPT-HEADING-MONTH.        DC08C781
+00398      MOVE DC08CPD0-RUN-DATE-DD   TO  WS-RPT-HEADING-DAY.          DC08C781
+00399      MOVE DC08CPD0-RUN-DATE-YYYY TO  WS-RPT-HEADING-YEAR.         DC08C781
+00400                                                                   DC08C781
+00401      MOVE DR-EXTRACT-DATE        TO DC08CPD0-EXTRACT-DATE.        DC08C781
+00402                                                                   DC08C781
+00403      MOVE DC08CPD0-EXTRACT-DATE-MM    TO  WS-RPT-VALID-MONTH.     DC08C781
+00404      MOVE DC08CPD0-EXTRACT-DATE-DD    TO  WS-RPT-VALID-DAY.       DC08C781
+00405      MOVE DC08CPD0-EXTRACT-DATE-YYYY  TO  WS-RPT-VALID-YEAR.      DC08C781
+00406                                                                   DC08C781
+00407      DISPLAY WS-RPT-HEADING-1    UPON SYSOUT.                     DC08C781
+00408      DISPLAY WS-RPT-HEADING-2    UPON SYSOUT.                     DC08C781
+00409      DISPLAY ' '                 UPON SYSOUT.                     DC08C781
+00410      DISPLAY WS-RPT-HEADING-3    UPON SYSOUT.                     DC08C781
+00411      DISPLAY WS-RPT-HEADING-4    UPON SYSOUT.                     DC08C781
+00412      DISPLAY ' '                 UPON SYSOUT.                     DC08C781
+00413                                                                   DC08C781
+00414  0010-INITIALIZATION-EXIT.       EXIT.                            DC08C781
+00415                                                                   DC08C781
+00416      COPY DC08CPD0.                                               DC08C781
+00417      COPY DC08CPD1.                                               DC08C781
+00418                                                                   DC08C781
+00419  EJECT                                                            DC08C781
+00420 ***************************************************************** DC08C781
+00421 *                                                               * DC08C781
+00422 *            0020-DISPLAY-STATS                                 * DC08C781
+00423 *                                                               * DC08C781
+00424 * PURPOSE:   DISPLAYS STATISTICS FOR THIS RUN.                  * DC08C781
+00425 *                                                               * DC08C781
+00426 * CALLS:     NONE.                                              * DC08C781
+00427 *                                                               * DC08C781
+00428 * CALLED BY: 0000-MAINLINE.                                     * DC08C781
+00429 *                                                               * DC08C781
+00430 ***************************************************************** DC08C781
+00431                                                                   DC08C781
+00432  0020-DISPLAY-STATS.                                              DC08C781
+00433                                                                   DC08C781
+00434      MOVE WS-CTR-READ-CPNI          TO WS-RPT-RECS-READ-CNT.      DC08C781
+00435      MOVE WS-SL-CTR-READ-SAANACCT-ACCT  TO WS-RPT-SAAN-RECS-CNT.  DC08C781
+00436      MOVE WS-CTR-WRITE-RCPNIAST     TO WS-RPT-RECS-RCPNIAST-CNT.  DC08C781
+00437      MOVE WS-CTR-WRITE-BCPNIAST     TO WS-RPT-RECS-BCPNIAST-CNT.  DC08C781
+00438      MOVE WS-CTR-WRITE-RCPNIREC     TO WS-RPT-RECS-RCPNIREC-CNT.  DC08C781
+00439      MOVE WS-CTR-WRITE-BCPNIREC     TO WS-RPT-RECS-BCPNIREC-CNT.  DC08C781
+00440                                                                   DC08C781
+00441      DISPLAY WS-RPT-RECS-READ                UPON SYSOUT.         DC08C781
+00442      DISPLAY WS-RPT-SAAN-RECS-FOUND          UPON SYSOUT.         DC08C781
+00443      DISPLAY ' '                             UPON SYSOUT.         DC08C781
+00444      DISPLAY WS-RPT-RCPNIAST-RECS-WRITTEN    UPON SYSOUT.         DC08C781
+00445      DISPLAY WS-RPT-BCPNIAST-RECS-WRITTEN    UPON SYSOUT.         DC08C781
+00446      DISPLAY ' '                             UPON SYSOUT.         DC08C781
+00447      DISPLAY WS-RPT-RCPNIREC-RECS-WRITTEN    UPON SYSOUT.         DC08C781
+00448      DISPLAY WS-RPT-BCPNIREC-RECS-WRITTEN    UPON SYSOUT.         DC08C781
+00449                                                                   DC08C781
+00450  0020-DISPLAY-STATS-EXIT.  EXIT.                                  DC08C781
+00451  EJECT                                                            DC08C781
+00452 ************************************************************      DC08C781
+00453 *                                                          *      DC08C781
+00454 *            1110-READ-CPNI                                *      DC08C781
+00455 *                                                          *      DC08C781
+00456 * PURPOSE:   HANDLE READING THE CPNI FILE.                 *      DC08C781
+00457 *                                                          *      DC08C781
+00458 * LOGIC:     READ THE CPNI FILE. AT END OF FILE,           *      DC08C781
+00459 *            SET THE EOF FLAG.                             *      DC08C781
+00460 *                                                          *      DC08C781
+00461 * CALLS:     9999-ABORT                                    *      DC08C781
+00462 *                                                          *      DC08C781
+00463 * CALLED BY: 0010-INITIALIZATION                           *      DC08C781
+00464 *            1200-CPNI-PROCESS-RECORD.                     *      DC08C781
+00465 *                                                          *      DC08C781
+00466 ************************************************************      DC08C781
+00467                                                                   DC08C781
+00468  1110-READ-CPNI.                                                  DC08C781
+00469                                                                   DC08C781
+00470      READ I-CPNIFILE  AT END                                      DC08C781
+00471            MOVE WS-CON-YES  TO  WS-IND-EOF-CPNI.                  DC08C781
+00472                                                                   DC08C781
+00473      IF WS-IND-EOF-CPNI-REACHED                                   DC08C781
+00474         NEXT SENTENCE                                             DC08C781
+00475                                                                   DC08C781
+00476      ELSE                                                         DC08C781
+00477                                                                   DC08C781
+00478         IF WS-IND-STATUS-OK                                       DC08C781
+00479            ADD 1            TO  WS-CTR-READ-CPNI                  DC08C781
+00480                                                                   DC08C781
+00481         ELSE                                                      DC08C781
+00482            MOVE WS-ERR-READ-CPNI                                  DC08C781
+00483                             TO  WS-ERR-MESSAGE4                   DC08C781
+00484            MOVE WS-IND-FILE-STATUS                                DC08C781
+00485                             TO  WS-ERR-FILE-STATUS                DC08C781
+00486            PERFORM 9999-ABORT                                     DC08C781
+00487         END-IF                                                    DC08C781
+00488      END-IF.                                                      DC08C781
+00489                                                                   DC08C781
+00490  1110-READ-CPNI-EXIT.   EXIT.                                     DC08C781
+00491  EJECT                                                            DC08C781
+00492 ************************************************************      DC08C781
+00493 *                                                          *      DC08C781
+00494 *            1120-READ-DATEFILE                            *      DC08C781
+00495 *                                                          *      DC08C781
+00496 * PURPOSE:   HANDLE READING THE DATE VALIDATION FILE.      *      DC08C781
+00497 *                                                          *      DC08C781
+00498 * CALLS:     9999-ABORT                                    *      DC08C781
+00499 *                                                          *      DC08C781
+00500 * CALLED BY: 0010-INITIALIZATION                           *      DC08C781
+00501 *                                                          *      DC08C781
+00502 ************************************************************      DC08C781
+00503                                                                   DC08C781
+00504  1120-READ-DATEFILE.                                              DC08C781
+00505                                                                   DC08C781
+00506      READ I-DATEFILE  AT END                                      DC08C781
+00507            MOVE WS-CON-YES  TO  WS-IND-EOF-DATEFILE.              DC08C781
+00508                                                                   DC08C781
+00509      IF WS-IND-EOF-DATEFILE-REACHED                               DC08C781
+00510            MOVE WS-ERR-EMPTY-DATEFILE                             DC08C781
+00511                             TO  WS-ERR-MESSAGE4                   DC08C781
+00512            MOVE WS-IND-FILE-STATUS                                DC08C781
+00513                             TO  WS-ERR-FILE-STATUS                DC08C781
+00514            PERFORM 9999-ABORT                                     DC08C781
+00515                                                                   DC08C781
+00516      ELSE                                                         DC08C781
+00517                                                                   DC08C781
+00518         IF WS-IND-STATUS-OK                                       DC08C781
+00519            NEXT SENTENCE                                          DC08C781
+00520                                                                   DC08C781
+00521         ELSE                                                      DC08C781
+00522            MOVE WS-ERR-READ-DATEFILE                              DC08C781
+00523                             TO  WS-ERR-MESSAGE4                   DC08C781
+00524            MOVE WS-IND-FILE-STATUS                                DC08C781
+00525                             TO  WS-ERR-FILE-STATUS                DC08C781
+00526            PERFORM 9999-ABORT                                     DC08C781
+00527         END-IF                                                    DC08C781
+00528      END-IF.                                                      DC08C781
+00529                                                                   DC08C781
+00530  1120-READ-DATEFILE-EXIT.   EXIT.                                 DC08C781
+00531  EJECT                                                            DC08C781
+00532 ************************************************************      DC08C781
+00533 *                                                          *      DC08C781
+00534 *            1200-CPNI-PROCESS-RECORD                      *      DC08C781
+00535 *                                                          *      DC08C781
+00536 * PURPOSE:   PROCESS CPNI RECORDS.                         *      DC08C781
+00537 *                                                          *      DC08C781
+00538 * LOGIC:     BUILDS THE KEY TO READ THE SAAN FILE, THEN    *      DC08C781
+00539 *            CONTROLS THE LOGIC TO CREATE AND WRITE THE    *      DC08C781
+00540 *            OUTPUT RECORD, AND READ THE NEXT CPNI         *      DC08C781
+00541 *            RECORD.                                       *      DC08C781
+00542 *                                                          *      DC08C781
+00543 * CALLS:     1110-READ-CPNI                                *      DC08C781
+00544 *            1810-CPNI-WRITE-RCPNIAST                      *      DC08C781
+00545 *            1820-CPNI-WRITE-BCPNIAST                      *      DC08C781
+00546 *            1830-CPNI-WRITE-RCPNIREC                      *      DC08C781
+00547 *            1840-CPNI-WRITE-BCPNIREC                      *      DC08C781
+00548 *            6100-SL-SAAN-LOOKUP.                          *      DC08C781
+00549 *                                                          *      DC08C781
+00550 * CALLED BY: 0000-MAINLINE.                                *      DC08C781
+00551 *                                                          *      DC08C781
+00552 ************************************************************      DC08C781
+00553                                                                   DC08C781
+00554  1200-CPNI-PROCESS-RECORD.                                        DC08C781
+00555                                                                   DC08C781
+00556      IF DR-EXTRACT-DATE = CPNI-EXTRACT-DATE OF I-CPNI-REC         DC08C781
+00557         NEXT SENTENCE                                             DC08C781
+00558      ELSE                                                         DC08C781
+00559         MOVE WS-ERR-INVALID-EXTRACT-DATE                          DC08C781
+00560                             TO  WS-ERR-MESSAGE4                   DC08C781
+00561         MOVE WS-IND-FILE-STATUS                                   DC08C781
+00562                             TO  WS-ERR-FILE-STATUS                DC08C781
+00563         DISPLAY 'CPNI ACCOUNT NUMBER    = '                       DC08C781
+00564                             CPNI-ACCTNO OF I-CPNI-REC             DC08C781
+00565         DISPLAY 'CPNI EXTRACT DATE      = '                       DC08C781
+00566                             CPNI-EXTRACT-DATE OF I-CPNI-REC       DC08C781
+00567         DISPLAY 'EXPECTED EXTRACT DATE = ' DR-EXTRACT-DATE        DC08C781
+00568         PERFORM 9999-ABORT                                        DC08C781
+00569      END-IF.                                                      DC08C781
+00570                                                                   DC08C781
+00571      MOVE CPNI-ACCTNO            TO  WS-SL-ACCTNO.                DC08C781
+00572      MOVE CPNI-CONNECT-DATE      TO  WS-SL-CONNECT-DATE.          DC08C781
+00573                                                                   DC08C781
+00574      PERFORM 6100-SL-SAAN-LOOKUP                                  DC08C781
+00575         THRU 6100-SL-SAAN-LOOKUP-EXIT.                            DC08C781
+00576                                                                   DC08C781
+00577      IF CPNI-BUS-CD                                               DC08C781
+00578         PERFORM 1820-CPNI-WRITE-BCPNIAST                          DC08C781
+00579            THRU 1820-CPNI-WRITE-BCPNIAST-EXIT                     DC08C781
+00580         PERFORM 1840-CPNI-WRITE-BCPNIREC                          DC08C781
+00581            THRU 1840-CPNI-WRITE-BCPNIREC-EXIT                     DC08C781
+00582      ELSE                                                         DC08C781
+00583         PERFORM 1810-CPNI-WRITE-RCPNIAST                          DC08C781
+00584            THRU 1810-CPNI-WRITE-RCPNIAST-EXIT                     DC08C781
+00585         PERFORM 1830-CPNI-WRITE-RCPNIREC                          DC08C781
+00586            THRU 1830-CPNI-WRITE-RCPNIREC-EXIT                     DC08C781
+00587      END-IF.                                                      DC08C781
+00588                                                                   DC08C781
+00589      PERFORM 1110-READ-CPNI                                       DC08C781
+00590         THRU 1110-READ-CPNI-EXIT.                                 DC08C781
+00591                                                                   DC08C781
+00592  1200-CPNI-PROCESS-RECORD-EXIT. EXIT.                             DC08C781
+00593  EJECT                                                            DC08C781
+00594 ***************************************************************** DC08C781
+00595 *                                                               * DC08C781
+00596 *            1810-CPNI-WRITE-RCPNIAST                           * DC08C781
+00597 *                                                               * DC08C781
+00598 * PURPOSE:   MOVES THE SAAN FROM THE VSAM RECORD AND            * DC08C781
+00599 *            OTHER INPUT FIELDS                                 * DC08C781
+00600 *            TO THE OUTPUT RESIDENT RECORD FOR EVERY ACCOUNT    * DC08C781
+00601 *            AND WRITES THE RESIDENT OUTPUT RECORD.             * DC08C781
+00602 *                                                               * DC08C781
+00603 * CALLS:     9999-ABORT.                                        * DC08C781
+00604 *                                                               * DC08C781
+00605 * CALLED BY: 1200-CPNI-PROCESS-RECORD.                          * DC08C781
+00606 *                                                               * DC08C781
+00607 ***************************************************************** DC08C781
+00608  1810-CPNI-WRITE-RCPNIAST.                                        DC08C781
+00609                                                                   DC08C781
+00610      INITIALIZE O-RCPNIAST-REC.                                   DC08C781
+00611                                                                   DC08C781
+00612      MOVE WS-SL-SAAN-NBR         TO CPNI-RES-SAAN-SAAN-NBR.       DC08C781
+00613      MOVE WS-SL-ACCT-SEQ         TO CPNI-RES-SAAN-ACCT-SEQ.       DC08C781
+00614                                                                   DC08C781
+00615      MOVE DC08CPD1-START-DATE    TO CPNI-RES-SOURCE-DT.           DC08C781
+00616      MOVE CPNI-ACCT-STATUS       OF I-CPNI-REC                    DC08C781
+00617                                  TO CPNI-RES-ACCT-STATUS-CD.      DC08C781
+00618      MOVE CPNI-ACCT-TYPE-CD      OF I-CPNI-REC                    DC08C781
+00619                                  TO CPNI-RES-ACCT-TYPE-CD.        DC08C781
+00620      MOVE CPNI-RESTRIC-IND       OF I-CPNI-REC                    DC08C781
+00621                                  TO CPNI-RES-CPNI-STATUS-CD.      DC08C781
+00622                                                                   DC08C781
+00623      WRITE O-RCPNIAST-REC.                                        DC08C781
+00624                                                                   DC08C781
+00625      IF WS-IND-STATUS-OK                                          DC08C781
+00626         ADD 1                    TO  WS-CTR-WRITE-RCPNIAST        DC08C781
+00627      ELSE                                                         DC08C781
+00628         MOVE WS-ERR-WRITE-RCPNIAST                                DC08C781
+00629                                  TO  WS-ERR-MESSAGE4              DC08C781
+00630         MOVE WS-IND-FILE-STATUS                                   DC08C781
+00631                                  TO  WS-ERR-FILE-STATUS           DC08C781
+00632         PERFORM 9999-ABORT                                        DC08C781
+00633      END-IF.                                                      DC08C781
+00634                                                                   DC08C781
+00635  1810-CPNI-WRITE-RCPNIAST-EXIT.  EXIT.                            DC08C781
+00636  EJECT                                                            DC08C781
+00637 ***************************************************************** DC08C781
+00638 *                                                               * DC08C781
+00639 *            1820-CPNI-WRITE-BCPNIAST                           * DC08C781
+00640 *                                                               * DC08C781
+00641 * PURPOSE:   MOVES THE SAAN FROM THE VSAM RECORD AND            * DC08C781
+00642 *            OTHER INPUT FIELDS                                 * DC08C781
+00643 *            TO THE OUTPUT BUSINESS RECORD FOR EVERY ACCOUNT    * DC08C781
+00644 *            AND WRITES THE BUSINESS OUTPUT RECORD.             * DC08C781
+00645 *                                                               * DC08C781
+00646 * CALLS:     9999-ABORT.                                        * DC08C781
+00647 *                                                               * DC08C781
+00648 * CALLED BY: 1200-CPNI-PROCESS-RECORD.                          * DC08C781
+00649 *                                                               * DC08C781
+00650 ***************************************************************** DC08C781
+00651  1820-CPNI-WRITE-BCPNIAST.                                        DC08C781
+00652                                                                   DC08C781
+00653      INITIALIZE O-BCPNIAST-REC.                                   DC08C781
+00654                                                                   DC08C781
+00655      MOVE WS-SL-SAAN-NBR         TO CPNI-BUS-SAAN-SAAN-NBR.       DC08C781
+00656      MOVE WS-SL-ACCT-SEQ         TO CPNI-BUS-SAAN-ACCT-SEQ.       DC08C781
+00657                                                                   DC08C781
+00658      MOVE DC08CPD1-START-DATE    TO CPNI-BUS-SOURCE-DT.           DC08C781
+00659      MOVE CPNI-ACCT-STATUS       OF I-CPNI-REC                    DC08C781
+00660                                  TO CPNI-BUS-ACCT-STATUS-CD.      DC08C781
+00661      MOVE CPNI-BUS-UNIT-IND      TO CPNI-BUS-BUS-UNIT-IND.        DC08C781
+00662      MOVE CPNI-ACCT-TYPE-CD      OF I-CPNI-REC                    DC08C781
+00663                                  TO CPNI-BUS-ACCT-TYPE-CD.        DC08C781
+00664      MOVE CPNI-RESTRIC-IND       OF I-CPNI-REC                    DC08C781
+00665                                  TO CPNI-BUS-CPNI-STATUS-CD.      DC08C781
+00666                                                                   DC08C781
+00667      WRITE O-BCPNIAST-REC.                                        DC08C781
+00668                                                                   DC08C781
+00669      IF WS-IND-STATUS-OK                                          DC08C781
+00670         ADD 1                    TO  WS-CTR-WRITE-BCPNIAST        DC08C781
+00671      ELSE                                                         DC08C781
+00672         MOVE WS-ERR-WRITE-BCPNIAST                                DC08C781
+00673                                  TO  WS-ERR-MESSAGE4              DC08C781
+00674         MOVE WS-IND-FILE-STATUS                                   DC08C781
+00675                                  TO  WS-ERR-FILE-STATUS           DC08C781
+00676         PERFORM 9999-ABORT                                        DC08C781
+00677      END-IF.                                                      DC08C781
+00678                                                                   DC08C781
+00679  1820-CPNI-WRITE-BCPNIAST-EXIT.  EXIT.                            DC08C781
+00680  EJECT                                                            DC08C781
+00681 ***************************************************************** DC08C781
+00682 *                                                               * DC08C781
+00683 *            1830-CPNI-WRITE-RCPNIREC                           * DC08C781
+00684 *                                                               * DC08C781
+00685 * PURPOSE:   MOVES THE SAAN AND SEQUENCE FROM THE VSAM RECORD   * DC08C781
+00686 *            AND OTHER FIELDS FROM THE INPUT RECORD TO          * DC08C781
+00687 *            THE OUTPUT RESIDENT RECORD FOR THE RECAST RECORD   * DC08C781
+00688 *            AND WRITES THE RESIDENT OUTPUT RECORD.             * DC08C781
+00689 *                                                               * DC08C781
+00690 * CALLS:     9999-ABORT.                                        * DC08C781
+00691 *                                                               * DC08C781
+00692 * CALLED BY: 1200-CPNI-PROCESS-RECORD.                          * DC08C781
+00693 *                                                               * DC08C781
+00694 ***************************************************************** DC08C781
+00695  1830-CPNI-WRITE-RCPNIREC.                                        DC08C781
+00696                                                                   DC08C781
+00697      INITIALIZE O-RCPNIREC-REC.                                   DC08C781
+00698                                                                   DC08C781
+00699      MOVE WS-SL-SAAN-NBR                                          DC08C781
+00700         TO CPNI-SAAN-SAAN-NBR    OF O-RCPNIREC-REC.               DC08C781
+00701      MOVE WS-SL-ACCT-SEQ                                          DC08C781
+00702         TO CPNI-SAAN-ACCT-SEQ    OF O-RCPNIREC-REC.               DC08C781
+00703                                                                   DC08C781
+00704      MOVE CPNI-RESTRIC-IND       OF I-CPNI-REC                    DC08C781
+00705         TO CPNI-RESTRIC-IND      OF O-RCPNIREC-REC.               DC08C781
+00706      MOVE CPNI-ACCT-STATUS       OF I-CPNI-REC                    DC08C781
+00707         TO CPNI-ACCT-STATUS      OF O-RCPNIREC-REC.               DC08C781
+00708                                                                   DC08C781
+00709      WRITE O-RCPNIREC-REC.                                        DC08C781
+00710                                                                   DC08C781
+00711      IF WS-IND-STATUS-OK                                          DC08C781
+00712         ADD 1                    TO  WS-CTR-WRITE-RCPNIREC        DC08C781
+00713      ELSE                                                         DC08C781
+00714         MOVE WS-ERR-WRITE-RCPNIREC                                DC08C781
+00715                                  TO  WS-ERR-MESSAGE4              DC08C781
+00716         MOVE WS-IND-FILE-STATUS                                   DC08C781
+00717                                  TO  WS-ERR-FILE-STATUS           DC08C781
+00718         PERFORM 9999-ABORT                                        DC08C781
+00719      END-IF.                                                      DC08C781
+00720                                                                   DC08C781
+00721  1830-CPNI-WRITE-RCPNIREC-EXIT.  EXIT.                            DC08C781
+00722  EJECT                                                            DC08C781
+00723 ***************************************************************** DC08C781
+00724 *                                                               * DC08C781
+00725 *            1840-CPNI-WRITE-BCPNIREC                           * DC08C781
+00726 *                                                               * DC08C781
+00727 * PURPOSE:   MOVES THE SAAN FROM THE VSAM RECORD AND            * DC08C781
+00728 *            TRANSLATES THE CPNI INDICATOR FOR                  * DC08C781
+00729 *            THE OUTPUT BUSINESS RECORD FOR LIVE ACCOUNTS       * DC08C781
+00730 *            AND WRITES THE BUSINESS OUTPUT RECORD.             * DC08C781
+00731 *                                                               * DC08C781
+00732 * CALLS:     9999-ABORT.                                        * DC08C781
+00733 *                                                               * DC08C781
+00734 * CALLED BY: 1200-CPNI-PROCESS-RECORD.                          * DC08C781
+00735 *                                                               * DC08C781
+00736 ***************************************************************** DC08C781
+00737  1840-CPNI-WRITE-BCPNIREC.                                        DC08C781
+00738                                                                   DC08C781
+00739      INITIALIZE O-BCPNIREC-REC.                                   DC08C781
+00740                                                                   DC08C781
+00741      MOVE WS-SL-SAAN-NBR                                          DC08C781
+00742         TO CPNI-SAAN-SAAN-NBR    OF O-BCPNIREC-REC.               DC08C781
+00743      MOVE WS-SL-ACCT-SEQ                                          DC08C781
+00744         TO CPNI-SAAN-ACCT-SEQ    OF O-BCPNIREC-REC.               DC08C781
+00745                                                                   DC08C781
+00746      MOVE CPNI-RESTRIC-IND       OF I-CPNI-REC                    DC08C781
+00747         TO CPNI-RESTRIC-IND      OF O-BCPNIREC-REC.               DC08C781
+00748      MOVE CPNI-ACCT-STATUS       OF I-CPNI-REC                    DC08C781
+00749         TO CPNI-ACCT-STATUS      OF O-BCPNIREC-REC.               DC08C781
+00750                                                                   DC08C781
+00751      WRITE O-BCPNIREC-REC.                                        DC08C781
+00752                                                                   DC08C781
+00753      IF WS-IND-STATUS-OK                                          DC08C781
+00754         ADD 1                    TO  WS-CTR-WRITE-BCPNIREC        DC08C781
+00755      ELSE                                                         DC08C781
+00756         MOVE WS-ERR-WRITE-BCPNIREC                                DC08C781
+00757                                  TO  WS-ERR-MESSAGE4              DC08C781
+00758         MOVE WS-IND-FILE-STATUS                                   DC08C781
+00759                                  TO  WS-ERR-FILE-STATUS           DC08C781
+00760         PERFORM 9999-ABORT                                        DC08C781
+00761      END-IF.                                                      DC08C781
+00762                                                                   DC08C781
+00763  1840-CPNI-WRITE-BCPNIREC-EXIT.  EXIT.                            DC08C781
+00764  EJECT                                                            DC08C781
+00765 ******************* START 6100-SL-SAAN-LOOKUP ROUTINE ************DC08C781
+00766      COPY DC08CX73.                                               DC08C781
+00767 ******************** END 6100-SL-SAAN-LOOKUP ROUTINE *************DC08C781
+00768  EJECT                                                            DC08C781
+00769 ************************************************************      DC08C781
+00770 *                                                          *      DC08C781
+00771 *            9999-ABORT.                                   *      DC08C781
+00772 *                                                          *      DC08C781
+00773 * PURPOSE:   ABORT THE PROGRAM WITH AN ERROR MESSAGE.      *      DC08C781
+00774 *                                                          *      DC08C781
+00775 * LOGIC:     DISPLAY ERROR MESSAGES PREPARED BY THE        *      DC08C781
+00776 *            CALLING ROUTINE.  THEN STOP THE PROGRAM.      *      DC08C781
+00777 *                                                          *      DC08C781
+00778 * CALLS:     NONE.                                         *      DC08C781
+00779 *                                                          *      DC08C781
+00780 * CALLED BY: 1110-READ-CPNI                                *      DC08C781
+00781 *            1810-CPNI-WRITE-RCPNIAST                      *      DC08C781
+00782 *            1820-CPNI-WRITE-BCPNIAST                      *      DC08C781
+00783 *            1830-CPNI-WRITE-RCPNIREC                      *      DC08C781
+00784 *            1840-CPNI-WRITE-BCPNIREC                      *      DC08C781
+00785 *            6100-SL-SAAN-LOOKUP.                          *      DC08C781
+00786 *                                                          *      DC08C781
+00787 ************************************************************      DC08C781
+00788                                                                   DC08C781
+00789  9999-ABORT.                                                      DC08C781
+00790                                                                   DC08C781
+00791      COPY DC08CPD9.                                               DC08C781
+00792                                                                   DC08C781
+00793 ******************** END OF PROGRAM DC08C781 ******************   DC08C781

@@ -1,0 +1,200 @@
+//DC08Q80 PROC DUMP='D,HOLD=YES',                                               
+//            LPL=LP,                                                           
+//            MSG='A',                                                          
+//            NIWLPL=LP,                                                        
+//            NIWSITE=,                                                         
+//            RMTHOST='D'                                                       
+//*                                                                             
+//**********************************************************************        
+//**********************************************************************        
+//*                                                                             
+//*  THIS CATALOGED PROCEDURE ACCOMPLISHES THE EXTRACTION                       
+//*  AND FORMATTING OF OCC CREDIT DATA FOR INPUT TO MABS/CABS.                  
+//*  THIS JOB IS USED PRIMARILY AS A MEANS FOR INPUTTING MANUAL                 
+//*  CREDITS.                                                                   
+//*                                                                             
+//*  BECAUSE ACAD JOB DC08J47D ALREADY CREATES A FILE                           
+//*  OF MECHANICALLY-CALCULATED CREDITS EACH WEEK, AND BECAUSE                  
+//*  MABS ALREADY PICKS UP THE OUTPUT DATASET OF THAT JOB BASED                 
+//*  UPON A DATASET TRIGGER, THIS JOB ALSO PUTS ITS CREDITS INTO                
+//*  THAT DATASET NAME (DC08D.PFJ47.OCC) FOR SUBSEQUENT PICKUP BY               
+//*  MABS, WHICH THEN FEEDS THE CREDITS INTO CABS FOR INCLUSION ON              
+//*  THE BILLS.                                                                 
+//*                                                                             
+//*  BEFORE EXECUTING THIS PROC, THE MANUAL CREDITS PROVIDED SHOULD             
+//*  BE UPLOADED VIA QUERYMAN TO TABLE ACAD.CREDIT_UPLOAD_TEMP                  
+//*  (THIS TABLE IS FORMATTED JUST LIKE ILENE'S SPREADSHEET),                   
+//*  POPULATING PROCESS_DATE WITH THE CURRENT DATE AND THE                      
+//*  TRANSMIT_DATE WITH NULLS. CIRCUIT_RAO AND STATE_ID SHOULD BE               
+//*  MANUALLY POPULATED. ANY ROW WITH A BLANK ACNA SHOULD HAVE                  
+//*  IT SET TO BE EQUAL TO THE GAC PROVIDED. VERIFY THAT THE CORRECT            
+//*  STATE IS POPULATED PRIOR TO RUNNING THIS PROCESS!!!                        
+//*                                                                             
+//*                                                                             
+//*  REVISION HISTORY:                                                          
+//*  11/06 MW - INITIAL CREATION                                                
+//*  01/09 MW - REVISE EMAIL PARM TO BE USER-UPDATED                            
+//*  2016/06 CS6266 - CHANGED EMAIL FROM WDW.SUPPORT@BELLSOUTH.COM              
+//*    TO WCO.DEV@ATT.COM (THE WDW.SUPPORT EMAIL DOESN'T EXIST)                 
+//*                                                                             
+//*                                                                             
+//**********************************************************************        
+//**********************************************************************        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S005   DELETE OLD DATASET                                                   
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S005     EXEC  PGM=IEFBR14,COND=(0,NE)                                00024000
+//*                                                                     03267007
+//OCC      DD  DSN=DC08&RMTHOST..PFJ47.OCC,                                     
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S010   EXTRACT (EXPORT) CREDITS FROM ACAD.CON_ADJUST                        
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S010     EXEC  PGM=XPORT,COND=(0,NE)                                  00024000
+//*                                                                     03267007
+//STEPLIB  DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//*                                                                     03267007
+//NIWLOGON DD  DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                        
+//             DISP=SHR                                                         
+//*                                                                     03267007
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08Q80A),                                
+//             DISP=SHR                                                         
+//*                                                                     03267007
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//*                                                                     03267007
+//DATAOUT  DD  DSN=DC08&RMTHOST..PFJ47.OCC,                                     
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             DCB=(LRECL=253,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//             SPACE=(253,(100,25),RLSE),                                       
+//             AVGREC=K                                                         
+//*                                                                     03267007
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                     03267007
+//*                                                                     03267007
+//*---------------------------------------------------------------------        
+//* S015   DELETE OLD DATASET                                                   
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S015     EXEC  PGM=IEFBR14,COND=(0,NE)                                00024000
+//*                                                                     03267007
+//EMAIL    DD  DSN=DC08&RMTHOST..PFQ80.EMAIL,                                   
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S020   PRODUCE REPORT OF CREDITS CREATED (SUBTOTAL BY STATE)                
+//*                                                                             
+//*        IF NO CREDITS WERE CREATED, THIS STEP WILL RETURN A ZERO.            
+//*                                                                             
+//*        IF CREDITS WERE CREATED, THIS STEP WILL RETURN A CONDITION           
+//*        CODE OF 3500, WHICH WILL TRIGGER THE EMAIL STEP (S030) TO BE         
+//*        EXECUTED. RCFLIB MEMBER DC08Q80D HANDLES THE CC REVIEW FOR           
+//*        THIS STEP, SO DO NOT RE-NUMBER STEPS WITHOUT INSURING THE            
+//*        CONTINUING ACCURACY OF THE RCFLIB MEMBER.                            
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S020     EXEC  PGM=BTQMAIN,COND=(0,NE)                                00024000
+//*                                                                     03267007
+//STEPLIB  DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//*                                                                     03267007
+//NIWLOGON DD  DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                        
+//             DISP=SHR                                                         
+//*                                                                     03267007
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08Q80R),                                
+//             DISP=SHR                                                         
+//*                                                                     03267007
+//RPTOUT   DD  DSN=DC08&RMTHOST..PFQ80.EMAIL,                                   
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             DCB=(LRECL=132,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//             SPACE=(132,(10,2),RLSE),                                         
+//             AVGREC=K                                                         
+//*                                                                     03267007
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S030   EMAIL OCC CREATION REPORT IF CREDITS WERE CREATED THIS RUN           
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S030     EXEC PGM=SN07OM3,COND=(3500,NE,S020),                                
+//             PARM=('CUID=DD:CUIDFILE',                                        
+//             'F=WCO.DEV@ATT.COM',                                             
+//             'DSN=DC08&RMTHOST..PFQ80.EMAIL',                                 
+//             'S=MANUAL OC&CS PROCESSED')                                      
+//*                                                                             
+//CUIDFILE DD  DSN=DC08&RMTHOST..LU.PARMLIB(DC08Q80B),                          
+//             DISP=SHR                                                         
+//*                                                                             
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S040   UPDATE TRANSMIT_DATE FOR NEW CREDITS CREATED;                        
+//*        COLLECT STATS ON ACAD.CON_ADJUST;                                    
+//*        EMPTY TABLE ACAD.CREDIT_UPLOAD_TEMP FOR NEXT TIME                    
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S040     EXEC  PGM=BTQMAIN,COND=(3500,NE,S020)                        00024000
+//*                                                                     03267007
+//STEPLIB  DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//*                                                                     03267007
+//NIWLOGON DD  DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                        
+//             DISP=SHR                                                         
+//*                                                                     03267007
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08Q80C),                                
+//             DISP=SHR                                                         
+//*                                                                     03267007
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S050   BACK UP OCC FILE                                                     
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S050     EXEC PGM=IEBGENER,COND=(3500,NE,S020)                                
+//*                                                                             
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSIN    DD  DUMMY                                                            
+//*                                                                             
+//SYSUT1   DD  DSN=DC08&RMTHOST..PFJ47.OCC,                                     
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSUT2   DD  DSN=DC08&RMTHOST..BU3.PFQ80.OCCG(+1),                            
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=253,BLKSIZE=0),                     
+//             DATACLAS=DCTPI010,                                               
+//             RETPD=1095,                                                      
+//             UNIT=TAPE                                                        
+//*                                                                             
+//*                                                                             
+//*---------------------------------------------------------------------        
+//*        END OF CATALOGED PROCEDURE DC08Q80                                   
+//*---------------------------------------------------------------------        
+

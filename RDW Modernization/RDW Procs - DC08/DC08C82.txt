@@ -1,0 +1,258 @@
+//* ********************************************************************        
+//* *  DC08C82                VERSION 8.0                    11/12/02  *        
+//* ********************************************************************        
+//* *                                                                  *        
+//* *               STRATEGIC INFORMATION WAREHOUSE                    *        
+//* *                   BILLING FILE PROCESSING                        *        
+//* *                                                                  *        
+//* *  PURPOSE:   MERGE BILL FILE WITH FIELDS FROM ACCOUNT FILE.  THEN *        
+//* *             SPLIT INTO BUSINESS AND RESIDENTIAL FILES.           *        
+//* *                                                                  *        
+//* *  STEP005    CONTROL STEP TO CHECK THAT JOBS DC08C81              *        
+//* *                DC08C80 (IF APPLICABLE) HAVE RUN                  *        
+//* *  STEP010    SORT NPA FILE IN OLD NPA/NXX ORDER                   *        
+//* *  STEP020    SORT SPECIAL NPA FILE IN OLD NPA/NXX/LINE ORDER      *        
+//* *  STEP030    CHECK FOR NPA SPLIT                                  *        
+//* *  STEP040    SORT BILL FILE INTO ACCOUNT NUMBER ORDER             *        
+//* *  STEP050    MERGE BILLING AND ACCOUNT FILES AND SPLIT INTO       *        
+//* *             BUSINESS AND RESIDENTIAL FILES.                      *        
+//* *  STEP999    CLEANUP - DELETE INTERMEDIARY FILES                  *        
+//* *                                                                  *        
+//* *   DATE      REASON                                       USERID  *        
+//* *  04/04/96   ORIGINAL CODE                                BFNGXGN *        
+//* *  06/04/96   ADD SPECIAL NPA SPLIT FILE                   PZKQRCQ *        
+//* *  04/15/97   INCREASE LRECL OF RBILLIE AND BBILLIE                *        
+//* *                   FOR THE ADDITION OF ACCT-TYPE-CD       BLWSXXY *        
+//* *  04/29/97   ADD STEP S005 TO CHECK FOR PRESENCE OF               *        
+//* *                   CONTROL FILE FROM DC08C81(& DC08C80)   PZKQRCQ *        
+//* *  03/24/98   READ PFC12.ACCTFILE                          PZKQRCQ *        
+//* *  09/21/98   UPDATE LRECL'S ON OUTPUT FILES FOR Y2K       PZKQRCQ *        
+//* *  06/08/99   UPDATE LRECL'S ON FILES FOR INTRALATA        PZKQRCQ *        
+//* *  10/19/00   INCREASE LRECL FOR 725-RECORD FIELDS         PZKQRCQ *        
+//* *  09/18/01   CHG RETPD FROM 480 TO 180                    PZKQRCQ *        
+//* *  11/12/02   REPLACE ACCTFILE W/ACCTBILL FILE             PZKQRCQ *        
+//* *                AND INCREASE LRECL FOR RBILLIE FILE       PZKQRCQ *        
+//* *  09/17/07   INCREASE LRECL IN ORDER TO ACCOMODATE THREE  MPDWYDR *        
+//* *             NEW FIELDS AS PART OF WR-256                 MPDWYDR *        
+//* ********************************************************************        
+//*                                                                             
+//DC08C82  PROC CLASSA='A',              /* PRT CLASS OF A           */         
+//             CLASSD='D,HOLD=YES',      /* PRT CLASS OF D           */         
+//             COND010='(0,NE)',         /* COND 4 NOT RUNNING S010  */         
+//             COND020='(0,NE)',         /* COND 4 NOT RUNNING S020  */         
+//             COND030='(0,NE)',         /* COND 4 NOT RUNNING S030  */         
+//             COND040='(0,NE)',         /* COND 4 NOT RUNNING S040  */         
+//             COND050='(0,NE)',         /* COND 4 NOT RUNNING S050  */         
+//             COND999='(0,NE)',         /* COND 4 NOT RUNNING S999  */         
+//             DATACLAS='DCTPILRG',      /* TAPE DATA CLASS          */         
+//             DUMMY='DUMMY,',           /* 3RD INBILL FILE IF NEEDED*/         
+//             FSIZE1=E500,              /* ESTIMATED SORT1 FILE SIZE*/         
+//             FSIZE2=E50000,            /* ESTIMATED SORT2 FILE SIZE*/         
+//             FSIZE3=E1500000,          /* ESTIMATED SORT3 FILE SIZE*/         
+//             GDG0='0',                 /* CURRENT MONTH            */         
+//             GDG2='+1',                /* PREVIOUS MONTH           */         
+//             LPL=LP,                   /* PROD LIB NODE            */         
+//             LTL=LP,                   /* TEST LIB NODE            */         
+//             PRG030=DC08C821,          /* PRG030 DEFAULT           */         
+//             PRG050=DC08C822,          /* PRG050 DEFAULT           */         
+//             REG=40M,                  /* SORT REGION              */         
+//             RMTHOST='?',              /* REMOTE HOST NODE         */         
+//             RMTLIB='',                /* REMOTE HOST LIBRARY      */         
+//             SRTPARM1=DC08C82A,        /* SORT PARM                */         
+//             SRTPARM2=DC08C82B,        /* SORT ORDER FOR SORT1     */         
+//             SRTPARM3=DC08C82C,        /* SORT ORDER FOR SORT3     */         
+//             SRTPARM4=DC08C82D,        /* SORT ORDER FOR SORT2     */         
+//             UNITD=SYSDA,              /* DEFAULT UNIT FOR UNLOADS */         
+//             UNITT=CTAPE,              /* DEFAULT UNIT FOR UNLOADS */         
+//             TRETPD=180                /* DEFAULT RETENTION PERIOD */         
+//*                                                                             
+//*===================================================================+         
+//* S005 : OPEN & DELETE CONTROL FILE--JOB WILL ABEND IF NOT PRESENT  +         
+//*===================================================================+         
+//S005     EXEC PGM=IEFBR14                                                     
+//SYSUT1   DD  DSN=DC08&RMTHOST..PFC81.DC08C82.CNTLFILE,                        
+//             DISP=(OLD,DELETE,KEEP)                                           
+//         DD  &DUMMY.DSN=DC08&RMTHOST..PFC80.DC08C82.CNTLFILE,                 
+//             DISP=(OLD,DELETE,KEEP)                                           
+//*===================================================================+         
+//* S010 : SORT NPA SPLIT FILE BY OLD NPA (A) AND NXX (A)             +         
+//*===================================================================+         
+//S010     EXEC PGM=SORT,REGION=&REG,PARM='FILSZ=&FSIZE1',                      
+//             COND=&COND010                                                    
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSOUC   DD  SYSOUT=&CLASSA                                                   
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&CLASSD                                                   
+//SORTIN   DD  DSN=DC08&RMTHOST..PFCG0.NPASPLIT(&GDG0),                         
+//             DISP=OLD                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..IFC82.NPASPLIT,                                
+//             DISP=(,CATLG,DELETE),                                            
+//             UNIT=&UNITD,                                                     
+//             RECFM=FB,                                                        
+//             LRECL=9,                                                         
+//             BLKSIZE=0,                                                       
+//             DSORG=PS,                                                        
+//             SPACE=(9,(1,1),RLSE),                                            
+//             AVGREC=K                                                         
+//*                                                                             
+//STATOUT  DD  SYSOUT=&CLASSA                                                   
+//$ORTPARM DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM1),                       
+//             DISP=SHR                                                         
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM2),                       
+//             DISP=SHR                                                         
+//*===================================================================+         
+//* S020 : SORT SPECIAL NPA SPLIT FILE BY OLD NPA NXX AND LINE (A)    +         
+//*===================================================================+         
+//S020     EXEC PGM=SORT,REGION=&REG,PARM='FILSZ=&FSIZE2',                      
+//             COND=&COND020                                                    
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSOUC   DD  SYSOUT=&CLASSA                                                   
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&CLASSD                                                   
+//SORTIN   DD  DSN=DC08&RMTHOST..PFCG0.NPASPECL(&GDG0),                         
+//             DISP=OLD                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..IFC82.NPASPECL,                                
+//             DISP=(,CATLG,DELETE),                                            
+//             UNIT=&UNITD,                                                     
+//             RECFM=FB,                                                        
+//             LRECL=13,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS,                                                        
+//             SPACE=(13,(8,8),RLSE),                                           
+//             AVGREC=K                                                         
+//*                                                                             
+//STATOUT  DD  SYSOUT=&CLASSA                                                   
+//$ORTPARM DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM1),                       
+//             DISP=SHR                                                         
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM4),                       
+//             DISP=SHR                                                         
+//*===================================================================+         
+//* S030 : ADJUST ALL ACCOUNT NUMBERS TO NEW NPA DURING NPA SPLIT     +         
+//*        PGM=DC08C821                                               +         
+//*===================================================================+         
+//S030     EXEC PGM=&PRG030,                                                    
+//             COND=&COND030                                                    
+//STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,                                  
+//             DISP=SHR                                                         
+//         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,                                  
+//             DISP=SHR                                                         
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSOUC   DD  SYSOUT=&CLASSA                                                   
+//SYSUDUMP DD  SYSOUT=&CLASSD                                                   
+//INBILL   DD  DSN=DC08&RMTHOST..PFC81.MONTHREV(&GDG0),                         
+//             DISP=OLD                                                         
+//         DD  DSN=DC08&RMTHOST..PFC82.RECIRC(&GDG0),                           
+//             DISP=OLD                                                         
+//         DD  &DUMMY.DSN=DC08&RMTHOST..PFC80.MONTHREV(&GDG0),                  
+//             DISP=OLD,                                                        
+//             UNIT=AFF=INBILL                                                  
+//NPASPLIT DD  DSN=DC08&RMTHOST..IFC82.NPASPLIT,                                
+//             DISP=(OLD,PASS)                                                  
+//NPASPECL DD  DSN=DC08&RMTHOST..IFC82.NPASPECL,                                
+//             DISP=(OLD,PASS)                                                  
+//OUTBILL  DD  DSN=DC08&RMTHOST..IFC82.BILLFILE,                                
+//             DISP=(,CATLG,DELETE),                                            
+//             UNIT=&UNITT,                                                     
+//             VOL=(,,,10),                                                     
+//             RECFM=FB,                                                        
+//             LRECL=337,                                                       
+//             BLKSIZE=0,                                                       
+//             DSORG=PS,                                                        
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS                                               
+//*===================================================================+         
+//* S040 : SORT BILL FILE BY CRIS ACCOUNT NUMBER                      +         
+//*===================================================================+         
+//S040     EXEC PGM=SORT,REGION=&REG,PARM='FILSZ=&FSIZE3',                      
+//             COND=&COND040                                                    
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSOUC   DD  SYSOUT=&CLASSA                                                   
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&CLASSD                                                   
+//SORTIN   DD  DSN=DC08&RMTHOST..IFC82.BILLFILE,                                
+//             DISP=OLD                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..IFC82.BILLSORT,                                
+//             DISP=(,CATLG,DELETE),                                            
+//             UNIT=&UNITT,                                                     
+//             VOL=(,,,10),                                                     
+//             RECFM=FB,                                                        
+//             LRECL=337,                                                       
+//             BLKSIZE=0,                                                       
+//             DSORG=PS,                                                        
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS                                               
+//*                                                                             
+//STATOUT  DD  SYSOUT=&CLASSA                                                   
+//$ORTPARM DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM1),                       
+//             DISP=SHR                                                         
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(&SRTPARM3),                       
+//             DISP=SHR                                                         
+//*===================================================================+         
+//* S050 : SPLIT BILLING FILE INTO RESIDENTIAL AND BUSINESS FILES,    +         
+//*        ADDING SOME FIELDS FROM ACCOUNT FILE.                      +         
+//*        PGM=DC08C822                                               +         
+//*===================================================================+         
+//S050     EXEC PGM=&PRG050,                                                    
+//             COND=&COND050                                                    
+//STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,                                  
+//             DISP=SHR                                                         
+//         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,                                  
+//             DISP=SHR                                                         
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSOUC   DD  SYSOUT=&CLASSA                                                   
+//SYSUDUMP DD  SYSOUT=&CLASSD                                                   
+//BILLFILE DD  DSN=DC08&RMTHOST..IFC82.BILLSORT,                                
+//             DISP=OLD                                                         
+//ACCTBILL DD  DSN=DC08&RMTHOST..PFC01.ACCTBILL(0),                             
+//             DISP=OLD                                                         
+//RECIRC   DD  DSN=DC08&RMTHOST..PFC82.RECIRC(&GDG2),                           
+//             DISP=(,CATLG,DELETE),                                            
+//             UNIT=&UNITD,                                                     
+//             RECFM=FB,                                                        
+//             LRECL=337,                                                       
+//             BLKSIZE=0,                                                       
+//             DSORG=PS,                                                        
+//             SPACE=(337,(10,10),RLSE),                                        
+//             AVGREC=K                                                         
+//BBILLIE  DD  DSN=DC08&RMTHOST..PFC82.BBILLIE(&GDG2),                          
+//             DISP=(,CATLG,DELETE),                                            
+//             UNIT=&UNITT,                                                     
+//             RECFM=FB,                                                        
+//             LRECL=362,                                                       
+//             BLKSIZE=0,                                                       
+//             DSORG=PS,                                                        
+//             RETPD=&TRETPD,                                                   
+//             DATACLAS=&DATACLAS                                               
+//RBILLIE  DD  DSN=DC08&RMTHOST..PFC82.RBILLIE(&GDG2),                          
+//             DISP=(,CATLG,DELETE),                                            
+//             UNIT=&UNITT,                                                     
+//             VOL=(,,,10),                                                     
+//             RECFM=FB,                                                        
+//             LRECL=374,                                                       
+//             BLKSIZE=0,                                                       
+//             DSORG=PS,                                                        
+//             RETPD=&TRETPD,                                                   
+//             DATACLAS=&DATACLAS                                               
+//*                                                                             
+//*===================================================================+         
+//* S999 : CLEAN UP                                                   +         
+//*===================================================================+         
+//S999     EXEC PGM=IEFBR14,                                                    
+//             COND=&COND999                                                    
+//DD1      DD  DSN=DC08&RMTHOST..IFC82.NPASPLIT,                                
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD2      DD  DSN=DC08&RMTHOST..IFC82.NPASPECL,                                
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD3      DD  DSN=DC08&RMTHOST..IFC82.BILLFILE,                                
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD4      DD  DSN=DC08&RMTHOST..IFC82.BILLSORT,                                
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+  

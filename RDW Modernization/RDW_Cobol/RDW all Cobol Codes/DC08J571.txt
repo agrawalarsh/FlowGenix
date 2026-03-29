@@ -1,0 +1,622 @@
+                                                                        10/19/09
+                                                                        DC08J571
+                                                                           LV018
+00001  IDENTIFICATION DIVISION.                                         10/19/09
+00002  PROGRAM-ID.    DC08J571.                                         DC08J571
+00003  AUTHOR.  LORI BASS.                                                 LV018
+00004  INSTALLATION.  BELLSOUTH TELE.                                   DC08J571
+00005  DATE-WRITTEN.  AUG 2002.                                         DC08J571
+00006  DATE-COMPILED.                                                   DC08J571
+00007                                                                   DC08J571
+00008 ********************* N O T I C E ****************************    DC08J571
+00009 **    NOT FOR DISCLOSURE OUTSIDE THE BELLSOUTH COMPANIES    **    DC08J571
+00010 **************************************************************    DC08J571
+00011 **************************************************************    DC08J571
+00012 * OBJECTIVES:  SEND EMAIL MESSAGES FOR COMPLETED/ERROR       *    DC08J571
+00013 *              ACP RECORDS                                   *    DC08J571
+00014 *                                                            *    DC08J571
+00015 * INPUT:  DC08D.PFJ57.ACPEMAIL                               *    DC08J571
+00016 *                                                            *    DC08J571
+00017 * OUTPUT: DC08D.PFJ57.CUIDFILE                               *    DC08J571
+00018 *         DC08D.PFJ57.MSGFILE                                *    DC08J571
+00019 *                                                            *    DC08J571
+00020 * NOTE: THIS PROGRAM USES THE SUBROUTINE SN01ADA TO          *    DC08J571
+00021 *       DYNAMICALLY ALLOCATE AND DEALLOCATE THE CUIDFILE     *    DC08J571
+00022 *       AND THE MSGFILE DATA SETS USED BY THE SUBROUTINE     *    DC08J571
+00023 *       SN07OM3 WHICH SENDS EACH EMAIL MESSAGE.              *    DC08J571
+00024 *       THESE TWO DATA SETS ARE NOT REFERENCED IN THE JCL    *    DC08J571
+00025 *       BUT MUST ALREADY EXIST ON THE MAINFRAME BEFORE THIS  *    DC08J571
+00026 *       PROGRAM IS EXECUTED. AT THE END OF PROGRAM EXECUTION *    DC08J571
+00027 *       THESE DATA SETS CONTAIN THE INFORMATION FROM THE     *    DC08J571
+00028 *       LAST EMAIL MESSAGE SENT.  DOCUMENTATION ON HOW TO    *    DC08J571
+00029 *       USE PROCEDURES SN01ADA AND SN07OM3 CAN BE FOUND ON   *    DC08J571
+00030 *       THE MVS PROGRAMMER SUPPORT WEBSITE:                  *    DC08J571
+00031 *  HTTP://TE.BST.BLS.COM/~MAINFRME/PGMRSUPT/STDFRAME.HTM     *    DC08J571
+00032 **************************************************************    DC08J571
+00033 *------------------------------------------------------------*    DC08J571
+00034 * CHANGES:                                                   *    DC08J571
+00035 *                                                            *    DC08J571
+00036 **************************************************************    DC08J571
+00037  ENVIRONMENT DIVISION.                                            DC08J571
+00038  CONFIGURATION SECTION.                                           DC08J571
+00039  OBJECT-COMPUTER. IBM-370.                                        DC08J571
+00040  INPUT-OUTPUT SECTION.                                            DC08J571
+00041  FILE-CONTROL.                                                    DC08J571
+00042      SELECT I-EMAIL-FILE ASSIGN TO  ACPEMAIL.                     DC08J571
+00043      SELECT O-CUID-FILE  ASSIGN TO  CUIDFILE.                     DC08J571
+00044      SELECT O-MSG-FILE   ASSIGN TO  MSGFILE.                      DC08J571
+00045                                                                   DC08J571
+00046  DATA DIVISION.                                                   DC08J571
+00047  FILE SECTION.                                                    DC08J571
+00048                                                                   DC08J571
+00049 ***************                                                   DC08J571
+00050 * INPUT FILES *                                                   DC08J571
+00051 ***************                                                   DC08J571
+00052                                                                   DC08J571
+00053  FD  I-EMAIL-FILE                                                 DC08J571
+00054      LABEL RECORDS ARE STANDARD                                   DC08J571
+00055      RECORDING MODE IS F                                          DC08J571
+00056      DATA RECORD IS I-EMAIL-REC.                                  DC08J571
+00057                                                                   DC08J571
+00058  01  I-EMAIL-REC                 PIC X(124).                      DC08J571
+00059                                                                   DC08J571
+00060 ****************                                                  DC08J571
+00061 * OUTPUT FILES *                                                  DC08J571
+00062 ****************                                                  DC08J571
+00063                                                                   DC08J571
+00064  FD  O-CUID-FILE                                                  DC08J571
+00065      RECORDING MODE IS F                                          DC08J571
+00066      LABEL RECORDS ARE STANDARD                                   DC08J571
+00067      BLOCK CONTAINS 0 RECORDS                                     DC08J571
+00068      DATA RECORD IS O-CUID-REC.                                   DC08J571
+00069                                                                   DC08J571
+00070  01  O-CUID-REC                  PIC X(80).                       DC08J571
+00071                                                                   DC08J571
+00072  FD  O-MSG-FILE                                                   DC08J571
+00073      RECORDING MODE IS F                                          DC08J571
+00074      LABEL RECORDS ARE STANDARD                                   DC08J571
+00075      BLOCK CONTAINS 0 RECORDS                                     DC08J571
+00076      DATA RECORD IS O-MSG-REC.                                    DC08J571
+00077                                                                   DC08J571
+00078  01  O-MSG-REC                   PIC X(80).                       DC08J571
+00079                                                                   DC08J571
+00080  EJECT                                                            DC08J571
+00081  WORKING-STORAGE SECTION.                                         DC08J571
+00082                                                                   DC08J571
+00083  01  FILLER                              PIC X(27) VALUE          DC08J571
+00084             'WORKING STORAGE STARTS HERE'.                        DC08J571
+00085                                                                   DC08J571
+00086 **************************************************************    DC08J571
+00087 ***                   INDICATORS                           ***    DC08J571
+00088 **************************************************************    DC08J571
+00089  01  WS010-EMAIL-EOF-IND                 PIC X(1)  VALUE 'N'.     DC08J571
+00090      88  WS010-EMAIL-EOF                           VALUE 'Y'.     DC08J571
+00091                                                                   DC08J571
+00092  01  WS010-STATUS-CHG-IND                PIC X(1)  VALUE 'N'.     DC08J571
+00093      88  WS010-STATUS-CHANGE                       VALUE 'Y'.     DC08J571
+00094                                                                   DC08J571
+00095 **************************************************************    DC08J571
+00096 ***                    COUNTERS                            ***    DC08J571
+00097 **************************************************************    DC08J571
+00098  01  WS020-TOTAL                     PIC 9(9) VALUE 000000000.    DC08J571
+00099  01  WS020-DISPLAY                   PIC 9(9) VALUE 000000000.    DC08J571
+00100  01  WS020-NOT-DISPLAY               PIC 9(9) VALUE 000000000.    DC08J571
+00101                                                                   DC08J571
+00102 **************************************************************    DC08J571
+00103 ***                    STORAGE AREAS                       ***    DC08J571
+00104 **************************************************************    DC08J571
+00105  01  WS030-HOLD-SORT-KEY.                                         DC08J571
+00106      05  WS030-HOLD-EMAIL-ADDRESS     PIC X(45).                  DC08J571
+00107      05  WS030-HOLD-STATUS            PIC X(1).                   DC08J571
+00108                                                                   DC08J571
+00109  01  WS030-CURR-SORT-KEY.                                         DC08J571
+00110      05  WS030-CURR-EMAIL-ADDRESS     PIC X(45).                  DC08J571
+00111      05  WS030-CURR-STATUS            PIC X(1).                   DC08J571
+00112                                                                   DC08J571
+00113  01  WS030-STAT-DATE                  PIC 9(9).                   DC08J571
+00114                                                                   DC08J571
+00115 **************************************************************    DC08J571
+00116 ***              EMAIL PARM AREA                           ***    DC08J571
+00117 **************************************************************    DC08J571
+00118  01  SN07OM3               PIC X(8)  VALUE 'SN07OM3'.             DC08J571
+00119                                                                   DC08J571
+00120  01  SN07OM3-PARM-AREA.                                           DC08J571
+00121      05  PARM-LENGTH                  PIC 9(4) COMP.              DC08J571
+00122      05  OM3-PARMS.                                               DC08J571
+00123          10 CUID-PARM                 PIC X(16)                   DC08J571
+00124             VALUE 'CUID=DD:CUIDFILE'.                             DC08J571
+00125          10 FILLER                    PIC X(1)                    DC08J571
+00126             VALUE ','.                                            DC08J571
+00127          10 FILLER                    PIC X(4)                    DC08J571
+00128             VALUE 'DSN='.                                         DC08J571
+00129          10 DSN-PARM                  PIC X(44)                   DC08J571
+00130             VALUE 'DC08D.PFJ57.MSGFILE'.                          DC08J571
+00131          10 FILLER                    PIC X(1)                    DC08J571
+00132             VALUE ','.                                            DC08J571
+00133          10 FILLER                    PIC X(8)                    DC08J571
+00134             VALUE 'SUBJECT='.                                     DC08J571
+00135          10 SUBJ-PARM                 PIC X(27)                   DC08J571
+00136             VALUE SPACES.                                         DC08J571
+00137          10 FILLER                    PIC X(1)                    DC08J571
+00138             VALUE ','.                                            DC08J571
+00139          10 FROM-PARM                 PIC X(23)                   DC08J571
+00140             VALUE 'FROM=WCO.DEV@ATT.COM'.                         DC08J571
+00141                                                                   DC08J571
+00142  01  SUBJECT-ERRORS.                                              DC08J571
+00143      05  FILLER                       PIC X(27)                   DC08J571
+00144          VALUE 'MABS ACP COMMITMENT ERRORS '.                     DC08J571
+00145                                                                   DC08J571
+00146  01  SUBJECT-COMPLETE.                                            DC08J571
+00147      05  FILLER                       PIC X(27)                   DC08J571
+00148          VALUE 'MABS ACP COMMIT COMPLETIONS'.                     DC08J571
+00149                                                                   DC08J571
+00150 **************************************************************    DC08J571
+00151 ***       DYNAMIC FILE ALLOCATION AREA                     ***    DC08J571
+00152 **************************************************************    DC08J571
+00153  01  PROGRAM-HOLD-AREAS.                                          DC08J571
+00154      05  CUIDFILE          PIC X(8)  VALUE 'CUIDFILE'.            DC08J571
+00155      05  MSGFILE           PIC X(8)  VALUE 'MSGFILE'.             DC08J571
+00156      05  DDNAME            PIC X(8)  VALUE SPACES.                DC08J571
+00157      05  DATASETNAME       PIC X(44) VALUE SPACES.                DC08J571
+00158                                                                   DC08J571
+00159  01  CUIDFILE-DSN.                                                DC08J571
+00160      05  FILLER            PIC X(44)                              DC08J571
+00161          VALUE 'DC08D.PFJ57.CUIDFILE'.                            DC08J571
+00162                                                                   DC08J571
+00163  01  MSGFILE-DSN.                                                 DC08J571
+00164      05  FILLER            PIC X(44)                              DC08J571
+00165          VALUE 'DC08D.PFJ57.MSGFILE'.                             DC08J571
+00166                                                                   DC08J571
+00167  01  SN01ADA               PIC X(8)  VALUE 'SN01ADA'.             DC08J571
+00168                                                                   DC08J571
+00169  01  REQUEST-BLOCK.                                               DC08J571
+00170      COPY SN01ADA1.                                               DC08J571
+00171                                                                   DC08J571
+00172  01  DSNAME-ALLOCATION-BLOCK.                                     DC08J571
+00173      COPY SN01ADA2.                                               DC08J571
+00174                                                                   DC08J571
+00175  01  DEALLOCATION-BLOCK.                                          DC08J571
+00176      COPY SN01ADA4.                                               DC08J571
+00177                                                                   DC08J571
+00178 **************************************************************    DC08J571
+00179 ***              INPUT RECORD                              ***    DC08J571
+00180 **************************************************************    DC08J571
+00181  01  ACP-EMAIL-RECORD.                                            DC08J571
+00182      05  IN-EMAIL-ADDRESS             PIC X(45).                  DC08J571
+00183      05  IN-STATUS-IND                PIC X(1).                   DC08J571
+00184      05  IN-MABS-GAC                  PIC X(3).                   DC08J571
+00185      05  IN-PLAN-TYPE                 PIC X(4).                   DC08J571
+00186      05  IN-PLAN-NUMBER               PIC X(7).                   DC08J571
+00187      05  IN-OLD-COMMITMENT            PIC X(7).                   DC08J571
+00188      05  IN-NEW-COMMITMENT            PIC X(7).                   DC08J571
+00189      05  IN-RAO                       PIC X(3).                   DC08J571
+00190      05  IN-CUID                      PIC X(7).                   DC08J571
+00191      05  IN-ERROR-MESSAGE             PIC X(44).                  DC08J571
+00192                                                                   DC08J571
+00193 **************************************************************    DC08J571
+00194 ***             OUTPUT RECORDS                             ***    DC08J571
+00195 **************************************************************    DC08J571
+00196  01  TITLE-COMPLETE.                                              DC08J571
+00197      05  FILLER                       PIC X(37)                   DC08J571
+00198          VALUE 'ACP COMMITMENT COMPLETED TRANSACTIONS'.           DC08J571
+00199                                                                   DC08J571
+00200  01  TITLE-ERRORS.                                                DC08J571
+00201      05  FILLER                       PIC X(37)                   DC08J571
+00202          VALUE 'ACP COMMITMENT ERRORED TRANSACTIONS  '.           DC08J571
+00203                                                                   DC08J571
+00204  01  OUT-EMAIL-ADDR-REC.                                          DC08J571
+00205      05  OUT-EMAIL-ADDRESS       PIC X(45).                       DC08J571
+00206      05  FILLER                  PIC X(35) VALUE SPACES.          DC08J571
+00207                                                                   DC08J571
+00208  01  OUT-EMAIL-MSG-HDR-1.                                         DC08J571
+00209      05  MSG-MONTH               PIC X(2).                        DC08J571
+00210      05  FILLER                  PIC X(1)  VALUE '/'.             DC08J571
+00211      05  MSG-DAY                 PIC X(2).                        DC08J571
+00212      05  FILLER                  PIC X(1)  VALUE '/'.             DC08J571
+00213      05  MSG-YEAR                PIC X(4).                        DC08J571
+00214      05  FILLER                  PIC X(15) VALUE SPACES.          DC08J571
+00215      05  MSG-TITLE               PIC X(37).                       DC08J571
+00216      05  FILLER                  PIC X(24) VALUE SPACES.          DC08J571
+00217                                                                   DC08J571
+00218  01  OUT-EMAIL-MSG-HDR-2.                                         DC08J571
+00219      05  FILLER                  PIC X(21) VALUE SPACES.          DC08J571
+00220      05  FILLER                  PIC X(4)  VALUE 'PLAN'.          DC08J571
+00221      05  FILLER                  PIC X(5)  VALUE SPACES.          DC08J571
+00222      05  FILLER                  PIC X(6)  VALUE ' PLAN '.        DC08J571
+00223      05  FILLER                  PIC X(6)  VALUE SPACES.          DC08J571
+00224      05  FILLER                  PIC X(10) VALUE '   OLD    '.    DC08J571
+00225      05  FILLER                  PIC X(5)  VALUE SPACES.          DC08J571
+00226      05  FILLER                  PIC X(10) VALUE '   NEW    '.    DC08J571
+00227      05  FILLER                  PIC X(13) VALUE SPACES.          DC08J571
+00228                                                                   DC08J571
+00229  01  OUT-EMAIL-MSG-HDR-3.                                         DC08J571
+00230      05  FILLER                  PIC X(13) VALUE SPACES.          DC08J571
+00231      05  FILLER                  PIC X(3)  VALUE 'GAC'.           DC08J571
+00232      05  FILLER                  PIC X(5)  VALUE SPACES.          DC08J571
+00233      05  FILLER                  PIC X(4)  VALUE 'TYPE'.          DC08J571
+00234      05  FILLER                  PIC X(5)  VALUE SPACES.          DC08J571
+00235      05  FILLER                  PIC X(7)  VALUE 'NUMBER '.       DC08J571
+00236      05  FILLER                  PIC X(5)  VALUE SPACES.          DC08J571
+00237      05  FILLER                  PIC X(10) VALUE 'COMMITMENT'.    DC08J571
+00238      05  FILLER                  PIC X(5)  VALUE SPACES.          DC08J571
+00239      05  FILLER                  PIC X(10) VALUE 'COMMITMENT'.    DC08J571
+00240      05  FILLER                  PIC X(13) VALUE SPACES.          DC08J571
+00241                                                                   DC08J571
+00242  01  OUT-EMAIL-MSG-HDR-4.                                         DC08J571
+00243      05  FILLER                  PIC X(13) VALUE SPACES.          DC08J571
+00244      05  FILLER                  PIC X(3)  VALUE '---'.           DC08J571
+00245      05  FILLER                  PIC X(5)  VALUE SPACES.          DC08J571
+00246      05  FILLER                  PIC X(4)  VALUE '----'.          DC08J571
+00247      05  FILLER                  PIC X(5)  VALUE SPACES.          DC08J571
+00248      05  FILLER                  PIC X(7)  VALUE '-------'.       DC08J571
+00249      05  FILLER                  PIC X(5)  VALUE SPACES.          DC08J571
+00250      05  FILLER                  PIC X(10) VALUE '----------'.    DC08J571
+00251      05  FILLER                  PIC X(5)  VALUE SPACES.          DC08J571
+00252      05  FILLER                  PIC X(10) VALUE '----------'.    DC08J571
+00253      05  FILLER                  PIC X(13) VALUE SPACES.          DC08J571
+00254                                                                   DC08J571
+00255  01  OUT-EMAIL-MSG-REC-1.                                         DC08J571
+00256      05  FILLER                  PIC X(13) VALUE SPACES.          DC08J571
+00257      05  OUT-MABS-GAC            PIC X(3).                        DC08J571
+00258      05  FILLER                  PIC X(5)  VALUE SPACES.          DC08J571
+00259      05  OUT-PLAN-TYPE           PIC X(4).                        DC08J571
+00260      05  FILLER                  PIC X(5)  VALUE SPACES.          DC08J571
+00261      05  OUT-PLAN-NUMBER         PIC X(7).                        DC08J571
+00262      05  FILLER                  PIC X(6)  VALUE SPACES.          DC08J571
+00263      05  OUT-OLD-COMMITMENT      PIC Z,ZZZ,ZZ9.                   DC08J571
+00264      05  FILLER                  PIC X(6)  VALUE SPACES.          DC08J571
+00265      05  OUT-NEW-COMMITMENT      PIC Z,ZZZ,ZZ9.                   DC08J571
+00266      05  FILLER                  PIC X(12) VALUE SPACES.          DC08J571
+00267                                                                   DC08J571
+00268  01  OUT-EMAIL-ERR-HDR-2.                                         DC08J571
+00269      05  FILLER                  PIC X(5)  VALUE SPACES.          DC08J571
+00270      05  FILLER                  PIC X(4)  VALUE 'PLAN'.          DC08J571
+00271      05  FILLER                  PIC X(2)  VALUE SPACES.          DC08J571
+00272      05  FILLER                  PIC X(7)  VALUE ' PLAN '.        DC08J571
+00273      05  FILLER                  PIC X(2)  VALUE SPACES.          DC08J571
+00274      05  FILLER                  PIC X(7)  VALUE '  OLD  '.       DC08J571
+00275      05  FILLER                  PIC X(2)  VALUE SPACES.          DC08J571
+00276      05  FILLER                  PIC X(7)  VALUE '  NEW  '.       DC08J571
+00277      05  FILLER                  PIC X(44) VALUE SPACES.          DC08J571
+00278                                                                   DC08J571
+00279  01  OUT-EMAIL-ERR-HDR-3.                                         DC08J571
+00280      05  FILLER                  PIC X(3)  VALUE 'GAC'.           DC08J571
+00281      05  FILLER                  PIC X(2)  VALUE SPACES.          DC08J571
+00282      05  FILLER                  PIC X(4)  VALUE 'TYPE'.          DC08J571
+00283      05  FILLER                  PIC X(2)  VALUE SPACES.          DC08J571
+00284      05  FILLER                  PIC X(7)  VALUE 'NUMBER '.       DC08J571
+00285      05  FILLER                  PIC X(2)  VALUE SPACES.          DC08J571
+00286      05  FILLER                  PIC X(7)  VALUE 'COMMIT '.       DC08J571
+00287      05  FILLER                  PIC X(2)  VALUE SPACES.          DC08J571
+00288      05  FILLER                  PIC X(7)  VALUE 'COMMIT '.       DC08J571
+00289      05  FILLER                  PIC X(2)  VALUE SPACES.          DC08J571
+00290      05  FILLER                  PIC X(13) VALUE 'ERROR MESSAGE'. DC08J571
+00291      05  FILLER                  PIC X(31) VALUE SPACES.          DC08J571
+00292                                                                   DC08J571
+00293  01  OUT-EMAIL-ERR-HDR-4.                                         DC08J571
+00294      05  FILLER                  PIC X(3)  VALUE '---'.           DC08J571
+00295      05  FILLER                  PIC X(2)  VALUE SPACES.          DC08J571
+00296      05  FILLER                  PIC X(4)  VALUE '----'.          DC08J571
+00297      05  FILLER                  PIC X(2)  VALUE SPACES.          DC08J571
+00298      05  FILLER                  PIC X(7)  VALUE '-------'.       DC08J571
+00299      05  FILLER                  PIC X(2)  VALUE SPACES.          DC08J571
+00300      05  FILLER                  PIC X(7)  VALUE '-------'.       DC08J571
+00301      05  FILLER                  PIC X(2)  VALUE SPACES.          DC08J571
+00302      05  FILLER                  PIC X(7)  VALUE '-------'.       DC08J571
+00303      05  FILLER                  PIC X(2)  VALUE SPACES.          DC08J571
+00304      05  FILLER                  PIC X(44) VALUE ALL '-'.         DC08J571
+00305                                                                   DC08J571
+00306  01  OUT-EMAIL-ERR-REC-1.                                         DC08J571
+00307      05  OUT-ERR-MABS-GAC        PIC X(3).                        DC08J571
+00308      05  FILLER                  PIC X(2)  VALUE SPACES.          DC08J571
+00309      05  OUT-ERR-PLAN-TYPE       PIC X(4).                        DC08J571
+00310      05  FILLER                  PIC X(2)  VALUE SPACES.          DC08J571
+00311      05  OUT-ERR-PLAN-NUMBER     PIC X(7).                        DC08J571
+00312      05  FILLER                  PIC X(2)  VALUE SPACES.          DC08J571
+00313      05  OUT-ERR-OLD-COMMITMENT  PIC X(7).                        DC08J571
+00314      05  FILLER                  PIC X(2)  VALUE SPACES.          DC08J571
+00315      05  OUT-ERR-NEW-COMMITMENT  PIC X(7).                        DC08J571
+00316      05  FILLER                  PIC X(2)  VALUE SPACES.          DC08J571
+00317      05  OUT-ERROR-MESSAGE       PIC X(44).                       DC08J571
+00318                                                                   DC08J571
+00319  01  OUT-EMAIL-MSG-BLANK-LINE.                                    DC08J571
+00320      05  FILLER                  PIC X(160) VALUE SPACES.         DC08J571
+00321                                                                   DC08J571
+00322  01  OUT-EMAIL-SUM1.                                              DC08J571
+00323      05  FILLER                  PIC X(21)                        DC08J571
+00324          VALUE 'TOTAL RECORDS:     '.                             DC08J571
+00325      05  WS040-TOTAL             PIC ZZZ,ZZZ,ZZ9.                 DC08J571
+00326      05  FILLER                  PIC X(48) VALUE SPACES.          DC08J571
+00327                                                                   DC08J571
+00328  01  OUT-EMAIL-SUM2.                                              DC08J571
+00329      05  FILLER                  PIC X(21)                        DC08J571
+00330          VALUE 'TOTAL DISPLAYED:   '.                             DC08J571
+00331      05  WS040-DISPLAY           PIC ZZZ,ZZZ,ZZ9.                 DC08J571
+00332      05  FILLER                  PIC X(48) VALUE SPACES.          DC08J571
+00333                                                                   DC08J571
+00334  01  OUT-EMAIL-SUM3.                                              DC08J571
+00335      05  FILLER                  PIC X(21)                        DC08J571
+00336          VALUE 'TOTAL NOT DISPLAYED: '.                           DC08J571
+00337      05  WS040-NOT-DISPLAY       PIC ZZZ,ZZZ,ZZ9.                 DC08J571
+00338      05  FILLER                  PIC X(48) VALUE SPACES.          DC08J571
+00339                                                                   DC08J571
+00340  01  OUT-EMAIL-SUM4.                                              DC08J571
+00341      05  FILLER                  PIC X(42)                        DC08J571
+00342          VALUE 'REFER TO ACAD ONLINE FOR COMPLETE DETAILS.'.      DC08J571
+00343      05  FILLER                  PIC X(38) VALUE SPACES.          DC08J571
+00344                                                                   DC08J571
+00345 **************************************************************    DC08J571
+00346 ***                  PROCESSING DATA                       ***    DC08J571
+00347 **************************************************************    DC08J571
+00348  01  SN01APD                    PIC X(8)  VALUE 'SN01APD '.       DC08J571
+00349  01  SN01APD-AREA.                                                DC08J571
+00350      COPY SN01APD.                                                DC08J571
+00351                                                                   DC08J571
+00352  EJECT                                                            DC08J571
+00353  PROCEDURE DIVISION.                                              DC08J571
+00354                                                                   DC08J571
+00355 ******************************************************************DC08J571
+00356 ***                0000-MAIN-PROCESS                           ***DC08J571
+00357 ***                *****************                           ***DC08J571
+00358 ******************************************************************DC08J571
+00359  0000-MAIN-PROCESS.                                               DC08J571
+00360                                                                   DC08J571
+00361      PERFORM 1000-INITIAL-PROCESS.                                DC08J571
+00362                                                                   DC08J571
+00363      PERFORM 2000-PRODUCE-EMAIL-MSGS                              DC08J571
+00364          UNTIL WS010-EMAIL-EOF.                                   DC08J571
+00365                                                                   DC08J571
+00366      CLOSE I-EMAIL-FILE.                                          DC08J571
+00367                                                                   DC08J571
+00368      GOBACK.                                                      DC08J571
+00369                                                                   DC08J571
+00370 ******************************************************************DC08J571
+00371 ***                1000-INITIAL-PROCESS                        ***DC08J571
+00372 ***                ********************                        ***DC08J571
+00373 ******************************************************************DC08J571
+00374  1000-INITIAL-PROCESS.                                            DC08J571
+00375                                                                   DC08J571
+00376      OPEN INPUT  I-EMAIL-FILE.                                    DC08J571
+00377                                                                   DC08J571
+00378      CALL SN01APD USING SN01APD-AREA.                             DC08J571
+00379      MOVE PD-EXT-CALENDAR-DATE  TO  WS030-STAT-DATE.              DC08J571
+00380      MOVE WS030-STAT-DATE(2:2)  TO  MSG-MONTH.                    DC08J571
+00381      MOVE WS030-STAT-DATE(4:2)  TO  MSG-DAY.                      DC08J571
+00382      MOVE WS030-STAT-DATE(6:4)  TO  MSG-YEAR.                     DC08J571
+00383                                                                   DC08J571
+00384      PERFORM 1100-GET-EMAIL-REC.                                  DC08J571
+00385                                                                   DC08J571
+00386 ******************************************************************DC08J571
+00387 ***                1100-GET-EMAIL-REC                          ***DC08J571
+00388 ***                ******************                          ***DC08J571
+00389 ******************************************************************DC08J571
+00390  1100-GET-EMAIL-REC.                                              DC08J571
+00391                                                                   DC08J571
+00392      READ I-EMAIL-FILE                                            DC08J571
+00393         INTO ACP-EMAIL-RECORD                                     DC08J571
+00394             AT END                                                DC08J571
+00395                MOVE 'Y' TO WS010-EMAIL-EOF-IND.                   DC08J571
+00396                                                                   DC08J571
+00397      IF NOT WS010-EMAIL-EOF                                       DC08J571
+00398          MOVE IN-EMAIL-ADDRESS TO WS030-CURR-EMAIL-ADDRESS        DC08J571
+00399          MOVE IN-STATUS-IND    TO WS030-CURR-STATUS               DC08J571
+00400      END-IF.                                                      DC08J571
+00401                                                                   DC08J571
+00402 ******************************************************************DC08J571
+00403 ***                2000-PRODUCE-EMAIL-MSGS                     ***DC08J571
+00404 ***                ***********************                     ***DC08J571
+00405 ******************************************************************DC08J571
+00406  2000-PRODUCE-EMAIL-MSGS.                                         DC08J571
+00407                                                                   DC08J571
+00408      IF NOT WS010-EMAIL-EOF                                       DC08J571
+00409          MOVE IN-EMAIL-ADDRESS TO WS030-HOLD-EMAIL-ADDRESS        DC08J571
+00410          MOVE IN-STATUS-IND    TO WS030-HOLD-STATUS               DC08J571
+00411      END-IF.                                                      DC08J571
+00412                                                                   DC08J571
+00413      PERFORM 2100-ALLOC-OPEN-FILES.                               DC08J571
+00414                                                                   DC08J571
+00415      PERFORM 2200-WRITE-EMAIL-ADDRESS.                            DC08J571
+00416                                                                   DC08J571
+00417      PERFORM 2300-WRITE-EMAIL-MSG                                 DC08J571
+00418         UNTIL WS010-STATUS-CHANGE OR WS010-EMAIL-EOF.             DC08J571
+00419                                                                   DC08J571
+00420      MOVE WS020-TOTAL        TO  WS040-TOTAL.                     DC08J571
+00421      MOVE WS020-DISPLAY      TO  WS040-DISPLAY.                   DC08J571
+00422      MOVE WS020-NOT-DISPLAY  TO  WS040-NOT-DISPLAY.               DC08J571
+00423      WRITE O-MSG-REC FROM OUT-EMAIL-MSG-BLANK-LINE.               DC08J571
+00424      WRITE O-MSG-REC FROM OUT-EMAIL-MSG-BLANK-LINE.               DC08J571
+00425      WRITE O-MSG-REC FROM OUT-EMAIL-MSG-BLANK-LINE.               DC08J571
+00426      WRITE O-MSG-REC FROM OUT-EMAIL-SUM1.                         DC08J571
+00427      WRITE O-MSG-REC FROM OUT-EMAIL-SUM2.                         DC08J571
+00428      WRITE O-MSG-REC FROM OUT-EMAIL-SUM3.                         DC08J571
+00429      IF WS020-NOT-DISPLAY > 0                                     DC08J571
+00430         WRITE O-MSG-REC FROM OUT-EMAIL-SUM4                       DC08J571
+00431      END-IF.                                                      DC08J571
+00432                                                                   DC08J571
+00433      PERFORM 2400-SEND-EMAIL-MSG.                                 DC08J571
+00434                                                                   DC08J571
+00435      MOVE 'N' TO WS010-STATUS-CHG-IND.                            DC08J571
+00436      MOVE ZEROES  TO  WS020-TOTAL.                                DC08J571
+00437      MOVE ZEROES  TO  WS020-DISPLAY.                              DC08J571
+00438      MOVE ZEROES  TO  WS020-NOT-DISPLAY.                          DC08J571
+00439                                                                   DC08J571
+00440 ******************************************************************DC08J571
+00441 ***                2100-ALLOC-OPEN-FILES                       ***DC08J571
+00442 ***                *********************                       ***DC08J571
+00443 ******************************************************************DC08J571
+00444  2100-ALLOC-OPEN-FILES.                                           DC08J571
+00445                                                                   DC08J571
+00446      MOVE CUIDFILE         TO DDNAME.                             DC08J571
+00447      MOVE CUIDFILE-DSN     TO DATASETNAME.                        DC08J571
+00448      PERFORM 2150-ALLOCATE-FILE.                                  DC08J571
+00449                                                                   DC08J571
+00450      MOVE MSGFILE          TO DDNAME.                             DC08J571
+00451      MOVE MSGFILE-DSN      TO DATASETNAME.                        DC08J571
+00452      PERFORM 2150-ALLOCATE-FILE.                                  DC08J571
+00453                                                                   DC08J571
+00454      OPEN OUTPUT O-CUID-FILE,                                     DC08J571
+00455                  O-MSG-FILE.                                      DC08J571
+00456                                                                   DC08J571
+00457 ******************************************************************DC08J571
+00458 ***                2150-ALLOCATE-FILE                          ***DC08J571
+00459 ***                ******************                          ***DC08J571
+00460 ******************************************************************DC08J571
+00461  2150-ALLOCATE-FILE.                                              DC08J571
+00462                                                                   DC08J571
+00463 * CLEAR THE REQUEST BLOCK AND SET THE RELEASE LEVEL               DC08J571
+00464      MOVE LOW-VALUES       TO REQUEST-BLOCK.                      DC08J571
+00465      SET SRB-REL-CURRENT   TO TRUE.                               DC08J571
+00466 * INDICATE THE DSNAME ALLOCATION FUNCTION                         DC08J571
+00467      SET SRB-VRBAL         TO TRUE.                               DC08J571
+00468                                                                   DC08J571
+00469 * CLEAR THE DSNAME ALLOCATION BLOCK AND SET THE RELEASE LEVEL     DC08J571
+00470      MOVE LOW-VALUES       TO DSNAME-ALLOCATION-BLOCK.            DC08J571
+00471      SET SDA-2-REL-CURRENT TO TRUE.                               DC08J571
+00472 * SET THE DDNAME                                                  DC08J571
+00473      MOVE DDNAME           TO SDA-DDNAM.                          DC08J571
+00474 * SPECIFY DISP=SHR                                                DC08J571
+00475      SET SDA-STATS-SHR     TO TRUE.                               DC08J571
+00476 * SET THE DATA SET NAME                                           DC08J571
+00477      MOVE DATASETNAME      TO SDA-DSNAM.                          DC08J571
+00478                                                                   DC08J571
+00479 * ALLOCATE THE DATA SET                                           DC08J571
+00480      CALL SN01ADA USING REQUEST-BLOCK                             DC08J571
+00481                         DSNAME-ALLOCATION-BLOCK.                  DC08J571
+00482                                                                   DC08J571
+00483      IF RETURN-CODE NOT = ZERO                                    DC08J571
+00484         DISPLAY 'BAD RC FROM ALLOCATE CALL - RC= ', RETURN-CODE   DC08J571
+00485      END-IF.                                                      DC08J571
+00486                                                                   DC08J571
+00487 ******************************************************************DC08J571
+00488 ***                2200-WRITE-EMAIL-ADDRESS                    ***DC08J571
+00489 ***                ************************                    ***DC08J571
+00490 ******************************************************************DC08J571
+00491  2200-WRITE-EMAIL-ADDRESS.                                        DC08J571
+00492                                                                   DC08J571
+00493      MOVE IN-EMAIL-ADDRESS TO OUT-EMAIL-ADDRESS.                  DC08J571
+00494                                                                   DC08J571
+00495      WRITE O-CUID-REC FROM OUT-EMAIL-ADDR-REC.                    DC08J571
+00496                                                                   DC08J571
+00497      IF WS030-HOLD-STATUS = 'C'                                   DC08J571
+00498         MOVE TITLE-COMPLETE TO MSG-TITLE                          DC08J571
+00499         WRITE O-MSG-REC  FROM OUT-EMAIL-MSG-HDR-1                 DC08J571
+00500         WRITE O-MSG-REC  FROM OUT-EMAIL-MSG-BLANK-LINE            DC08J571
+00501         WRITE O-MSG-REC  FROM OUT-EMAIL-MSG-HDR-2                 DC08J571
+00502         WRITE O-MSG-REC  FROM OUT-EMAIL-MSG-HDR-3                 DC08J571
+00503         WRITE O-MSG-REC  FROM OUT-EMAIL-MSG-HDR-4                 DC08J571
+00504      ELSE                                                         DC08J571
+00505         MOVE TITLE-ERRORS   TO MSG-TITLE                          DC08J571
+00506         WRITE O-MSG-REC  FROM OUT-EMAIL-MSG-HDR-1                 DC08J571
+00507         WRITE O-MSG-REC  FROM OUT-EMAIL-MSG-BLANK-LINE            DC08J571
+00508         WRITE O-MSG-REC  FROM OUT-EMAIL-ERR-HDR-2                 DC08J571
+00509         WRITE O-MSG-REC  FROM OUT-EMAIL-ERR-HDR-3                 DC08J571
+00510         WRITE O-MSG-REC  FROM OUT-EMAIL-ERR-HDR-4                 DC08J571
+00511      END-IF.                                                      DC08J571
+00512                                                                   DC08J571
+00513      WRITE O-MSG-REC  FROM OUT-EMAIL-MSG-BLANK-LINE.              DC08J571
+00514                                                                   DC08J571
+00515 ******************************************************************DC08J571
+00516 ***                2300-WRITE-EMAIL-MSG                        ***DC08J571
+00517 ***                ********************                        ***DC08J571
+00518 ******************************************************************DC08J571
+00519  2300-WRITE-EMAIL-MSG.                                            DC08J571
+00520                                                                   DC08J571
+00521      IF IN-STATUS-IND = 'C'                                       DC08J571
+00522         MOVE IN-MABS-GAC          TO OUT-MABS-GAC                 DC08J571
+00523         MOVE IN-PLAN-TYPE         TO OUT-PLAN-TYPE                DC08J571
+00524         MOVE IN-PLAN-NUMBER       TO OUT-PLAN-NUMBER              DC08J571
+00525         MOVE IN-OLD-COMMITMENT    TO OUT-OLD-COMMITMENT           DC08J571
+00526         MOVE IN-NEW-COMMITMENT    TO OUT-NEW-COMMITMENT           DC08J571
+00527      ELSE                                                         DC08J571
+00528         MOVE IN-MABS-GAC          TO OUT-ERR-MABS-GAC             DC08J571
+00529         MOVE IN-PLAN-TYPE         TO OUT-ERR-PLAN-TYPE            DC08J571
+00530         MOVE IN-PLAN-NUMBER       TO OUT-ERR-PLAN-NUMBER          DC08J571
+00531         MOVE IN-OLD-COMMITMENT    TO OUT-ERR-OLD-COMMITMENT       DC08J571
+00532         MOVE IN-NEW-COMMITMENT    TO OUT-ERR-NEW-COMMITMENT       DC08J571
+00533         MOVE IN-ERROR-MESSAGE     TO OUT-ERROR-MESSAGE            DC08J571
+00534      END-IF.                                                      DC08J571
+00535                                                                   DC08J571
+00536      ADD +000000001  TO  WS020-TOTAL.                             DC08J571
+00537      IF WS020-TOTAL < 26                                          DC08J571
+00538         ADD +000000001  TO  WS020-DISPLAY                         DC08J571
+00539         IF IN-STATUS-IND = 'C'                                    DC08J571
+00540            WRITE O-MSG-REC FROM OUT-EMAIL-MSG-REC-1               DC08J571
+00541            WRITE O-MSG-REC FROM OUT-EMAIL-MSG-BLANK-LINE          DC08J571
+00542         ELSE                                                      DC08J571
+00543            WRITE O-MSG-REC FROM OUT-EMAIL-ERR-REC-1               DC08J571
+00544            WRITE O-MSG-REC FROM OUT-EMAIL-MSG-BLANK-LINE          DC08J571
+00545         END-IF                                                    DC08J571
+00546      ELSE                                                         DC08J571
+00547         ADD +000000001  TO  WS020-NOT-DISPLAY                     DC08J571
+00548      END-IF.                                                      DC08J571
+00549                                                                   DC08J571
+00550      PERFORM 1100-GET-EMAIL-REC.                                  DC08J571
+00551                                                                   DC08J571
+00552      IF NOT WS010-EMAIL-EOF                                       DC08J571
+00553         IF WS030-HOLD-SORT-KEY NOT = WS030-CURR-SORT-KEY          DC08J571
+00554            MOVE 'Y' TO WS010-STATUS-CHG-IND                       DC08J571
+00555         END-IF                                                    DC08J571
+00556      END-IF.                                                      DC08J571
+00557                                                                   DC08J571
+00558 ******************************************************************DC08J571
+00559 ***                2400-SEND-EMAIL-MSG                         ***DC08J571
+00560 ***                *******************                         ***DC08J571
+00561 ******************************************************************DC08J571
+00562  2400-SEND-EMAIL-MSG.                                             DC08J571
+00563                                                                   DC08J571
+00564      CLOSE O-CUID-FILE,                                           DC08J571
+00565            O-MSG-FILE.                                            DC08J571
+00566                                                                   DC08J571
+00567      IF WS030-HOLD-STATUS = 'C'                                   DC08J571
+00568         MOVE SUBJECT-COMPLETE TO SUBJ-PARM                        DC08J571
+00569      ELSE                                                         DC08J571
+00570         MOVE SUBJECT-ERRORS   TO SUBJ-PARM                        DC08J571
+00571      END-IF.                                                      DC08J571
+00572                                                                   DC08J571
+00573      MOVE LENGTH OF OM3-PARMS TO PARM-LENGTH.                     DC08J571
+00574      CALL SN07OM3 USING SN07OM3-PARM-AREA.                        DC08J571
+00575      IF RETURN-CODE = ZERO                                        DC08J571
+00576         DISPLAY 'EMAIL SENT TO ', WS030-HOLD-EMAIL-ADDRESS        DC08J571
+00577      ELSE                                                         DC08J571
+00578         DISPLAY 'BAD RC FROM EMAIL CALL - RC= ', RETURN-CODE      DC08J571
+00579         DISPLAY 'EMAIL NOT SENT TO ', WS030-HOLD-EMAIL-ADDRESS    DC08J571
+00580      END-IF.                                                      DC08J571
+00581                                                                   DC08J571
+00582      MOVE ZERO TO RETURN-CODE.                                    DC08J571
+00583                                                                   DC08J571
+00584      MOVE CUIDFILE         TO DDNAME.                             DC08J571
+00585      PERFORM 2450-FREE-FILE.                                      DC08J571
+00586                                                                   DC08J571
+00587      MOVE MSGFILE          TO DDNAME.                             DC08J571
+00588      PERFORM 2450-FREE-FILE.                                      DC08J571
+00589                                                                   DC08J571
+00590 ******************************************************************DC08J571
+00591 ***                2450-FREE-FILE                              ***DC08J571
+00592 ***                **************                              ***DC08J571
+00593 ******************************************************************DC08J571
+00594  2450-FREE-FILE.                                                  DC08J571
+00595                                                                   DC08J571
+00596 * CLEAR THE REQUEST BLOCK AND SET THE RELEASE LEVEL               DC08J571
+00597      MOVE LOW-VALUES       TO REQUEST-BLOCK.                      DC08J571
+00598      SET SRB-REL-CURRENT   TO TRUE.                               DC08J571
+00599 * INDICATE THE DEALLOCATION FUNCTION                              DC08J571
+00600      SET SRB-VRBUN         TO TRUE.                               DC08J571
+00601                                                                   DC08J571
+00602 * CLEAR THE DEALLOCATION BLOCK AND SET THE RELEASE LEVEL          DC08J571
+00603      MOVE LOW-VALUES       TO DEALLOCATION-BLOCK.                 DC08J571
+00604      SET SUN-REL-CURRENT   TO TRUE.                               DC08J571
+00605 * SET THE DDNAME                                                  DC08J571
+00606      MOVE DDNAME           TO SUN-DDNAM.                          DC08J571
+00607                                                                   DC08J571
+00608 * DEALLOCATE THE DATA SET                                         DC08J571
+00609      CALL SN01ADA USING REQUEST-BLOCK                             DC08J571
+00610                         DEALLOCATION-BLOCK.                       DC08J571
+00611                                                                   DC08J571
+00612      IF RETURN-CODE NOT = ZERO                                    DC08J571
+00613         DISPLAY 'BAD RC FROM DEALLOCATE CALL - RC= ', RETURN-CODE DC08J571
+00614      END-IF.                                                      DC08J571
+00615                                                                   DC08J571
+00616 ******************************************************************DC08J571
+00617 ***   END OF PROGRAM DC08J57E                                  ***DC08J571
+00618 ******************************************************************DC08J571
+  

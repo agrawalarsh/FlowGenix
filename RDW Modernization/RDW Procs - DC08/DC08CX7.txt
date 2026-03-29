@@ -1,0 +1,1264 @@
+//* ********************************************************************        
+//* *  DC08CX7                VERSION 2.0                    09/17/01  *        
+//* ********************************************************************        
+//* *                                                                  *        
+//* *               STRATEGIC INFORMATION WAREHOUSE                    *        
+//* *                     SAANACCT PROCESSING                          *        
+//* *                                                                  *        
+//* *  PURPOSE:   UPDATE THE SYSTEM ASSIGNED ACCOUNT NUMBER (SAAN)     *        
+//* *             VSAM FILE WITH NEW RECORDS                           *        
+//* *                                                                  *        
+//* *  NOTE:      THIS LOGIC WAS CHOOSEN INSTEAD OF DIRECT VSAM UPDATE *        
+//* *             TO INCREASE JOB PERFORMANCE THAT WAS DEGRADED DUE TO *        
+//* *             EXCESSIVE CI SPLITS (100,000+)                       *        
+//* *                                                                  *        
+//* S010 : MERGE RAO FILES                                            +         
+//* S020 : 1ST RUN OF SAAN MAINTENANCE                                +         
+//* S030 : SORT THE REPROC FILE BY OLD ACCT NO                        +         
+//* S040 : BACKUP SAANACCT/DELETE SAANACCT/BACKUP ACCTMSEQ            +         
+//* S050 : MERGE SACCT1 WITH SAANACCT                                 +         
+//* S060 : DEFINE SACCT1 VSAM                                         +         
+//* S070 : PRIME SACCT1 VSAM                                          +         
+//* S080 : REPRO MERGED FILE(S050) TO SACCT1 VSAM                     +         
+//* S090 : 2ND RUN OF SAAN MAINTENANCE                                +         
+//* S100 : SORT SAANAT(SACCT2) BY NEW ACCT NO                         +         
+//* S110 : BACKUP SACCT1/BACKUP ACCTMSEQ/DELETE SACCT1                +         
+//* S120 : DEFINE SACCT2 VSAM                                         +         
+//* S130 : PRIME SACCT2 VSAM                                          +         
+//* S140 : REPRO SORTED SACCT2(S100) TO SACCT2 VSAM(S120)             +         
+//* S150 : 3RD RUN OF SAAN MAINTENANCE                                +         
+//* S160 : SORT SAANAT(SACCT3) BY NEW ACCT NO                         +         
+//* S170 : BACKUP SACCT2/BACKUP ACCTMSEQ/DELETE SACCT2                +         
+//* S180 : DEFINE SACCT3 VSAM                                         +         
+//* S190 : PRIME SACCT3 VSAM                                          +         
+//* S200 : REPRO SORTED SACCT3(S160) TO SACCT3 VSAM(S180)             +         
+//* S210 : 4TH RUN OF SAAN MAINTENANCE                                +         
+//* S220 : SORT SAANAT(SACCT4) BY NEW ACCT NO                         +         
+//* S230 : BACKUP SACCT3/BACKUP ACCTMSEQ/DELETE SACCT3                +         
+//* S240 : DEFINE SACCT4 VSAM                                         +         
+//* S250 : PRIME SACCT4 VSAM                                          +         
+//* S260 : REPRO SORTED SACCT4(S220) TO SACCT4 VSAM(S240)             +         
+//* S270 : 5TH AND FINAL RUN OF SAAN MAINTENANCE                      +         
+//* S280 : SORT SAANAT(SACCT5) BY NEW ACCT NO                         +         
+//* S290 : BACKUP SACCT4/BACKUP ACCTMSEQ/DELETE SACCT4                +         
+//* S300 : MERGE SACCT1, SACCT2, SACCT3, SACCT4 BACKUPS WITH          +         
+//*        SACCT5 SORTED TO CREATE SAANACCT VSAM BACKUP               +         
+//* S310 : DEFINE SAANACCT/DELETE ACCTMSEQ/REDEFINE ACCTMSEQ          +         
+//* S320 : REPRO MERGED FILE(S300) TO SAANACCT VSAM(S310)             +         
+//*        REPRO BACKUP ACCTMSEQ(S290) TO ACCTMSEQ VSAM(S310)         +         
+//* S330 : BACKUP THE MAXSAAN FILE                                    +         
+//* S999 : DELETE INTERMEDIATE FILES                                  +         
+//* *                                                                  *        
+//* *  CHANGES:                                                USERID  *        
+//* *  04/03/96  ORIGINAL CODE                                 BFNGXGN *        
+//* *  06/05/96  ADD NPASPECL FILE TO DC08CX71 STEPS           PZKQRCQ *        
+//* *  09/23/98  UPDATE FOR Y2K                                PZKQRCQ *        
+//* *  09/17/01  CHANGE RETENTION PERIOD FROM 480 TO 180       PZKQRCQ *        
+//* ********************************************************************        
+//*                                                                   *         
+//DC08CX7 PROC CLASSA='A',               /* PRT CLASS OF A          */          
+//             CLASSD='D,HOLD=YES',      /* PRT CLASS OF D          */          
+//             COND020='(4,LT)',         /* COND NOT TO RUN STEP 020 */         
+//             COND030='(4,LT)',         /* COND NOT TO RUN STEP 030 */         
+//             COND040='(4,LT)',         /* COND NOT TO RUN STEP 040 */         
+//             COND050='(4,LT)',         /* COND NOT TO RUN STEP 050 */         
+//             COND060='(4,LT)',         /* COND NOT TO RUN STEP 060 */         
+//             COND070='(4,LT)',         /* COND NOT TO RUN STEP 060 */         
+//             COND080='(4,LT)',         /* COND NOT TO RUN STEP 060 */         
+//             COND090='(4,LT)',         /* COND NOT TO RUN STEP 060 */         
+//             COND100='(4,LT)',         /* COND NOT TO RUN STEP 060 */         
+//             COND110='(4,LT)',         /* COND NOT TO RUN STEP 060 */         
+//             COND120='(4,LT)',         /* COND NOT TO RUN STEP 120 */         
+//             COND130='(4,LT)',         /* COND NOT TO RUN STEP 130 */         
+//             COND140='(4,LT)',         /* COND NOT TO RUN STEP 140 */         
+//             COND150='(4,LT)',         /* COND NOT TO RUN STEP 150 */         
+//             COND160='(4,LT)',         /* COND NOT TO RUN STEP 160 */         
+//             COND170='(4,LT)',         /* COND NOT TO RUN STEP 170 */         
+//             COND180='(4,LT)',         /* COND NOT TO RUN STEP 180 */         
+//             COND190='(4,LT)',         /* COND NOT TO RUN STEP 190 */         
+//             COND200='(4,LT)',         /* COND NOT TO RUN STEP 200 */         
+//             COND210='(4,LT)',         /* COND NOT TO RUN STEP 210 */         
+//             COND220='(4,LT)',         /* COND NOT TO RUN STEP 220 */         
+//             COND230='(4,LT)',         /* COND NOT TO RUN STEP 230 */         
+//             COND240='(4,LT)',         /* COND NOT TO RUN STEP 240 */         
+//             COND250='(4,LT)',         /* COND NOT TO RUN STEP 250 */         
+//             COND260='(4,LT)',         /* COND NOT TO RUN STEP 260 */         
+//             COND270='(4,LT)',         /* COND NOT TO RUN STEP 270 */         
+//             COND280='(4,LT)',         /* COND NOT TO RUN STEP 280 */         
+//             COND290='(4,LT)',         /* COND NOT TO RUN STEP 290 */         
+//             COND300='(4,LT)',         /* COND NOT TO RUN STEP 300 */         
+//             COND310='(4,LT)',         /* COND NOT TO RUN STEP 310 */         
+//             COND320='(4,LT)',         /* COND NOT TO RUN STEP 320 */         
+//             COND330='(4,LT)',         /* COND NOT TO RUN STEP 330 */         
+//             COND999='(4,LT)',         /* COND TO RUN STEP 999    */          
+//             FSIZE1=E10000,            /* ESTIMATED SORT1 FILE SIZE*/         
+//             GDG0='0',                 /* CURRENT MONTH            */         
+//             GDG2='+1',                /* NEXT GENERATION          */         
+//             LPL=LP,                   /* PROD LIB NODE           */          
+//             LTL=LP,                   /* TEST LIB NODE           */          
+//             PRG020=DC08CX71,          /* PRG020 DEFAULT           */         
+//             REG=40M,                  /* SORT REGION              */         
+//             RMTHOST='?',              /* REMOTE HOST NODE        */          
+//             RMTLIB='',                /* REMOTE HOST NODE        */          
+//             TRETPD=180,               /* DEFAULT RETPD FOR BKUPS */          
+//             UNITD=SYSDA,              /* DEFAULT FOR DISK FILES  */          
+//             UNITT=CTAPE               /* DEFAULT FOR TAPE FILES  */          
+//*                                                                             
+//*===================================================================+         
+//* S010 : MERGE RAO FILES                                            +         
+//*===================================================================+         
+//S010     EXEC PGM=SORT                                                        
+//SORTIN01 DD  DSN=DC08&RMTHOST..PFC13X.CDCNACCT(&GDG0),                        
+//             DISP=OLD                                                         
+//SORTIN02 DD  DSN=DC08&RMTHOST..PFC13W.CDCNACCT(&GDG0),                        
+//             DISP=OLD                                                         
+//SORTIN03 DD  DSN=DC08&RMTHOST..PFC13O.CDCNACCT(&GDG0),                        
+//             DISP=OLD                                                         
+//SORTIN04 DD  DSN=DC08&RMTHOST..PFC13P.CDCNACCT(&GDG0),                        
+//             DISP=OLD                                                         
+//SORTIN05 DD  DSN=DC08&RMTHOST..PFC13Y.CDCNACCT(&GDG0),                        
+//             DISP=OLD                                                         
+//SORTIN06 DD  DSN=DC08&RMTHOST..PFC13Q.CDCNACCT(&GDG0),                        
+//             DISP=OLD                                                         
+//SORTIN07 DD  DSN=DC08&RMTHOST..PFC13R.CDCNACCT(&GDG0),                        
+//             DISP=OLD                                                         
+//SORTIN08 DD  DSN=DC08&RMTHOST..PFC13A.CDCNACCT(&GDG0),                        
+//             DISP=OLD                                                         
+//SORTIN09 DD  DSN=DC08&RMTHOST..PFC13K.CDCNACCT(&GDG0),                        
+//             DISP=OLD                                                         
+//SORTIN10 DD  DSN=DC08&RMTHOST..PFC13L.CDCNACCT(&GDG0),                        
+//             DISP=OLD                                                         
+//SORTIN11 DD  DSN=DC08&RMTHOST..PFC13M.CDCNACCT(&GDG0),                        
+//             DISP=OLD                                                         
+//SORTIN12 DD  DSN=DC08&RMTHOST..PFC13T.CDCNACCT(&GDG0),                        
+//             DISP=OLD                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..IFCX7.CDCNACCT,                                
+//             DISP=(,CATLG,DELETE),                                            
+//             RECFM=FB,                                                        
+//             LRECL=43,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS,                                                        
+//             UNIT=&UNITD,                                                     
+//             SPACE=(43,(10,10),RLSE),                                         
+//             AVGREC=M                                                         
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7A),                        
+//             DISP=SHR                                                         
+//*----DC08CX7A INPUT SHOWN BELOW --------------                                
+//* MERGE FIELDS=(1,13,CH,A),                                                   
+//* FILSZ=E2000000                                                              
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S020 : 1ST RUN OF SAAN MAINTENANCE                                +         
+//*===================================================================+         
+//S020     EXEC PGM=&PRG020,                                                    
+//             COND=&COND020                                                    
+//STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,                                  
+//             DISP=SHR                                                         
+//         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,                                  
+//             DISP=SHR                                                         
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSOUC   DD  SYSOUT=&CLASSA                                                   
+//SYSUDUMP DD  SYSOUT=&CLASSD                                                   
+//NPASPLIT DD  DSN=DC08&RMTHOST..PFCG0.NPASPLIT(&GDG0),                         
+//             DISP=OLD                                                         
+//NPASPECL DD  DSN=DC08&RMTHOST..PFCG0.NPASPECL(&GDG0),                         
+//             DISP=OLD                                                         
+//CDCNACCT DD  DSN=DC08&RMTHOST..IFCX7.CDCNACCT,                                
+//             DISP=OLD                                                         
+//CDCNSTAT DD  DSN=DC08&RMTHOST..PFC13A.CDCNSTAT(&GDG0),                        
+//             DISP=OLD                                                         
+//         DD  DSN=DC08&RMTHOST..PFC13K.CDCNSTAT(&GDG0),                        
+//             DISP=OLD                                                         
+//         DD  DSN=DC08&RMTHOST..PFC13L.CDCNSTAT(&GDG0),                        
+//             DISP=OLD                                                         
+//         DD  DSN=DC08&RMTHOST..PFC13M.CDCNSTAT(&GDG0),                        
+//             DISP=OLD                                                         
+//         DD  DSN=DC08&RMTHOST..PFC13O.CDCNSTAT(&GDG0),                        
+//             DISP=OLD                                                         
+//         DD  DSN=DC08&RMTHOST..PFC13P.CDCNSTAT(&GDG0),                        
+//             DISP=OLD                                                         
+//         DD  DSN=DC08&RMTHOST..PFC13Q.CDCNSTAT(&GDG0),                        
+//             DISP=OLD                                                         
+//         DD  DSN=DC08&RMTHOST..PFC13R.CDCNSTAT(&GDG0),                        
+//             DISP=OLD                                                         
+//         DD  DSN=DC08&RMTHOST..PFC13T.CDCNSTAT(&GDG0),                        
+//             DISP=OLD                                                         
+//         DD  DSN=DC08&RMTHOST..PFC13W.CDCNSTAT(&GDG0),                        
+//             DISP=OLD                                                         
+//         DD  DSN=DC08&RMTHOST..PFC13X.CDCNSTAT(&GDG0),                        
+//             DISP=OLD                                                         
+//         DD  DSN=DC08&RMTHOST..PFC13Y.CDCNSTAT(&GDG0),                        
+//             DISP=OLD                                                         
+//REPROC   DD  DSN=DC08&RMTHOST..IFCX7.REPROC1,                                 
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITD,                                                     
+//             SPACE=(43,(10,10),RLSE),                                         
+//             AVGREC=K,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=43,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//MAXSAAN  DD  DSN=DC08&RMTHOST..PFCX7.MAXSAAN,                                 
+//             DISP=OLD                                                         
+//SAANACCT DD  DSN=DC08&RMTHOST..PFCX7.SAANACCT.VSAM.CLUSTER,                   
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//SAANAT   DD  DSN=DC08&RMTHOST..IFCX7.SACCT1,                                  
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=CTAPE,                                                      
+//             RETPD=5,                                                         
+//             DATACLAS=DCTPILRG,                                               
+//             RECFM=FB,                                                        
+//             LRECL=47,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//ACCTMSEQ DD  DSN=DC08&RMTHOST..PFCX7.ACCTMSEQ.VSAM.CLUSTER,                   
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//PARM     DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX71),                        
+//             DISP=SHR                                                         
+//*----DC08CX71 INPUT SHOWN BELOW --------------                                
+//*N1                                                                           
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S030 : SORT THE REPROC FILE BY OLD ACCT NO                        +         
+//*===================================================================+         
+//S030     EXEC PGM=SORT,                                                       
+//             COND=&COND030,                                                   
+//             REGION=&REG,                                                     
+//             PARM='FILSZ=&FSIZE1'                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..IFCX7.REPROC1,                                 
+//             DISP=OLD                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..IFCX7.REPROC1.SORTED,                          
+//             DISP=(,CATLG,DELETE),                                            
+//             RECFM=FB,                                                        
+//             LRECL=43,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS,                                                        
+//             UNIT=&UNITD,                                                     
+//             SPACE=(43,(10,10),RLSE),                                         
+//             AVGREC=M                                                         
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//STATOUT  DD  SYSOUT=&CLASSA                                                   
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7B),                        
+//             DISP=SHR                                                         
+//*----DC08CX7B INPUT SHOWN BELOW --------------                                
+//* SORT FIELDS=(14,13,CH,A),                                                   
+//* FILSZ=E2000000                                                              
+//*---------------------------------------------                                
+//$ORTPARM DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7$),                        
+//             DISP=SHR                                                         
+//*----DC08CX7$ INPUT SHOWN BELOW --------------                                
+//* CORE=MAX                                                                    
+//* VSCORET=2K                                                                  
+//* DYNALLOC=(SYSDA,32),STATREC=SYNCSTAT                                        
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S040 : BKUP SAANACCT / DELETE SAANACCT / BKUP ACCTMSEQ            +         
+//*===================================================================+         
+//S040     EXEC PGM=IDCAMS,                                                     
+//             COND=&COND040                                                    
+//SYSPRINT DD  SYSOUT=&CLASSA                                                   
+//SAANACCT DD  DSN=DC08&RMTHOST..PFCX7.SAANACCT.VSAM.CLUSTER,                   
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//BKSAANAC DD  DSN=DC08&RMTHOST..BU1.IFCX7.SAANACCT.VSAM,                       
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(47,(10,10),RLSE),                                         
+//             AVGREC=M,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=47,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//ACCTMSEQ DD  DSN=DC08&RMTHOST..PFCX7.ACCTMSEQ.VSAM.CLUSTER,                   
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//BKAMSEQ  DD  DSN=DC08&RMTHOST..BU1.IFCX7.ACCTMSEQ.VSAM1,                      
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITD,                                                     
+//             SPACE=(9,(10,10),RLSE),                                          
+//             AVGREC=M,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=9,                                                         
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7C),                        
+//             DISP=SHR                                                         
+//*----DC08CX7C INPUT SHOWN BELOW --------------                                
+//*                                                                             
+//*  REPRO INFILE(ACCTMSEQ) OUTFILE(BKAMSEQ)                                    
+//*                                                                             
+//*  REPRO INFILE(SAANACCT) OUTFILE(BKSAANAC)                                   
+//*  IF MAXCC = 0 THEN  DELETE DC08?.PFCX7.SAANACCT.VSAM.CLUSTER                
+//*                                                                             
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S050 : MERGE SACCT1 WITH SAANACCT                                 +         
+//*===================================================================+         
+//S050     EXEC PGM=SORT,                                                       
+//             COND=&COND050                                                    
+//SORTIN01 DD  DSN=DC08&RMTHOST..BU1.IFCX7.SAANACCT.VSAM,                       
+//             DISP=OLD                                                         
+//SORTIN02 DD  DSN=DC08&RMTHOST..IFCX7.SACCT1,                                  
+//             DISP=OLD                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..BU1.IFCX7.SAANACCT.VSAM.MERGED,                
+//             DISP=(,CATLG,DELETE),                                            
+//             RECFM=FB,                                                        
+//             LRECL=47,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS,                                                        
+//             UNIT=&UNITD,                                                     
+//             SPACE=(47,(10,10),RLSE),                                         
+//             AVGREC=M                                                         
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7D),                        
+//             DISP=SHR                                                         
+//*----DC08CX7D INPUT SHOWN BELOW --------------                                
+//* MERGE FIELDS=(1,21,CH,A),                                                   
+//* FILSZ=E2000000                                                              
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S060 : DEFINE SACCT1                                              +         
+//*===================================================================+         
+//S060     EXEC PGM=IDCAMS,                                                     
+//             COND=&COND060                                                    
+//SYSPRINT DD  SYSOUT=&CLASSA                                                   
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7E),                        
+//             DISP=SHR                                                         
+//*----DC08CX7E INPUT SHOWN BELOW --------------                                
+//*                                                                             
+//*  DEFINE CLUSTER (                                   -                       
+//*            NAME(DC08D.IFCX7.SACCT1.VSAM.CLUSTER)    -                       
+//*            CYLINDERS(300 150)                       -                       
+//*            CONTROLINTERVALSIZE(4096)                -                       
+//*            FREESPACE(0 0)                           -                       
+//*            KEYS(21 0)                               -                       
+//*            REUSE                                    -                       
+//*            RECORDSIZE(47 47)                      ) -                       
+//*         DATA    (                                   -                       
+//*            NAME(DC08D.IFCX7.SACCT1.VSAM.DATA)       -                       
+//*            VOLUMES(* * * * * * * * * *)           ) -                       
+//*         INDEX   (                                   -                       
+//*            NAME(DC08D.IFCX7.SACCT1.VSAM.INDEX)      -                       
+//*            VOLUMES(* * * * * * * * * *)            )                        
+//*                                                                             
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S070 : PRIME VSAM FILE                                            +         
+//*===================================================================+         
+//S070     EXEC PGM=SN01ADI,                                                    
+//             COND=&COND070,                                                   
+//             PARM=VSAMFILE                                                    
+//VSAMFILE DD  DSN=DC08&RMTHOST..IFCX7.SACCT1.VSAM.CLUSTER,                     
+//             DISP=SHR                                                         
+//*                                                                             
+//*===================================================================+         
+//* S080 : REPRO MERGED FILE (S050) TO VSAM (S060)                    +         
+//*===================================================================+         
+//S080     EXEC PGM=IDCAMS,                                                     
+//             COND=&COND080                                                    
+//SYSPRINT DD  SYSOUT=&CLASSA                                                   
+//BKSAANAC DD  DSN=DC08&RMTHOST..BU1.IFCX7.SAANACCT.VSAM.MERGED,                
+//             DISP=OLD                                                         
+//SACCT1   DD  DSN=DC08&RMTHOST..IFCX7.SACCT1.VSAM.CLUSTER,                     
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7F),                        
+//             DISP=SHR                                                         
+//*----DC08CX7F INPUT SHOWN BELOW --------------                                
+//*  REPRO INFILE(BKSAANAC) OUTFILE(SACCT1)                                     
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S090 : 2ND RUN OF SAAN MAINTENANCE                                +         
+//*===================================================================+         
+//S090     EXEC PGM=&PRG020,                                                    
+//             COND=&COND090                                                    
+//STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,                                  
+//             DISP=SHR                                                         
+//         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,                                  
+//             DISP=SHR                                                         
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSOUC   DD  SYSOUT=&CLASSA                                                   
+//SYSUDUMP DD  SYSOUT=&CLASSD                                                   
+//NPASPLIT DD  DUMMY                                                            
+//NPASPECL DD  DUMMY                                                            
+//CDCNACCT DD  DSN=DC08&RMTHOST..IFCX7.REPROC1.SORTED,                          
+//             DISP=OLD                                                         
+//CDCNSTAT DD  DUMMY                                                            
+//REPROC   DD  DSN=DC08&RMTHOST..IFCX7.REPROC2,                                 
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITD,                                                     
+//             SPACE=(43,(10,10),RLSE),                                         
+//             AVGREC=K,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=43,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//MAXSAAN  DD  DSN=DC08&RMTHOST..PFCX7.MAXSAAN,                                 
+//             DISP=OLD                                                         
+//SAANACCT DD  DSN=DC08&RMTHOST..IFCX7.SACCT1.VSAM.CLUSTER,                     
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//SAANAT   DD  DSN=DC08&RMTHOST..IFCX7.SACCT2,                                  
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITD,                                                     
+//             SPACE=(47,(10,10),RLSE),                                         
+//             AVGREC=K,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=47,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//ACCTMSEQ DD  DSN=DC08&RMTHOST..PFCX7.ACCTMSEQ.VSAM.CLUSTER,                   
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//PARM     DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX72),                        
+//             DISP=SHR                                                         
+//*----DC08CX72 INPUT SHOWN BELOW --------------                                
+//*N2                                                                           
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S100 : SORT THE SAANAT FILE BY NEW ACCT NO                        +         
+//*===================================================================+         
+//S100     EXEC PGM=SORT,                                                       
+//             COND=&COND100,                                                   
+//             REGION=&REG,                                                     
+//             PARM='FILSZ=&FSIZE1'                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..IFCX7.SACCT2,                                  
+//             DISP=OLD                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..IFCX7.SACCT2.SORTED,                           
+//             DISP=(,CATLG,DELETE),                                            
+//             RECFM=FB,                                                        
+//             LRECL=47,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS,                                                        
+//             UNIT=&UNITD,                                                     
+//             SPACE=(47,(10,10),RLSE),                                         
+//             AVGREC=M                                                         
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//STATOUT  DD  SYSOUT=&CLASSA                                                   
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7@),                        
+//             DISP=SHR                                                         
+//*----DC08CX7@ INPUT SHOWN BELOW --------------                                
+//* SORT FIELDS=(1,21,CH,A),                                                    
+//* FILSZ=E2000000                                                              
+//*---------------------------------------------                                
+//$ORTPARM DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7$),                        
+//             DISP=SHR                                                         
+//*----DC08CX7$ INPUT SHOWN BELOW --------------                                
+//* CORE=MAX                                                                    
+//* VSCORET=2K                                                                  
+//* DYNALLOC=(SYSDA,32),STATREC=SYNCSTAT                                        
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S110 : BKUP SAACT1 / DELETE SACCT1 / BKUP ACCTMSEQ                +         
+//*===================================================================+         
+//S110     EXEC PGM=IDCAMS,                                                     
+//             COND=&COND110                                                    
+//SYSPRINT DD  SYSOUT=&CLASSA                                                   
+//SACCT1   DD  DSN=DC08&RMTHOST..IFCX7.SACCT1.VSAM.CLUSTER,                     
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//BKSACCT1 DD  DSN=DC08&RMTHOST..BU1.IFCX7.SACCT1.VSAM,                         
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(47,(10,10),RLSE),                                         
+//             AVGREC=M,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=47,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//ACCTMSEQ DD  DSN=DC08&RMTHOST..PFCX7.ACCTMSEQ.VSAM.CLUSTER,                   
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//BKAMSEQ  DD  DSN=DC08&RMTHOST..BU1.IFCX7.ACCTMSEQ.VSAM2,                      
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(9,(10,10),RLSE),                                          
+//             AVGREC=M,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=9,                                                         
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7G),                        
+//             DISP=SHR                                                         
+//*----DC08CX7G INPUT SHOWN BELOW --------------                                
+//*                                                                             
+//*  REPRO INFILE(SACCT1) OUTFILE(BKSACCT1)                                     
+//*  IF MAXCC = 0 THEN  DELETE DC08?.IFCX7.SACCT1.VSAM.CLUSTER                  
+//*                                                                             
+//*  REPRO INFILE(ACCTMSEQ) OUTFILE(BKAMSEQ)                                    
+//*                                                                             
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S120 : DEFINE SACCT2                                              +         
+//*===================================================================+         
+//S120     EXEC PGM=IDCAMS,                                                     
+//             COND=&COND120                                                    
+//SYSPRINT DD  SYSOUT=&CLASSA                                                   
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7H),                        
+//             DISP=SHR                                                         
+//*----DC08CX7H INPUT SHOWN BELOW --------------                                
+//*                                                                             
+//*  DEFINE CLUSTER (                                   -                       
+//*            NAME(DC08?.IFCX7.SACCT2.VSAM.CLUSTER)    -                       
+//*            CYLINDERS(100 50)                        -                       
+//*            CONTROLINTERVALSIZE(4096)                -                       
+//*            FREESPACE(0 0)                           -                       
+//*            KEYS(21 0)                               -                       
+//*            REUSE                                    -                       
+//*            RECORDSIZE(47 47)                      ) -                       
+//*         DATA    (                                   -                       
+//*            NAME(DC08?.IFCX7.SACCT2.VSAM.DATA)       -                       
+//*            VOLUMES(* * * * * * * * * *)           ) -                       
+//*         INDEX   (                                   -                       
+//*            NAME(DC08?.IFCX7.SACCT2.VSAM.INDEX)      -                       
+//*               VOLUMES(* * * * * * * * * *)            )                     
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S130 : PRIME VSAM FILE                                            +         
+//*===================================================================+         
+//S130     EXEC PGM=SN01ADI,                                                    
+//             COND=&COND130,                                                   
+//             PARM=VSAMFILE                                                    
+//VSAMFILE DD  DSN=DC08&RMTHOST..IFCX7.SACCT2.VSAM.CLUSTER,                     
+//             DISP=SHR                                                         
+//*                                                                             
+//*===================================================================+         
+//* S140 : REPRO SORTED SACCT2 (S090) TO VSAM (S110)                  +         
+//*===================================================================+         
+//S140     EXEC PGM=IDCAMS,                                                     
+//             COND=&COND140                                                    
+//SYSPRINT DD  SYSOUT=&CLASSA                                                   
+//ISACCT2  DD  DSN=DC08&RMTHOST..IFCX7.SACCT2.SORTED,                           
+//             DISP=OLD                                                         
+//VSACCT2  DD  DSN=DC08&RMTHOST..IFCX7.SACCT2.VSAM.CLUSTER,                     
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7I),                        
+//             DISP=SHR                                                         
+//*----DC08CX7I INPUT SHOWN BELOW --------------                                
+//*  REPRO INFILE(ISACCT2) OUTFILE(VSACCT2)                                     
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S150 : 3RD RUN OF SAAN MAINTENANCE                                +         
+//*===================================================================+         
+//S150     EXEC PGM=&PRG020,                                                    
+//             COND=&COND150                                                    
+//STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,                                  
+//             DISP=SHR                                                         
+//         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,                                  
+//             DISP=SHR                                                         
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSOUC   DD  SYSOUT=&CLASSA                                                   
+//SYSUDUMP DD  SYSOUT=&CLASSD                                                   
+//NPASPLIT DD  DUMMY                                                            
+//NPASPECL DD  DUMMY                                                            
+//CDCNACCT DD  DSN=DC08&RMTHOST..IFCX7.REPROC2,                                 
+//             DISP=OLD                                                         
+//CDCNSTAT DD  DUMMY                                                            
+//REPROC   DD  DSN=DC08&RMTHOST..IFCX7.REPROC3,                                 
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITD,                                                     
+//             SPACE=(43,(10,10),RLSE),                                         
+//             AVGREC=K,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=43,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//MAXSAAN  DD  DSN=DC08&RMTHOST..PFCX7.MAXSAAN,                                 
+//             DISP=OLD                                                         
+//SAANACCT DD  DSN=DC08&RMTHOST..IFCX7.SACCT2.VSAM.CLUSTER,                     
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//SAANAT   DD  DSN=DC08&RMTHOST..IFCX7.SACCT3,                                  
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITD,                                                     
+//             SPACE=(47,(10,10),RLSE),                                         
+//             AVGREC=K,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=47,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//ACCTMSEQ DD  DSN=DC08&RMTHOST..PFCX7.ACCTMSEQ.VSAM.CLUSTER,                   
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//PARM     DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX73),                        
+//             DISP=SHR                                                         
+//*----DC08CX73 INPUT SHOWN BELOW --------------                                
+//*N3                                                                           
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S160 : SORT THE SAANAT FILE BY NEW ACCT NO                        +         
+//*===================================================================+         
+//S160     EXEC PGM=SORT,                                                       
+//             COND=&COND160,                                                   
+//             REGION=&REG,                                                     
+//             PARM='FILSZ=&FSIZE1'                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..IFCX7.SACCT3,                                  
+//             DISP=OLD                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..IFCX7.SACCT3.SORTED,                           
+//             DISP=(,CATLG,DELETE),                                            
+//             RECFM=FB,                                                        
+//             LRECL=47,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS,                                                        
+//             UNIT=&UNITD,                                                     
+//             SPACE=(47,(10,10),RLSE),                                         
+//             AVGREC=M                                                         
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//STATOUT  DD  SYSOUT=&CLASSA                                                   
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7@),                        
+//             DISP=SHR                                                         
+//*----DC08CX7@ INPUT SHOWN BELOW --------------                                
+//* SORT FIELDS=(1,21,CH,A),                                                    
+//* FILSZ=E2000000                                                              
+//*---------------------------------------------                                
+//$ORTPARM DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7$),                        
+//             DISP=SHR                                                         
+//*----DC08CX7$ INPUT SHOWN BELOW --------------                                
+//* CORE=MAX                                                                    
+//* VSCORET=2K                                                                  
+//* DYNALLOC=(SYSDA,32),STATREC=SYNCSTAT                                        
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S170 : BKUP SAACT2 / DELETE SACCT2 / BKUP ACCTMSEQ                +         
+//*===================================================================+         
+//S170     EXEC PGM=IDCAMS,                                                     
+//             COND=&COND170                                                    
+//SYSPRINT DD  SYSOUT=&CLASSA                                                   
+//SACCT2   DD  DSN=DC08&RMTHOST..IFCX7.SACCT2.VSAM.CLUSTER,                     
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//BKSACCT2 DD  DSN=DC08&RMTHOST..BU1.IFCX7.SACCT2.VSAM,                         
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(47,(10,10),RLSE),                                         
+//             AVGREC=M,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=47,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//ACCTMSEQ DD  DSN=DC08&RMTHOST..PFCX7.ACCTMSEQ.VSAM.CLUSTER,                   
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//BKAMSEQ  DD  DSN=DC08&RMTHOST..BU1.IFCX7.ACCTMSEQ.VSAM3,                      
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(9,(10,10),RLSE),                                          
+//             AVGREC=M,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=9,                                                         
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7J),                        
+//             DISP=SHR                                                         
+//*----DC08CX7J INPUT SHOWN BELOW --------------                                
+//*                                                                             
+//*  REPRO INFILE(SACCT2) OUTFILE(BKSACCT2)                                     
+//*  IF MAXCC = 0 THEN  DELETE DC08?.IFCX7.SACCT2.VSAM.CLUSTER                  
+//*                                                                             
+//*  REPRO INFILE(ACCTMSEQ) OUTFILE(BKAMSEQ)                                    
+//*                                                                             
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S180 : DEFINE SACCT3                                              +         
+//*===================================================================+         
+//S180     EXEC PGM=IDCAMS,                                                     
+//             COND=&COND180                                                    
+//SYSPRINT DD  SYSOUT=&CLASSA                                                   
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7K),                        
+//             DISP=SHR                                                         
+//*----DC08CX7K INPUT SHOWN BELOW --------------                                
+//*                                                                             
+//*  DEFINE CLUSTER (                                   -                       
+//*            NAME(DC08?.IFCX7.SACCT3.VSAM.CLUSTER)    -                       
+//*            CYLINDERS(100 50)                        -                       
+//*            CONTROLINTERVALSIZE(4096)                -                       
+//*            FREESPACE(0 0)                           -                       
+//*            KEYS(21 0)                               -                       
+//*            REUSE                                    -                       
+//*            RECORDSIZE(47 47)                      ) -                       
+//*         DATA    (                                   -                       
+//*            NAME(DC08?.IFCX7.SACCT3.VSAM.DATA)       -                       
+//*            VOLUMES(* * * * * * * * * *)           ) -                       
+//*         INDEX   (                                   -                       
+//*            NAME(DC08?.IFCX7.SACCT3.VSAM.INDEX)      -                       
+//*               VOLUMES(* * * * * * * * * *)            )                     
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S190 : PRIME VSAM FILE                                            +         
+//*===================================================================+         
+//S190     EXEC PGM=SN01ADI,                                                    
+//             COND=&COND190,                                                   
+//             PARM=VSAMFILE                                                    
+//VSAMFILE DD  DSN=DC08&RMTHOST..IFCX7.SACCT3.VSAM.CLUSTER,                     
+//             DISP=SHR                                                         
+//*                                                                             
+//*===================================================================+         
+//* S200 : REPRO SORTED SACCT3 (S140) TO VSAM (S160)                  +         
+//*===================================================================+         
+//S200     EXEC PGM=IDCAMS,                                                     
+//             COND=&COND200                                                    
+//SYSPRINT DD  SYSOUT=&CLASSA                                                   
+//ISACCT3  DD  DSN=DC08&RMTHOST..IFCX7.SACCT3.SORTED,                           
+//             DISP=OLD                                                         
+//VSACCT3  DD  DSN=DC08&RMTHOST..IFCX7.SACCT3.VSAM.CLUSTER,                     
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7L),                        
+//             DISP=SHR                                                         
+//*----DC08CX7L INPUT SHOWN BELOW --------------                                
+//*  REPRO INFILE(ISACCT3) OUTFILE(VSACCT3)                                     
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S210 : 4TH RUN OF SAAN MAINTENANCE                                +         
+//*===================================================================+         
+//S210     EXEC PGM=&PRG020,                                                    
+//             COND=&COND210                                                    
+//STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,                                  
+//             DISP=SHR                                                         
+//         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,                                  
+//             DISP=SHR                                                         
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSOUC   DD  SYSOUT=&CLASSA                                                   
+//SYSUDUMP DD  SYSOUT=&CLASSD                                                   
+//NPASPLIT DD  DUMMY                                                            
+//NPASPECL DD  DUMMY                                                            
+//CDCNACCT DD  DSN=DC08&RMTHOST..IFCX7.REPROC3,                                 
+//             DISP=OLD                                                         
+//CDCNSTAT DD  DUMMY                                                            
+//REPROC   DD  DSN=DC08&RMTHOST..IFCX7.REPROC4,                                 
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITD,                                                     
+//             SPACE=(43,(10,10),RLSE),                                         
+//             AVGREC=K,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=43,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//MAXSAAN  DD  DSN=DC08&RMTHOST..PFCX7.MAXSAAN,                                 
+//             DISP=OLD                                                         
+//SAANACCT DD  DSN=DC08&RMTHOST..IFCX7.SACCT3.VSAM.CLUSTER,                     
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//SAANAT   DD  DSN=DC08&RMTHOST..IFCX7.SACCT4,                                  
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITD,                                                     
+//             SPACE=(47,(10,10),RLSE),                                         
+//             AVGREC=K,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=47,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//ACCTMSEQ DD  DSN=DC08&RMTHOST..PFCX7.ACCTMSEQ.VSAM.CLUSTER,                   
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//PARM     DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX74),                        
+//             DISP=SHR                                                         
+//*----DC08CX74 INPUT SHOWN BELOW --------------                                
+//*N4                                                                           
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S220 : SORT THE SAANAT FILE BY NEW ACCT NO                        +         
+//*===================================================================+         
+//S220     EXEC PGM=SORT,                                                       
+//             COND=&COND220,                                                   
+//             REGION=&REG,                                                     
+//             PARM='FILSZ=&FSIZE1'                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..IFCX7.SACCT4,                                  
+//             DISP=OLD                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..IFCX7.SACCT4.SORTED,                           
+//             DISP=(,CATLG,DELETE),                                            
+//             RECFM=FB,                                                        
+//             LRECL=47,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS,                                                        
+//             UNIT=&UNITD,                                                     
+//             SPACE=(47,(10,10),RLSE),                                         
+//             AVGREC=M                                                         
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//STATOUT  DD  SYSOUT=&CLASSA                                                   
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7@),                        
+//             DISP=SHR                                                         
+//*----DC08CX7@ INPUT SHOWN BELOW --------------                                
+//* SORT FIELDS=(1,21,CH,A),                                                    
+//* FILSZ=E2000000                                                              
+//*---------------------------------------------                                
+//$ORTPARM DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7$),                        
+//             DISP=SHR                                                         
+//*----DC08CX7$ INPUT SHOWN BELOW --------------                                
+//* CORE=MAX                                                                    
+//* VSCORET=2K                                                                  
+//* DYNALLOC=(SYSDA,32),STATREC=SYNCSTAT                                        
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S230 : BKUP SAACT3 / DELETE SACCT3 / BKUP ACCTMSEQ                +         
+//*===================================================================+         
+//S230     EXEC PGM=IDCAMS,                                                     
+//             COND=&COND230                                                    
+//SYSPRINT DD  SYSOUT=&CLASSA                                                   
+//SACCT3   DD  DSN=DC08&RMTHOST..IFCX7.SACCT3.VSAM.CLUSTER,                     
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//BKSACCT3 DD  DSN=DC08&RMTHOST..BU1.IFCX7.SACCT3.VSAM,                         
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(47,(10,10),RLSE),                                         
+//             AVGREC=M,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=47,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//ACCTMSEQ DD  DSN=DC08&RMTHOST..PFCX7.ACCTMSEQ.VSAM.CLUSTER,                   
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//BKAMSEQ  DD  DSN=DC08&RMTHOST..BU1.IFCX7.ACCTMSEQ.VSAM4,                      
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(9,(10,10),RLSE),                                          
+//             AVGREC=M,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=9,                                                         
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7M),                        
+//             DISP=SHR                                                         
+//*----DC08CX7M INPUT SHOWN BELOW --------------                                
+//*                                                                             
+//*  REPRO INFILE(SACCT3) OUTFILE(BKSACCT3)                                     
+//*  IF MAXCC = 0 THEN  DELETE DC08?.IFCX7.SACCT3.VSAM.CLUSTER                  
+//*                                                                             
+//*  REPRO INFILE(ACCTMSEQ) OUTFILE(BKAMSEQ)                                    
+//*                                                                             
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S240 : DEFINE SACCT4                                              +         
+//*===================================================================+         
+//S240     EXEC PGM=IDCAMS,                                                     
+//             COND=&COND240                                                    
+//SYSPRINT DD  SYSOUT=&CLASSA                                                   
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7N),                        
+//             DISP=SHR                                                         
+//*----DC08CX7N INPUT SHOWN BELOW --------------                                
+//*                                                                             
+//*  DEFINE CLUSTER (                                   -                       
+//*            NAME(DC08?.IFCX7.SACCT4.VSAM.CLUSTER)    -                       
+//*            CYLINDERS(50 25)                         -                       
+//*            CONTROLINTERVALSIZE(4096)                -                       
+//*            FREESPACE(0 0)                           -                       
+//*            KEYS(21 0)                               -                       
+//*            REUSE                                    -                       
+//*            RECORDSIZE(47 47)                      ) -                       
+//*         DATA    (                                   -                       
+//*            NAME(DC08?.IFCX7.SACCT4.VSAM.DATA)       -                       
+//*            VOLUMES(* * * * * * * * * *)           ) -                       
+//*         INDEX   (                                   -                       
+//*            NAME(DC08?.IFCX7.SACCT4.VSAM.INDEX)      -                       
+//*               VOLUMES(* * * * * * * * * *)            )                     
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S250 : PRIME VSAM FILE                                            +         
+//*===================================================================+         
+//S250     EXEC PGM=SN01ADI,                                                    
+//             COND=&COND250,                                                   
+//             PARM=VSAMFILE                                                    
+//VSAMFILE DD  DSN=DC08&RMTHOST..IFCX7.SACCT4.VSAM.CLUSTER,                     
+//             DISP=SHR                                                         
+//*                                                                             
+//*===================================================================+         
+//* S260 : REPRO SORTED SACCT4 (S190) TO VSAM (S210)                  +         
+//*===================================================================+         
+//S260     EXEC PGM=IDCAMS,                                                     
+//             COND=&COND260                                                    
+//SYSPRINT DD  SYSOUT=&CLASSA                                                   
+//ISACCT4  DD  DSN=DC08&RMTHOST..IFCX7.SACCT4.SORTED,                           
+//             DISP=OLD                                                         
+//VSACCT4  DD  DSN=DC08&RMTHOST..IFCX7.SACCT4.VSAM.CLUSTER,                     
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7O),                        
+//             DISP=SHR                                                         
+//*----DC08CX7O INPUT SHOWN BELOW --------------                                
+//*  REPRO INFILE(ISACCT4) OUTFILE(VSACCT4)                                     
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S270 : 5TH RUN OF SAAN MAINTENANCE                                +         
+//*===================================================================+         
+//S270     EXEC PGM=&PRG020,                                                    
+//             COND=&COND270                                                    
+//STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,                                  
+//             DISP=SHR                                                         
+//         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,                                  
+//             DISP=SHR                                                         
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSOUC   DD  SYSOUT=&CLASSA                                                   
+//SYSUDUMP DD  SYSOUT=&CLASSD                                                   
+//NPASPLIT DD  DUMMY                                                            
+//NPASPECL DD  DUMMY                                                            
+//CDCNACCT DD  DSN=DC08&RMTHOST..IFCX7.REPROC4,                                 
+//             DISP=OLD                                                         
+//CDCNSTAT DD  DUMMY                                                            
+//REPROC   DD  DSN=DC08&RMTHOST..IFCX7.REPROC5,                                 
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITD,                                                     
+//             SPACE=(43,(10,10),RLSE),                                         
+//             AVGREC=K,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=43,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//MAXSAAN  DD  DSN=DC08&RMTHOST..PFCX7.MAXSAAN,                                 
+//             DISP=OLD                                                         
+//SAANACCT DD  DSN=DC08&RMTHOST..IFCX7.SACCT4.VSAM.CLUSTER,                     
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//SAANAT   DD  DSN=DC08&RMTHOST..IFCX7.SACCT5,                                  
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITD,                                                     
+//             SPACE=(47,(10,10),RLSE),                                         
+//             AVGREC=K,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=47,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//ACCTMSEQ DD  DSN=DC08&RMTHOST..PFCX7.ACCTMSEQ.VSAM.CLUSTER,                   
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//PARM     DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX75),                        
+//             DISP=SHR                                                         
+//*----DC08CX75 INPUT SHOWN BELOW --------------                                
+//*Y5                                                                           
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S280 : SORT THE SAANAT FILE BY NEW ACCT NO                        +         
+//*===================================================================+         
+//S280     EXEC PGM=SORT,                                                       
+//             COND=&COND280,                                                   
+//             REGION=&REG,                                                     
+//             PARM='FILSZ=&FSIZE1'                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..IFCX7.SACCT5,                                  
+//             DISP=OLD                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..IFCX7.SACCT5.SORTED,                           
+//             DISP=(,CATLG,DELETE),                                            
+//             RECFM=FB,                                                        
+//             LRECL=47,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS,                                                        
+//             UNIT=&UNITD,                                                     
+//             SPACE=(47,(10,10),RLSE),                                         
+//             AVGREC=M                                                         
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//STATOUT  DD  SYSOUT=&CLASSA                                                   
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7@),                        
+//             DISP=SHR                                                         
+//*----DC08CX7@ INPUT SHOWN BELOW --------------                                
+//* SORT FIELDS=(1,21,CH,A),                                                    
+//* FILSZ=E2000000                                                              
+//*---------------------------------------------                                
+//$ORTPARM DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7$),                        
+//             DISP=SHR                                                         
+//*----DC08CX7$ INPUT SHOWN BELOW --------------                                
+//* CORE=MAX                                                                    
+//* VSCORET=2K                                                                  
+//* DYNALLOC=(SYSDA,32),STATREC=SYNCSTAT                                        
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S290 : BKUP ACCTMSEQ                                              +         
+//*===================================================================+         
+//S290     EXEC PGM=IDCAMS,                                                     
+//             COND=&COND290                                                    
+//SYSPRINT DD  SYSOUT=*                                                         
+//SACCT4   DD  DSN=DC08&RMTHOST..IFCX7.SACCT4.VSAM.CLUSTER,                     
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//BKSACCT4 DD  DSN=DC08&RMTHOST..BU1.IFCX7.SACCT4.VSAM,                         
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(47,(10,10),RLSE),                                         
+//             AVGREC=M,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=47,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//ACCTMSEQ DD  DSN=DC08&RMTHOST..PFCX7.ACCTMSEQ.VSAM.CLUSTER,                   
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//BKAMSEQ  DD  DSN=DC08&RMTHOST..BU1.PFCX7.ACCTMSEQ.VSAM(&GDG2),                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITT,                                                     
+//             VOL=(,,,20),                                                     
+//             RETPD=&TRETPD,                                                   
+//             DATACLAS=DCTPILRG,                                               
+//             RECFM=FB,                                                        
+//             LRECL=9,                                                         
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7P),                        
+//             DISP=SHR                                                         
+//*----DC08CX7P INPUT SHOWN BELOW --------------                                
+//*  REPRO INFILE(SACCT4) OUTFILE(BKSACCT4)                                     
+//*  IF MAXCC = 0 THEN  DELETE DC08?.IFCX7.SACCT4.VSAM.CLUSTER                  
+//*                                                                             
+//*  REPRO INFILE(ACCTMSEQ) OUTFILE(BKAMSEQ)                                    
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S300 : MERGE VSAM BACKUP FILES                                    +         
+//*===================================================================+         
+//S300     EXEC PGM=SORT,                                                       
+//             COND=&COND300                                                    
+//SORTIN01 DD  DSN=DC08&RMTHOST..BU1.IFCX7.SACCT1.VSAM,                         
+//             DISP=OLD                                                         
+//SORTIN02 DD  DSN=DC08&RMTHOST..BU1.IFCX7.SACCT2.VSAM,                         
+//             DISP=OLD                                                         
+//SORTIN03 DD  DSN=DC08&RMTHOST..BU1.IFCX7.SACCT3.VSAM,                         
+//             DISP=OLD                                                         
+//SORTIN04 DD  DSN=DC08&RMTHOST..BU1.IFCX7.SACCT4.VSAM,                         
+//             DISP=OLD                                                         
+//SORTIN05 DD  DSN=DC08&RMTHOST..IFCX7.SACCT5.SORTED,                           
+//             DISP=OLD                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..BU1.PFCX7.SAANACCT.VSAM(&GDG2),                
+//             DISP=(,CATLG,DELETE),                                            
+//             RECFM=FB,                                                        
+//             LRECL=47,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS,                                                        
+//             UNIT=&UNITT,                                                     
+//             VOL=(,,,20),                                                     
+//             RETPD=&TRETPD,                                                   
+//             DATACLAS=DCTPILRG                                                
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7Q),                        
+//             DISP=SHR                                                         
+//*----DC08CX7Q INPUT SHOWN BELOW --------------                                
+//* MERGE FIELDS=(1,21,CH,A),                                                   
+//* FILSZ=E2000000                                                              
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S310 : DEFINE SAANACCT / DELETE ACCTMSEQ / REDEFINE ACCTMSEQ      +         
+//*===================================================================+         
+//S310     EXEC PGM=IDCAMS,                                                     
+//             COND=&COND310                                                    
+//SYSPRINT DD  SYSOUT=&CLASSA                                                   
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7R),                        
+//             DISP=SHR                                                         
+//*----DC08CX7R INPUT SHOWN BELOW --------------                                
+//*                                                                             
+//*  DELETE DC08?.PFCX7.SAANACCT.VSAM.CLUSTER                                   
+//*  IF LASTCC = 8 THEN  SET MAXCC = 0                                          
+//*  DEFINE CLUSTER (                                   -                       
+//*            NAME(DC08?.PFCX7.SAANACCT.VSAM.CLUSTER)  -                       
+//*            CYLINDERS(300 150)                       -                       
+//*            CONTROLINTERVALSIZE(4096)                -                       
+//*            FREESPACE(0 0)                           -                       
+//*            KEYS(21 0)                               -                       
+//*            REUSE                                    -                       
+//*            RECORDSIZE(47 47)                      ) -                       
+//*         DATA    (                                   -                       
+//*            NAME(DC08?.PFCX7.SAANACCT.VSAM.DATA)     -                       
+//*            VOLUMES(* * * * * * * * * *)           ) -                       
+//*         INDEX   (                                   -                       
+//*            NAME(DC08?.PFCX7.SAANACCT.VSAM.INDEX)    -                       
+//*            VOLUMES(* * * * * * * * * *)            )                        
+//*                                                                             
+//*                                                                             
+//*  DELETE DC08?.PFCX7.ACCTMSEQ.VSAM.CLUSTER                                   
+//*  IF LASTCC = 8 THEN  SET MAXCC = 0                                          
+//*  DEFINE CLUSTER (                                   -                       
+//*            NAME(DC08?.PFCX7.ACCTMSEQ.VSAM.CLUSTER)  -                       
+//*            CYLINDERS(40 20)                         -                       
+//*            CONTROLINTERVALSIZE(2048)                -                       
+//*            FREESPACE(0 0)                           -                       
+//*            KEYS(7 0)                                -                       
+//*            REUSE                                    -                       
+//*            RECORDSIZE(11 11)                      ) -                       
+//*         DATA    (                                   -                       
+//*            NAME(DC08?.PFCX7.ACCTMSEQ.VSAM.DATA)     -                       
+//*            VOLUMES(* * * * * * * * * *)           ) -                       
+//*         INDEX   (                                   -                       
+//*            NAME(DC08?.PFCX7.ACCTMSEQ.VSAM.INDEX)    -                       
+//*            VOLUMES(* * * * * * * * * *)           )                         
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S320 : REPRO THE MERGED FILE (S260) TO VSAM (S270)                +         
+//*      : REPRO THE BACKUP FILE (S250) TO VSAM (S270)                +         
+//*===================================================================+         
+//S320     EXEC PGM=IDCAMS,                                                     
+//             COND=&COND320                                                    
+//SYSPRINT DD  SYSOUT=&CLASSA                                                   
+//BKSAANAC DD  DSN=DC08&RMTHOST..BU1.PFCX7.SAANACCT.VSAM(&GDG2),                
+//             DISP=OLD                                                         
+//SAANACCT DD  DSN=DC08&RMTHOST..PFCX7.SAANACCT.VSAM.CLUSTER,                   
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//BKAMSEQ  DD  DSN=DC08&RMTHOST..BU1.PFCX7.ACCTMSEQ.VSAM(&GDG2),                
+//             DISP=OLD                                                         
+//ACCTMSEQ DD  DSN=DC08&RMTHOST..PFCX7.ACCTMSEQ.VSAM.CLUSTER,                   
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CX7S),                        
+//             DISP=SHR                                                         
+//*----DC08CX7S INPUT SHOWN BELOW --------------                                
+//*  REPRO INFILE(BKSAANAC) OUTFILE(SAANACCT)                                   
+//*  REPRO INFILE(BKAMSEQ)  OUTFILE(ACCTMSEQ)                                   
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S330 : BACKUP THE MAXSAAN FILE                                    +         
+//*===================================================================+         
+//S330     EXEC PGM=IEBGENER,                                                   
+//             COND=&COND330                                                    
+//SYSPRINT DD  SYSOUT=&CLASSA                                                   
+//SYSIN    DD  DUMMY                                                            
+//SYSUT1   DD  DSN=DC08&RMTHOST..PFCX7.MAXSAAN,                                 
+//             DISP=OLD                                                         
+//SYSUT2   DD  DSN=DC08&RMTHOST..BU1.PFCX7.MAXSAAN(&GDG2),                      
+//             DISP=(,CATLG,DELETE),                                            
+//             RECFM=FB,                                                        
+//             LRECL=7,                                                         
+//             BLKSIZE=0,                                                       
+//             DSORG=PS,                                                        
+//             UNIT=&UNITD,                                                     
+//             SPACE=(7,(1,1),RLSE)                                             
+//*                                                                             
+//*===================================================================+         
+//* S999 : DELETE INTERMEDIATE SORT FILES                             +         
+//*===================================================================+         
+//S999     EXEC PGM=IEFBR14,                                                    
+//             COND=&COND999                                                    
+//SYSPRINT DD  SYSOUT=*                                                         
+//DD01     DD  DSN=DC08&RMTHOST..BU1.IFCX7.ACCTMSEQ.VSAM1,                      
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD02     DD  DSN=DC08&RMTHOST..BU1.IFCX7.ACCTMSEQ.VSAM2,                      
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD03     DD  DSN=DC08&RMTHOST..BU1.IFCX7.ACCTMSEQ.VSAM3,                      
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD04     DD  DSN=DC08&RMTHOST..BU1.IFCX7.ACCTMSEQ.VSAM4,                      
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD05     DD  DSN=DC08&RMTHOST..BU1.IFCX7.SAANACCT.VSAM.MERGED,                
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD06     DD  DSN=DC08&RMTHOST..BU1.IFCX7.SAANACCT.VSAM,                       
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD07     DD  DSN=DC08&RMTHOST..BU1.IFCX7.SACCT1.VSAM,                         
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD08     DD  DSN=DC08&RMTHOST..BU1.IFCX7.SACCT2.VSAM,                         
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD09     DD  DSN=DC08&RMTHOST..BU1.IFCX7.SACCT3.VSAM,                         
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD10     DD  DSN=DC08&RMTHOST..BU1.IFCX7.SACCT4.VSAM,                         
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD11     DD  DSN=DC08&RMTHOST..IFCX7.CDCNACCT,                                
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD12     DD  DSN=DC08&RMTHOST..IFCX7.REPROC1.SORTED,                          
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD13     DD  DSN=DC08&RMTHOST..IFCX7.REPROC1,                                 
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD14     DD  DSN=DC08&RMTHOST..IFCX7.REPROC2,                                 
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD15     DD  DSN=DC08&RMTHOST..IFCX7.REPROC3,                                 
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD16     DD  DSN=DC08&RMTHOST..IFCX7.REPROC4,                                 
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD17     DD  DSN=DC08&RMTHOST..IFCX7.REPROC5,                                 
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD18     DD  DSN=DC08&RMTHOST..IFCX7.SACCT1,                                  
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD19     DD  DSN=DC08&RMTHOST..IFCX7.SACCT2.SORTED,                           
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD20     DD  DSN=DC08&RMTHOST..IFCX7.SACCT2,                                  
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD21     DD  DSN=DC08&RMTHOST..IFCX7.SACCT3.SORTED,                           
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD22     DD  DSN=DC08&RMTHOST..IFCX7.SACCT3,                                  
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD23     DD  DSN=DC08&RMTHOST..IFCX7.SACCT4.SORTED,                           
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD24     DD  DSN=DC08&RMTHOST..IFCX7.SACCT4,                                  
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD25     DD  DSN=DC08&RMTHOST..IFCX7.SACCT5.SORTED,                           
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//DD26     DD  DSN=DC08&RMTHOST..IFCX7.SACCT5,                                  
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//**************  END OF PROCEDURE DC08CX7  ***************************         
+  

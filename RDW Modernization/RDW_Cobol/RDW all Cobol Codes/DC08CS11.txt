@@ -1,0 +1,1027 @@
+                                                                        04/26/02
+                                                                        DC08CS11
+                                                                           LV026
+00001  IDENTIFICATION DIVISION.                                         04/26/02
+00002  PROGRAM-ID.                        DC08CS11.                     DC08CS11
+00003 *****************************************************************    LV026
+00004 *   THIS PROGRAM EXTRACTS THE STRATA LIVE AND FINAL DATA FROM   * DC08CS11
+00005 *   THE STRATA TRTMNT (LIVE) AND FINALTRT FILES.  THE PROGRAM   * DC08CS11
+00006 *   MATCHES THE STRATA LIVE AND FINAL RECORDS TO THE            * DC08CS11
+00007 *   CORRESPONDING 720 RECORD AND CONTROLS THE MONTH TO DATE     * DC08CS11
+00008 *   ACCUMULATION OF RECORDS USING INTERNAL LOGIC BASED ON THE   * DC08CS11
+00009 *   INPUT HEADER RECORDS.                                       * DC08CS11
+00010 *   NOTE: THIS PROGRAM RUNS FOR BOTH THE "B" SIDE AND "C"       * DC08CS11
+00011 *         SIDE OF BILLING.  THE "C" SIDE OF BILLING IS RUN BY   * DC08CS11
+00012 *         JOB DC08CS2 ON SITES L AND T ONLY.  JOB DC08CS1 RUNS  * DC08CS11
+00013 *         ON ALL 12 RAOS.                                       * DC08CS11
+00014 ***************************************************************** DC08CS11
+00015 * INPUT FILES FOR PROCESSING "B" SIDE OF BILLING:               * DC08CS11
+00016 *   RL30?.PFB55.TRTMNT         - STRATA LIVE FILE               * DC08CS11
+00017 *   RL30?.PFB55.FINALTRT(0)    - STRATA FINAL FILE              * DC08CS11
+00018 *   RL30?.PFB55.BILLACT        - DAILY BILLED ACTIVITY FILE     * DC08CS11
+00019 *   DC08?.PFCS1.LIVETRT(0)     - MONTH TO DATE STRATA TREATMENT * DC08CS11
+00020 *   DC08?.PFCS1.FINALTRT(0)    - MONTH TO DATE FINAL TREATMENT  * DC08CS11
+00021 * INPUT FILES FOR PROCESSING "C" SIDE OF BILLING:               * DC08CS11
+00022 *   RL30?.PFC55.TRTMNT         - STRATA LIVE FILE               * DC08CS11
+00023 *   RL30?.PFC55.FINALTRT(0)    - STRATA FINAL FILE              * DC08CS11
+00024 *   RL30?.PFC55.BILLACT        - DAILY BILLED ACTIVITY FILE     * DC08CS11
+00025 *   DC08?.PFCS2.LIVETRT(0)     - MONTH TO DATE STRATA TREATMENT * DC08CS11
+00026 *   DC08?.PFCS2.FINALTRT(0)    - MONTH TO DATE FINAL TREATMENT  * DC08CS11
+00027 * INPUT TABLES:                                                 * DC08CS11
+00028 *   NONE                                                        * DC08CS11
+00029 ***************************************************************** DC08CS11
+00030 * OUTPUT FILES FOR PROCESSING "B" SIDE OF BILLING:              * DC08CS11
+00031 *   DC08?.PFCS1.LIVETRT(+1)    - MONTH TO DATE STRATA TREATMENT * DC08CS11
+00032 *   DC08?.PFCS1.FINALTRT(+1)   - MONTH TO DATE FINAL TREATMENT  * DC08CS11
+00033 * OUTPUT FILES FOR PROCESSING "C" SIDE OF BILLING:              * DC08CS11
+00034 *   DC08?.PFCS2.LIVETRT(+1)    - MONTH TO DATE STRATA TREATMENT * DC08CS11
+00035 *   DC08?.PFCS2.FINALTRT(+1)   - MONTH TO DATE FINAL TREATMENT  * DC08CS11
+00036 ***************************************************************** DC08CS11
+00037 ***************************************************************** DC08CS11
+00038 * CALLED PROGRAMS:                                              * DC08CS11
+00039 *   COPYBOOK DC08CPD2 WHICH CONTAINS DATE SUBROUTINE            * DC08CS11
+00040 *   COPYBOOK DC08CPD4 CHANGE FEB 29 TO MAR 1 IN NON-LEAP YEARS  * DC08CS11
+00041 ***************************************************************** DC08CS11
+00042 *        M O D I F I C A T I O N S   T O   C O D E                DC08CS11
+00043 ***************************************************************** DC08CS11
+00044 *   INITIAL ISSUANCE  OCTOBER 2000                              * DC08CS11
+00045 *  03/09/01  ADD DATE CHECK ON IN-BILL-DATE             PZKQRCQ * DC08CS11
+00046 *  03/29/01  ADD FOUR NEW FIELDS AT END  -END-LIVE-FILE BWPKRCQ * DC08CS11
+00047 *  03/20/02  ADD ROUTINE TO CHANGE LIVETRT-STRATA-BILL-DT       * DC08CS11
+00048 *            FROM FEB 29 TO MAR 1 IN NON-LEAP YEARS             * DC08CS11
+00049 *            WORK REQUEST NUMBER D02-0072               PZKQRCQ * DC08CS11
+00050 *  04/26/02  RECOMPILE FOR REVISED IN-LIVE-FILE COPYBOOK PZKQRCQ* DC08CS11
+00051 ***************************************************************** DC08CS11
+00052  AUTHOR.   LINDA MCKIBBIN.                                        DC08CS11
+00053  DATE-WRITTEN.  OCTOBER 6, 2000.                                  DC08CS11
+00054  DATE-COMPILED.                                                   DC08CS11
+00055  ENVIRONMENT DIVISION.                                            DC08CS11
+00056                                                                   DC08CS11
+00057  CONFIGURATION SECTION.                                           DC08CS11
+00058                                                                   DC08CS11
+00059  SOURCE-COMPUTER. IBM-370.                                        DC08CS11
+00060  OBJECT-COMPUTER. IBM-370.                                        DC08CS11
+00061                                                                   DC08CS11
+00062  INPUT-OUTPUT SECTION.                                            DC08CS11
+00063  FILE-CONTROL.                                                    DC08CS11
+00064      SELECT IN-PREVLIVE-FILE     ASSIGN TO  PREVLIVE.             DC08CS11
+00065      SELECT IN-PREVFINAL-FILE    ASSIGN TO  PREVFINL.             DC08CS11
+00066      SELECT IN-LIVE-FILE         ASSIGN TO  LIVEIN.               DC08CS11
+00067      SELECT IN-FINAL-FILE        ASSIGN TO  FINALIN.              DC08CS11
+00068      SELECT IN-BILL-FILE         ASSIGN TO  BILLIN.               DC08CS11
+00069      SELECT OUT-MTDLIVE-FILE     ASSIGN TO  LIVEOUT.              DC08CS11
+00070      SELECT OUT-MTDFINAL-FILE    ASSIGN TO  FINALOUT.             DC08CS11
+00071      EJECT                                                        DC08CS11
+00072  DATA DIVISION.                                                   DC08CS11
+00073  FILE SECTION.                                                    DC08CS11
+00074                                                                   DC08CS11
+00075  FD  IN-PREVLIVE-FILE                                             DC08CS11
+00076      BLOCK CONTAINS 0 RECORDS                                     DC08CS11
+00077      RECORDING MODE IS F                                          DC08CS11
+00078      LABEL RECORDS ARE STANDARD                                   DC08CS11
+00079      DATA RECORD IS IN-PREVLIVE-REC.                              DC08CS11
+00080  01  IN-PREVLIVE-REC.                                             DC08CS11
+00081      COPY DC08CS12.                                               DC08CS11
+00082                                                                   DC08CS11
+00083  FD  IN-PREVFINAL-FILE                                            DC08CS11
+00084      BLOCK CONTAINS 0 RECORDS                                     DC08CS11
+00085      RECORDING MODE IS F                                          DC08CS11
+00086      LABEL RECORDS ARE STANDARD                                   DC08CS11
+00087      DATA RECORD IS IN-PREVFINAL-REC.                             DC08CS11
+00088  01  IN-PREVFINAL-REC.                                            DC08CS11
+00089      COPY DC08CS11.                                               DC08CS11
+00090                                                                   DC08CS11
+00091  FD  IN-FINAL-FILE                                                DC08CS11
+00092      BLOCK CONTAINS 0 RECORDS                                     DC08CS11
+00093      RECORD VARYING FROM 1 TO 6225 CHARACTERS                     DC08CS11
+00094      LABEL RECORDS ARE STANDARD                                   DC08CS11
+00095      RECORDING MODE IS V                                          DC08CS11
+00096      DATA RECORDS ARE FINAL-HDR-REC                               DC08CS11
+00097                       FINAL-616-REC.                              DC08CS11
+00098  01  FINAL-HDR-REC.                                               DC08CS11
+00099      COPY RK06A000 REPLACING 'ZZZ' BY ==HDR==.                    DC08CS11
+00100  01  FINAL-616-REC.                                               DC08CS11
+00101      COPY RL30AFNL.                                               DC08CS11
+00102                                                                   DC08CS11
+00103  FD  IN-LIVE-FILE                                                 DC08CS11
+00104      BLOCK CONTAINS 0 RECORDS                                     DC08CS11
+00105      RECORDING MODE IS F                                          DC08CS11
+00106      LABEL RECORDS ARE STANDARD                                   DC08CS11
+00107      DATA RECORD IS IN-LIVE-REC.                                  DC08CS11
+00108  01  IN-LIVE-REC.                                                 DC08CS11
+00109      COPY RL30ATRT.                                               DC08CS11
+00110                                                                   DC08CS11
+00111  FD  IN-BILL-FILE                                                 DC08CS11
+00112      BLOCK CONTAINS 0 RECORDS                                     DC08CS11
+00113      RECORD VARYING FROM 1 TO 3100 CHARACTERS                     DC08CS11
+00114      LABEL RECORDS ARE STANDARD                                   DC08CS11
+00115      RECORDING MODE IS V                                          DC08CS11
+00116      DATA RECORDS ARE BILL-HDR-REC                                DC08CS11
+00117                       BILL-720-REC.                               DC08CS11
+00118  01  BILL-HDR-REC.                                                DC08CS11
+00119      COPY RK06A000 REPLACING 'ZZZ' BY ==HDR==.                    DC08CS11
+00120  01  BILL-720-REC.                                                DC08CS11
+00121      COPY RK06A720 REPLACING 'ZZZ' BY ==720==.                    DC08CS11
+00122                                                                   DC08CS11
+00123  FD  OUT-MTDLIVE-FILE                                             DC08CS11
+00124      BLOCK CONTAINS 0 RECORDS                                     DC08CS11
+00125      RECORDING MODE IS F                                          DC08CS11
+00126      LABEL RECORDS ARE STANDARD                                   DC08CS11
+00127      DATA RECORD IS OUT-MTDLIVE-REC.                              DC08CS11
+00128  01  OUT-MTDLIVE-REC.                                             DC08CS11
+00129      COPY DC08CS12.                                               DC08CS11
+00130                                                                   DC08CS11
+00131  FD  OUT-MTDFINAL-FILE                                            DC08CS11
+00132      BLOCK CONTAINS 0 RECORDS                                     DC08CS11
+00133      RECORDING MODE IS F                                          DC08CS11
+00134      LABEL RECORDS ARE STANDARD                                   DC08CS11
+00135      DATA RECORD IS OUT-MTDFINAL-REC.                             DC08CS11
+00136  01  OUT-MTDFINAL-REC.                                            DC08CS11
+00137      COPY DC08CS11.                                               DC08CS11
+00138                                                                   DC08CS11
+00139  WORKING-STORAGE SECTION.                                         DC08CS11
+00140                                                                   DC08CS11
+00141  01  FINAL-MY-REC-NUM                  PIC X(3).                  DC08CS11
+00142  01  FINAL-MY-REC-NUM-RED REDEFINES FINAL-MY-REC-NUM PIC X(3).    DC08CS11
+00143      88  FINALTRT-HEADER-REC        VALUE '000'.                  DC08CS11
+00144      88  616-REC                    VALUE '616'.                  DC08CS11
+00145                                                                   DC08CS11
+00146  01  BILL-MY-REC-NUM                   PIC X(3).                  DC08CS11
+00147  01  BILL-MY-REC-NUM-RED REDEFINES BILL-MY-REC-NUM PIC X(3).      DC08CS11
+00148      88  BILL-HEADER-REC            VALUE '000'.                  DC08CS11
+00149      88  720-REC                    VALUE '720'.                  DC08CS11
+00150                                                                   DC08CS11
+00151  01  HOLD-PREVFINAL-CYCLE-NUMBER       PIC X(4).                  DC08CS11
+00152  01  WS-PREVFINAL-CYCLE-NUM REDEFINES                             DC08CS11
+00153         HOLD-PREVFINAL-CYCLE-NUMBER    PIC 9(4).                  DC08CS11
+00154                                                                   DC08CS11
+00155  01  HOLD-PREVLIVE-CYCLE-NUMBER        PIC X(4).                  DC08CS11
+00156  01  WS-PREVLIVE-CYCLE-NUM REDEFINES                              DC08CS11
+00157         HOLD-PREVLIVE-CYCLE-NUMBER     PIC 9(4).                  DC08CS11
+00158                                                                   DC08CS11
+00159  01  HOLD-BILLHDR-CYCLE-NUMBER         PIC X(4).                  DC08CS11
+00160  01  WS-BILLHDR-CYCLE-NUM REDEFINES                               DC08CS11
+00161         HOLD-BILLHDR-CYCLE-NUMBER      PIC 9(4).                  DC08CS11
+00162                                                                   DC08CS11
+00163  01  HOLD-FINALTRT-CYCLE-NUMBER        PIC X(4).                  DC08CS11
+00164  01  WS-FINALTRT-CYCLE-NUM REDEFINES                              DC08CS11
+00165         HOLD-FINALTRT-CYCLE-NUMBER     PIC 9(4).                  DC08CS11
+00166                                                                   DC08CS11
+00167  01  WS-720-MATCHING-ACCT              PIC X(13).                 DC08CS11
+00168  01  WS-LIVETRT-ZERO                   PIC 9(2) VALUE 00.         DC08CS11
+00169                                                                   DC08CS11
+00170  01  WS-TEMP-CURRENT-DATE.                                        DC08CS11
+00171      05 WS-TEMP-MONTH                  PIC X(2).                  DC08CS11
+00172      05 WS-TEMP-DAY                    PIC X(2).                  DC08CS11
+00173      05 WS-TEMP-YEAR                   PIC X(2).                  DC08CS11
+00174                                                                   DC08CS11
+00175  01  WS-MOVE-CURRENT-DATE.                                        DC08CS11
+00176      05 WS-MOVE-YEAR                   PIC X(2).                  DC08CS11
+00177      05 WS-MOVE-MONTH                  PIC X(2).                  DC08CS11
+00178      05 WS-MOVE-DAY                    PIC X(2).                  DC08CS11
+00179                                                                   DC08CS11
+00180  01  WS-HDR-CURRENT-DATE.                                         DC08CS11
+00181      05 WS-000-CURRENT-YEAR            PIC X(4).                  DC08CS11
+00182      05 WS-000-CURRENT-MONTH           PIC X(2).                  DC08CS11
+00183      05 WS-000-CURRENT-DAY             PIC X(2).                  DC08CS11
+00184                                                                   DC08CS11
+00185  01  WS-HDR-BP-1-TODAY.                                           DC08CS11
+00186      05 WS-000-BP-1-YEAR               PIC X(4).                  DC08CS11
+00187      05 WS-000-BP-1-MONTH              PIC X(2).                  DC08CS11
+00188      05 WS-000-BP-1-DAY                PIC X(2).                  DC08CS11
+00189                                                                   DC08CS11
+00190  01  INDICATORS.                                                  DC08CS11
+00191      05  INPUT-BILL-EOF-IND            PIC X(01) VALUE 'N'.       DC08CS11
+00192          88  INPUT-BILL-EOF            VALUE 'Y'.                 DC08CS11
+00193      05  INPUT-PREVLIVE-EOF-IND        PIC X(01) VALUE 'N'.       DC08CS11
+00194          88  INPUT-PREVLIVE-EOF        VALUE 'Y'.                 DC08CS11
+00195      05  INPUT-PREVFINAL-EOF-IND       PIC X(01) VALUE 'N'.       DC08CS11
+00196          88  INPUT-PREVFINAL-EOF       VALUE 'Y'.                 DC08CS11
+00197      05  INPUT-LIVE-EOF-IND            PIC X(01) VALUE 'N'.       DC08CS11
+00198          88  INPUT-LIVE-EOF            VALUE 'Y'.                 DC08CS11
+00199      05  INPUT-FINAL-EOF-IND           PIC X(01) VALUE 'N'.       DC08CS11
+00200          88  INPUT-FINAL-EOF           VALUE 'Y'.                 DC08CS11
+00201      05  MATCH-FOUND-IND               PIC X(01) VALUE 'N'.       DC08CS11
+00202          88  720-MATCH-FOUND           VALUE 'Y'.                 DC08CS11
+00203                                                                   DC08CS11
+00204                                                                   DC08CS11
+00205  01  COUNTERS.                                                    DC08CS11
+00206      05  TOT-LIVE-RECS-READ            PIC 9(09) VALUE ZERO.      DC08CS11
+00207      05  PRT-TOT-LIVE-RECS-READ        PIC ZZZ,ZZZ,ZZ9.           DC08CS11
+00208                                                                   DC08CS11
+00209      05  TOT-FINAL-RECS-READ           PIC 9(09) VALUE ZERO.      DC08CS11
+00210      05  PRT-TOT-FINAL-RECS-READ       PIC ZZZ,ZZZ,ZZ9.           DC08CS11
+00211                                                                   DC08CS11
+00212      05  TOT-BILL-RECS-READ            PIC 9(09) VALUE ZERO.      DC08CS11
+00213      05  PRT-TOT-BILL-RECS-READ        PIC ZZZ,ZZZ,ZZ9.           DC08CS11
+00214                                                                   DC08CS11
+00215      05  TOT-LIVE-PROCESSED            PIC 9(09) VALUE ZERO.      DC08CS11
+00216      05  PRT-TOT-LIVE-PROCESSED        PIC ZZZ,ZZZ,ZZ9.           DC08CS11
+00217                                                                   DC08CS11
+00218      05  TOT-FINAL-PROCESSED           PIC 9(09) VALUE ZERO.      DC08CS11
+00219      05  PRT-TOT-FINAL-PROCESSED       PIC ZZZ,ZZZ,ZZ9.           DC08CS11
+00220                                                                   DC08CS11
+00221      05  TOT-PREV-LIVE-WRITTEN         PIC 9(09) VALUE ZERO.      DC08CS11
+00222      05  PRT-PREV-LIVE-WRITTEN         PIC ZZZ,ZZZ,ZZ9.           DC08CS11
+00223                                                                   DC08CS11
+00224      05  TOT-PREV-FINAL-WRITTEN        PIC 9(09) VALUE ZERO.      DC08CS11
+00225      05  PRT-PREV-FINAL-WRITTEN        PIC ZZZ,ZZZ,ZZ9.           DC08CS11
+00226                                                                   DC08CS11
+00227      05  TOT-MTD-LIVE-WRITTEN          PIC 9(12) VALUE ZERO.      DC08CS11
+00228      05  PRT-MTD-LIVE-WRITTEN          PIC ZZZ,ZZZ,ZZZ,ZZ9.       DC08CS11
+00229                                                                   DC08CS11
+00230      05  TOT-MTD-FINAL-WRITTEN         PIC 9(12) VALUE ZERO.      DC08CS11
+00231      05  PRT-MTD-FINAL-WRITTEN         PIC ZZZ,ZZZ,ZZZ,ZZ9.       DC08CS11
+00232                                                                   DC08CS11
+00233 ***************************************************************** DC08CS11
+00234 * DATE COPYBOOK                                                   DC08CS11
+00235 ***************************************************************** DC08CS11
+00236      COPY DC08CWD2.                                               DC08CS11
+00237 ******  START D02-0072 CHANGE  ********************************** DC08CS11
+00238      COPY DC08CWD3.                                               DC08CS11
+00239 ******   END  D02-0072 CHANGE  ********************************** DC08CS11
+00240                                                                   DC08CS11
+00241 ***************************************************************** DC08CS11
+00242 * ABEND FIELDS NEEDED FOR ABEND ROUTINE SN01AAB                   DC08CS11
+00243 ***************************************************************** DC08CS11
+00244  01  CALL-ABEND-FIELDS.                                           DC08CS11
+00245      05 SN01AAB             PIC X(8) VALUE 'SN01AAB '.            DC08CS11
+00246      05 ABEND-CODE-901      PIC S9(9) COMP SYNC VALUE +901.       DC08CS11
+00247      05 ABEND-CODE-902      PIC S9(9) COMP SYNC VALUE +902.       DC08CS11
+00248      05 ABEND-CODE-903      PIC S9(9) COMP SYNC VALUE +903.       DC08CS11
+00249      05 ABEND-CODE-904      PIC S9(9) COMP SYNC VALUE +904.       DC08CS11
+00250      05 ABEND-CODE-905      PIC S9(9) COMP SYNC VALUE +905.       DC08CS11
+00251      05 ABEND-CODE-906      PIC S9(9) COMP SYNC VALUE +906.       DC08CS11
+00252      05 ABEND-CODE-907      PIC S9(9) COMP SYNC VALUE +907.       DC08CS11
+00253      05 ABEND-CODE-908      PIC S9(9) COMP SYNC VALUE +908.       DC08CS11
+00254      05 ABEND-CODE-909      PIC S9(9) COMP SYNC VALUE +909.       DC08CS11
+00255      05 ABEND-CODE-910      PIC S9(9) COMP SYNC VALUE +910.       DC08CS11
+00256      05 ABEND-CODE-911      PIC S9(9) COMP SYNC VALUE +911.       DC08CS11
+00257      05 ABEND-CODE-912      PIC S9(9) COMP SYNC VALUE +912.       DC08CS11
+00258      05 ABEND-CODE-913      PIC S9(9) COMP SYNC VALUE +913.       DC08CS11
+00259                                                                   DC08CS11
+00260      SKIP3                                                        DC08CS11
+00261                                                                   DC08CS11
+00262  PROCEDURE DIVISION.                                              DC08CS11
+00263 ***************************************************************** DC08CS11
+00264 * 0000-MAIN-CONTROL.                                            * DC08CS11
+00265 * CALLS: 1000-INITIALIZE                                        * DC08CS11
+00266 *        3000-PROCESS-RECORDS                                   * DC08CS11
+00267 *        4000-END-OF-JOB                                        * DC08CS11
+00268 *        3100-PROCESS-LIVETRT-REC                               * DC08CS11
+00269 *        3200-PROCESS-FINALTRT-REC                              * DC08CS11
+00270 ***************************************************************** DC08CS11
+00271  0000-MAIN-CONTROL.                                               DC08CS11
+00272      DISPLAY 'START OF DC08CS11'.                                 DC08CS11
+00273      DISPLAY '  '.                                                DC08CS11
+00274      PERFORM 1000-INITIALIZE.                                     DC08CS11
+00275      PERFORM 3000-PROCESS-RECORDS UNTIL                           DC08CS11
+00276           INPUT-FINAL-EOF OR INPUT-LIVE-EOF.                      DC08CS11
+00277                                                                   DC08CS11
+00278      IF INPUT-FINAL-EOF                                           DC08CS11
+00279         PERFORM 3100-PROCESS-LIVETRT-REC UNTIL INPUT-LIVE-EOF     DC08CS11
+00280      ELSE                                                         DC08CS11
+00281        IF INPUT-LIVE-EOF                                          DC08CS11
+00282          PERFORM 3200-PROCESS-FINALTRT-REC UNTIL INPUT-FINAL-EOF  DC08CS11
+00283        END-IF                                                     DC08CS11
+00284      END-IF.                                                      DC08CS11
+00285                                                                   DC08CS11
+00286      PERFORM 4000-END-OF-JOB.                                     DC08CS11
+00287                                                                   DC08CS11
+00288 ***************************************************************** DC08CS11
+00289 *     DISPLAY TRAILERS / CLOSE FILES  / RETURN CONTROL          * DC08CS11
+00290 ***************************************************************** DC08CS11
+00291      MOVE TOT-LIVE-RECS-READ TO PRT-TOT-LIVE-RECS-READ.           DC08CS11
+00292      DISPLAY 'TOTAL LIVE TREATMENT INPUT RECORDS READ: '          DC08CS11
+00293           PRT-TOT-LIVE-RECS-READ.                                 DC08CS11
+00294                                                                   DC08CS11
+00295      MOVE TOT-FINAL-RECS-READ TO PRT-TOT-FINAL-RECS-READ.         DC08CS11
+00296      DISPLAY 'TOTAL FINAL TREATMENT INPUT RECORDS READ: '         DC08CS11
+00297           PRT-TOT-FINAL-RECS-READ.                                DC08CS11
+00298                                                                   DC08CS11
+00299      MOVE TOT-BILL-RECS-READ TO PRT-TOT-BILL-RECS-READ.           DC08CS11
+00300      DISPLAY 'TOTAL BILL ACTIVITY RECORDS READ: '                 DC08CS11
+00301           PRT-TOT-BILL-RECS-READ.                                 DC08CS11
+00302                                                                   DC08CS11
+00303 ***LIVE TREATMENT STATS***                                        DC08CS11
+00304      DISPLAY '*******************************************'.       DC08CS11
+00305      DISPLAY 'LIVE TREATMENT RECORD STATISTICS FOLLOW '.          DC08CS11
+00306      MOVE TOT-LIVE-PROCESSED TO PRT-TOT-LIVE-PROCESSED.           DC08CS11
+00307      DISPLAY 'TOT LIVE TRTMNT RCDS PROCESSED FROM LIVE FILE: '    DC08CS11
+00308           PRT-TOT-LIVE-PROCESSED.                                 DC08CS11
+00309                                                                   DC08CS11
+00310      MOVE TOT-PREV-LIVE-WRITTEN TO PRT-PREV-LIVE-WRITTEN.         DC08CS11
+00311      DISPLAY 'TOT PREV LIVE RCDS WRITTEN TO CUR LIVE MTD FILE: '  DC08CS11
+00312           PRT-PREV-LIVE-WRITTEN.                                  DC08CS11
+00313                                                                   DC08CS11
+00314      ADD TOT-PREV-LIVE-WRITTEN, TOT-LIVE-PROCESSED                DC08CS11
+00315           TO TOT-MTD-LIVE-WRITTEN.                                DC08CS11
+00316      MOVE TOT-MTD-LIVE-WRITTEN TO PRT-MTD-LIVE-WRITTEN.           DC08CS11
+00317      DISPLAY 'TOT NUM OF RCDS WRITTEN TO CUR LIVE TRT MTD FILE: ' DC08CS11
+00318           PRT-MTD-LIVE-WRITTEN.                                   DC08CS11
+00319                                                                   DC08CS11
+00320 ***FINAL TREATMENT STATS***                                       DC08CS11
+00321      DISPLAY '*******************************************'.       DC08CS11
+00322      DISPLAY 'FINAL TREATMENT RECORD STATISTICS FOLLOW '.         DC08CS11
+00323      MOVE TOT-FINAL-PROCESSED TO PRT-TOT-FINAL-PROCESSED.         DC08CS11
+00324      DISPLAY 'TOT FINAL RCDS PROCESSED FROM FINAL TRT FILE: '     DC08CS11
+00325           PRT-TOT-FINAL-PROCESSED.                                DC08CS11
+00326                                                                   DC08CS11
+00327      MOVE TOT-PREV-FINAL-WRITTEN TO PRT-PREV-FINAL-WRITTEN.       DC08CS11
+00328      DISPLAY 'TOT PREV FINAL RCDS WRITTEN TO THE CUR FINAL MTD: ' DC08CS11
+00329           PRT-PREV-FINAL-WRITTEN.                                 DC08CS11
+00330                                                                   DC08CS11
+00331                                                                   DC08CS11
+00332      ADD TOT-PREV-FINAL-WRITTEN, TOT-FINAL-PROCESSED              DC08CS11
+00333           TO TOT-MTD-FINAL-WRITTEN.                               DC08CS11
+00334      MOVE TOT-MTD-FINAL-WRITTEN TO PRT-MTD-FINAL-WRITTEN.         DC08CS11
+00335      DISPLAY 'TOT NUM OF RCDS WRITTEN TO CUR FINAL TRT MTD: '     DC08CS11
+00336           PRT-MTD-FINAL-WRITTEN.                                  DC08CS11
+00337      DISPLAY ' '.                                                 DC08CS11
+00338                                                                   DC08CS11
+00339      CLOSE  IN-PREVLIVE-FILE                                      DC08CS11
+00340             IN-PREVFINAL-FILE                                     DC08CS11
+00341             IN-LIVE-FILE                                          DC08CS11
+00342             IN-FINAL-FILE                                         DC08CS11
+00343             IN-BILL-FILE                                          DC08CS11
+00344             OUT-MTDLIVE-FILE                                      DC08CS11
+00345             OUT-MTDFINAL-FILE.                                    DC08CS11
+00346                                                                   DC08CS11
+00347      DISPLAY 'END OF DC08CS11'.                                   DC08CS11
+00348      GOBACK.                                                      DC08CS11
+00349                                                                   DC08CS11
+00350      EJECT                                                        DC08CS11
+00351                                                                   DC08CS11
+00352  1000-INITIALIZE.                                                 DC08CS11
+00353 ***************************************************************** DC08CS11
+00354 * 1000-INITIALIZE.                                              * DC08CS11
+00355 * THIS PARAGRAPH PERFORMS PRIMING READS OF THE PREV LIVE AND    * DC08CS11
+00356 * PREV FINAL TREATMENT FILES ALONG WITH THE INPUT STRATA FINAL  * DC08CS11
+00357 * AND BILL ACTIVITY FILES. STRATA LIVE FILE IS EXCLUDED IN THE  * DC08CS11
+00358 * PRIMING READ PROCESS SINCE NO HEADER RECORD EXISTS ON THE     * DC08CS11
+00359 * FILE. THIS PARAGRAPH VERIFIES THAT A HEADER RECORD EXISTS     * DC08CS11
+00360 * AS THE FIRST RECORD ON EACH OF THE FILES. IF IT DOES NOT, THE * DC08CS11
+00361 * PROGRAM WILL ABEND. IF HEADERS DO  EXIST, A PARAGRAPH IS      * DC08CS11
+00362 * CALLED THAT PERFORMS CYCLE NUMBER CHECKING.                   * DC08CS11
+00363 * CALLED BY: 0000-MAIN-CONTROL                                  * DC08CS11
+00364 * CALLS    : 9000-READ-PREV-LIVE-FILE                           * DC08CS11
+00365 *            9100-READ-PREV-FINAL-FILE                          * DC08CS11
+00366 *            9200-READ-FINALTRT-FILE                            * DC08CS11
+00367 *            9300-READ-BILLACT-FILE                             * DC08CS11
+00368 *            9400-READ-LIVETRT-FILE                             * DC08CS11
+00369 *            2000-CYCLE-CHECK                                   * DC08CS11
+00370 *            DC08CPD2 COMMON DATE SUBROUTINE                    * DC08CS11
+00371 ***************************************************************** DC08CS11
+00372      OPEN INPUT   IN-PREVLIVE-FILE                                DC08CS11
+00373                   IN-PREVFINAL-FILE                               DC08CS11
+00374                   IN-LIVE-FILE                                    DC08CS11
+00375                   IN-FINAL-FILE                                   DC08CS11
+00376                   IN-BILL-FILE                                    DC08CS11
+00377           OUTPUT  OUT-MTDLIVE-FILE                                DC08CS11
+00378                   OUT-MTDFINAL-FILE.                              DC08CS11
+00379                                                                   DC08CS11
+00380      MOVE ZEROS TO   TOT-LIVE-RECS-READ                           DC08CS11
+00381                      TOT-FINAL-RECS-READ                          DC08CS11
+00382                      TOT-BILL-RECS-READ                           DC08CS11
+00383                      TOT-LIVE-PROCESSED                           DC08CS11
+00384                      TOT-FINAL-PROCESSED                          DC08CS11
+00385                      TOT-PREV-LIVE-WRITTEN                        DC08CS11
+00386                      TOT-PREV-FINAL-WRITTEN                       DC08CS11
+00387                      TOT-MTD-LIVE-WRITTEN                         DC08CS11
+00388                      TOT-MTD-FINAL-WRITTEN.                       DC08CS11
+00389                                                                   DC08CS11
+00390      MOVE 'N' TO MATCH-FOUND-IND.                                 DC08CS11
+00391                                                                   DC08CS11
+00392                                                                   DC08CS11
+00393 **PRIMING READS FOLLOW***                                         DC08CS11
+00394      PERFORM 9000-READ-PREV-LIVE-FILE.                            DC08CS11
+00395      IF INPUT-PREVLIVE-EOF                                        DC08CS11
+00396           DISPLAY '!-------------------------------!'             DC08CS11
+00397           DISPLAY '! NO RECORDS ON PREV LIVE TRMNT !'             DC08CS11
+00398           DISPLAY '! FILE THIS MESSAGE WILL CAUSE  !'             DC08CS11
+00399           DISPLAY '! USER ABEND CODE 901.          !'             DC08CS11
+00400           DISPLAY '!-------------------------------!'             DC08CS11
+00401           CALL SN01AAB USING ABEND-CODE-901                       DC08CS11
+00402      ELSE                                                         DC08CS11
+00403           IF LIVETRT-ACCOUNT-NO OF IN-PREVLIVE-REC = LOW-VALUES   DC08CS11
+00404                MOVE LIVETRT-CYCLE-NO OF IN-PREVLIVE-REC TO        DC08CS11
+00405                     HOLD-PREVLIVE-CYCLE-NUMBER                    DC08CS11
+00406           ELSE                                                    DC08CS11
+00407                DISPLAY '!-------------------------------!'        DC08CS11
+00408                DISPLAY '! 1ST RECORD ON PREV LIVE FILE  !'        DC08CS11
+00409                DISPLAY '! IS NOT A HEADER RECORD        !'        DC08CS11
+00410                DISPLAY '! THIS MESSAGE RESULTS IN A     !'        DC08CS11
+00411                DISPLAY '! USER ABEND CODE 902           !'        DC08CS11
+00412                DISPLAY '!-------------------------------!'        DC08CS11
+00413                CALL SN01AAB USING ABEND-CODE-902                  DC08CS11
+00414           END-IF                                                  DC08CS11
+00415      END-IF.                                                      DC08CS11
+00416                                                                   DC08CS11
+00417      PERFORM 9100-READ-PREV-FINAL-FILE.                           DC08CS11
+00418      IF INPUT-PREVFINAL-EOF                                       DC08CS11
+00419              DISPLAY '!--------------------------------!'         DC08CS11
+00420              DISPLAY '! NO RECORDS ON PREV FINAL TRMNT !'         DC08CS11
+00421              DISPLAY '! FILE THIS MESSAGE WILL CAUSE   !'         DC08CS11
+00422              DISPLAY '! USER ABEND CODE 903.           !'         DC08CS11
+00423              DISPLAY '!--------------------------------!'         DC08CS11
+00424              CALL SN01AAB USING ABEND-CODE-903                    DC08CS11
+00425      ELSE                                                         DC08CS11
+00426          IF FINALTRT-ACCOUNT-NO OF IN-PREVFINAL-REC = LOW-VALUES  DC08CS11
+00427               MOVE FINALTRT-CYCLE-NO OF IN-PREVFINAL-REC TO       DC08CS11
+00428               HOLD-PREVFINAL-CYCLE-NUMBER                         DC08CS11
+00429          ELSE                                                     DC08CS11
+00430               DISPLAY '!-------------------------------!'         DC08CS11
+00431               DISPLAY '! 1ST RECORD ON PREV FINAL      !'         DC08CS11
+00432               DISPLAY '! TREATMENT FILE IS NOT A       !'         DC08CS11
+00433               DISPLAY '! HEADER RECORD.  THIS MESSAGE  !'         DC08CS11
+00434               DISPLAY '! RESULTS IN A USER ABEND CODE  !'         DC08CS11
+00435               DISPLAY '! 904.                          !'         DC08CS11
+00436               DISPLAY '!-------------------------------!'         DC08CS11
+00437               CALL SN01AAB USING ABEND-CODE-904                   DC08CS11
+00438          END-IF                                                   DC08CS11
+00439      END-IF.                                                      DC08CS11
+00440                                                                   DC08CS11
+00441      PERFORM 9200-READ-FINALTRT-FILE.                             DC08CS11
+00442      IF INPUT-FINAL-EOF                                           DC08CS11
+00443           DISPLAY '!-------------------------------!'             DC08CS11
+00444           DISPLAY '! NO RECORDS ON INPUT FINAL     !'             DC08CS11
+00445           DISPLAY '! TREATMENT FILE.               !'             DC08CS11
+00446           DISPLAY '! THIS MESSAGE RESULTS IN A     !'             DC08CS11
+00447           DISPLAY '! USER ABEND CODE 905.          !'             DC08CS11
+00448           DISPLAY '!-------------------------------!'             DC08CS11
+00449           CALL SN01AAB USING ABEND-CODE-905                       DC08CS11
+00450      ELSE                                                         DC08CS11
+00451           IF FINALTRT-HEADER-REC                                  DC08CS11
+00452               NEXT SENTENCE                                       DC08CS11
+00453           ELSE                                                    DC08CS11
+00454                DISPLAY '!-------------------------------!'        DC08CS11
+00455                DISPLAY '! 1ST RECORD ON FINAL TREATMENT !'        DC08CS11
+00456                DISPLAY '! FILE IS NOT A 000 HEADER      !'        DC08CS11
+00457                DISPLAY '! RECORD.                       !'        DC08CS11
+00458                DISPLAY '! THIS MESSAGE RESULTS IN A     !'        DC08CS11
+00459                DISPLAY '! USER ABEND CODE 906.          !'        DC08CS11
+00460                DISPLAY '!-------------------------------!'        DC08CS11
+00461                CALL SN01AAB USING ABEND-CODE-906                  DC08CS11
+00462           END-IF                                                  DC08CS11
+00463      END-IF.                                                      DC08CS11
+00464                                                                   DC08CS11
+00465      PERFORM 9300-READ-BILLACT-FILE.                              DC08CS11
+00466      IF INPUT-BILL-EOF                                            DC08CS11
+00467           DISPLAY '!-------------------------------!'             DC08CS11
+00468           DISPLAY '! NO RECORDS ON INPUT BILL      !'             DC08CS11
+00469           DISPLAY '! ACTIVITY FILE.                !'             DC08CS11
+00470           DISPLAY '! THIS MESSAGE RESULTS IN A     !'             DC08CS11
+00471           DISPLAY '! USER ABEND CODE 907.          !'             DC08CS11
+00472           DISPLAY '!-------------------------------!'             DC08CS11
+00473           CALL SN01AAB USING ABEND-CODE-907                       DC08CS11
+00474      ELSE                                                         DC08CS11
+00475          IF BILL-HEADER-REC                                       DC08CS11
+00476               PERFORM 2000-CYCLE-CHECK                            DC08CS11
+00477          ELSE                                                     DC08CS11
+00478               DISPLAY '!-------------------------------!'         DC08CS11
+00479               DISPLAY '! 1ST RECORD ON BILL ACTIVITY   !'         DC08CS11
+00480               DISPLAY '! FILE IS NOT A 000 HEADER      !'         DC08CS11
+00481               DISPLAY '! RECORD.                       !'         DC08CS11
+00482               DISPLAY '! THIS MESSAGE RESULTS IN A     !'         DC08CS11
+00483               DISPLAY '! USER ABEND CODE 908.          !'         DC08CS11
+00484               DISPLAY '!-------------------------------!'         DC08CS11
+00485               CALL SN01AAB USING ABEND-CODE-908                   DC08CS11
+00486          END-IF                                                   DC08CS11
+00487      END-IF.                                                      DC08CS11
+00488                                                                   DC08CS11
+00489      PERFORM 9200-READ-FINALTRT-FILE.                             DC08CS11
+00490                                                                   DC08CS11
+00491      PERFORM 9400-READ-LIVETRT-FILE.                              DC08CS11
+00492                                                                   DC08CS11
+00493 *******************                                               DC08CS11
+00494 * DC08CPD2 COPYLIB*                                               DC08CS11
+00495 *******************                                               DC08CS11
+00496      COPY DC08CPD2.                                               DC08CS11
+00497                                                                   DC08CS11
+00498      EJECT                                                        DC08CS11
+00499                                                                   DC08CS11
+00500  2000-CYCLE-CHECK.                                                DC08CS11
+00501 ***************************************************************** DC08CS11
+00502 * 2000-CYCLE-CHECK.                                             * DC08CS11
+00503 * THIS PARAGRAPH PERFORMS CYCLE NUMBER CHECKING.                * DC08CS11
+00504 * FINALTRT AND BILL ACT CYCLE NUMBERS SHOULD BE EQUAL. IF NOT,  * DC08CS11
+00505 * PROGRAM WILL ABEND.                                           * DC08CS11
+00506 * ALSO, FINAL TREATMENT AND BILL ACTIVITY HEADER RECORDS SHOULD * DC08CS11
+00507 * CONTAIN A CYCLE NUMBER THAT IS ONE GREATER THAN THE CYCLE     * DC08CS11
+00508 * NUMBERS FOUND ON THE HEADER RECORDS OF THE PREVIOUS FINAL     * DC08CS11
+00509 * AND PREVIOUS LIVE FILES.                                      * DC08CS11
+00510 * IF INVALID CYCLE NUMBER IS FOUND, THE PROGRAM WILL ABEND.     * DC08CS11
+00511 * CALLED BY: 1000-INITIALIZE                                   *  DC08CS11
+00512 * CALLS: COMMON DATE SUBROUTINE DC08CPD2                        * DC08CS11
+00513 ***************************************************************** DC08CS11
+00514      IF HDR-CYCLE-IN OF FINAL-HDR-REC = HDR-CYCLE-IN OF           DC08CS11
+00515           BILL-HDR-REC                                            DC08CS11
+00516             MOVE HDR-CYCLE-IN OF FINAL-HDR-REC TO                 DC08CS11
+00517                HOLD-FINALTRT-CYCLE-NUMBER                         DC08CS11
+00518        IF (WS-FINALTRT-CYCLE-NUM = WS-PREVFINAL-CYCLE-NUM + 1) ANDDC08CS11
+00519           (WS-FINALTRT-CYCLE-NUM = WS-PREVLIVE-CYCLE-NUM + 1)     DC08CS11
+00520             MOVE LOW-VALUES TO FINALTRT-ACCOUNT-NO OF             DC08CS11
+00521                  OUT-MTDFINAL-REC                                 DC08CS11
+00522             MOVE LOW-VALUES TO LIVETRT-ACCOUNT-NO OF              DC08CS11
+00523                  OUT-MTDLIVE-REC                                  DC08CS11
+00524             MOVE HDR-CYCLE-IN OF FINAL-HDR-REC TO                 DC08CS11
+00525                  FINALTRT-CYCLE-NO OF OUT-MTDFINAL-REC            DC08CS11
+00526             MOVE HDR-CYCLE-IN OF FINAL-HDR-REC TO                 DC08CS11
+00527                  LIVETRT-CYCLE-NO OF OUT-MTDLIVE-REC              DC08CS11
+00528             IF HDR-BP-1-DAY OF FINAL-HDR-REC = '29'               DC08CS11
+00529                MOVE 'Y' TO FINALTRT-29BP-IND OF OUT-MTDFINAL-REC  DC08CS11
+00530                MOVE 'Y' TO LIVETRT-29BP-IND OF OUT-MTDLIVE-REC    DC08CS11
+00531             ELSE                                                  DC08CS11
+00532                MOVE 'N' TO FINALTRT-29BP-IND OF OUT-MTDFINAL-REC  DC08CS11
+00533                MOVE 'N' TO LIVETRT-29BP-IND OF OUT-MTDLIVE-REC    DC08CS11
+00534             END-IF                                                DC08CS11
+00535             DISPLAY '!-----------------------------!'             DC08CS11
+00536             DISPLAY '! FINAL TREATMENT, BILL ACT,  !'             DC08CS11
+00537             DISPLAY '! PREV LIVE AND FINAL         !'             DC08CS11
+00538             DISPLAY '! TREATMENT HDR RECORDS       !'             DC08CS11
+00539             DISPLAY '! SUCCESSFULLY PROCESSED.     !'             DC08CS11
+00540             DISPLAY '! PROCESSING STATISTICS       !'             DC08CS11
+00541             DISPLAY '! FOLLOW:                    !'              DC08CS11
+00542             DISPLAY '!-----------------------------!'             DC08CS11
+00543             DISPLAY 'FINAL TREATMENT INPUT CYCLE NUM: '           DC08CS11
+00544                  HDR-CYCLE-IN OF FINAL-HDR-REC                    DC08CS11
+00545             DISPLAY 'HDR BP-1-DAY         : ' HDR-BP-1-DAY OF     DC08CS11
+00546                  FINAL-HDR-REC                                    DC08CS11
+00547                                                                   DC08CS11
+00548             DISPLAY ' '                                           DC08CS11
+00549             DISPLAY 'PREV LIVE TREATMENT CYCLE NUM: '             DC08CS11
+00550                  LIVETRT-CYCLE-NO OF IN-PREVLIVE-REC              DC08CS11
+00551             DISPLAY 'NEW LIVE TREATMENT HDR CYCLE : '             DC08CS11
+00552                  LIVETRT-CYCLE-NO OF OUT-MTDLIVE-REC              DC08CS11
+00553             DISPLAY ' '                                           DC08CS11
+00554             DISPLAY 'PREV FINAL TREATMENT CYCLE NUM: '            DC08CS11
+00555                  FINALTRT-CYCLE-NO OF IN-PREVFINAL-REC            DC08CS11
+00556             DISPLAY 'NEW FINAL TREATMENT HDR CYCLE : '            DC08CS11
+00557                  FINALTRT-CYCLE-NO OF OUT-MTDFINAL-REC            DC08CS11
+00558             DISPLAY ' '                                           DC08CS11
+00559                                                                   DC08CS11
+00560             WRITE OUT-MTDLIVE-REC                                 DC08CS11
+00561             ADD 1 TO TOT-MTD-LIVE-WRITTEN                         DC08CS11
+00562                                                                   DC08CS11
+00563             WRITE OUT-MTDFINAL-REC                                DC08CS11
+00564             ADD 1 TO TOT-MTD-FINAL-WRITTEN                        DC08CS11
+00565                                                                   DC08CS11
+00566             IF HDR-BP-1-TODAY OF BILL-HDR-REC NOT = SPACES        DC08CS11
+00567                 MOVE HDR-BP-1-TODAY OF BILL-HDR-REC TO            DC08CS11
+00568                    DC08CPD2-INPUT-DATE                            DC08CS11
+00569                 PERFORM DC08CPD2                                  DC08CS11
+00570                 MOVE DC08CPD2-OUTPUT-DATE TO WS-HDR-BP-1-TODAY    DC08CS11
+00571             ELSE                                                  DC08CS11
+00572 ***HDR-CURRENT-DATE WAS IN FORMAT MMDDYY; DATE ROUTINE DC08CPD2** DC08CS11
+00573 ***REQUIRES THAT THE DATE BE IN FORMAT YYMMDD, SO I REARRANGED ** DC08CS11
+00574 ***THE DATE BEFORE PASSING TO DATE ROUTINE.                    ** DC08CS11
+00575                 MOVE HDR-CURRENT-DATE OF BILL-HDR-REC TO          DC08CS11
+00576                    WS-TEMP-CURRENT-DATE                           DC08CS11
+00577                 MOVE WS-TEMP-YEAR TO WS-MOVE-YEAR                 DC08CS11
+00578                 MOVE WS-TEMP-MONTH TO WS-MOVE-MONTH               DC08CS11
+00579                 MOVE WS-TEMP-DAY TO WS-MOVE-DAY                   DC08CS11
+00580                 MOVE WS-MOVE-CURRENT-DATE  TO DC08CPD2-INPUT-DATE DC08CS11
+00581                 PERFORM DC08CPD2                                  DC08CS11
+00582                 MOVE DC08CPD2-OUTPUT-DATE TO WS-HDR-BP-1-TODAY    DC08CS11
+00583             END-IF                                                DC08CS11
+00584             MOVE HDR-CURRENT-DATE OF BILL-HDR-REC TO              DC08CS11
+00585                    WS-TEMP-CURRENT-DATE                           DC08CS11
+00586             MOVE WS-TEMP-YEAR TO WS-MOVE-YEAR                     DC08CS11
+00587             MOVE WS-TEMP-MONTH TO WS-MOVE-MONTH                   DC08CS11
+00588             MOVE WS-TEMP-DAY TO WS-MOVE-DAY                       DC08CS11
+00589             MOVE WS-MOVE-CURRENT-DATE  TO DC08CPD2-INPUT-DATE     DC08CS11
+00590             PERFORM DC08CPD2                                      DC08CS11
+00591             MOVE DC08CPD2-OUTPUT-DATE TO WS-HDR-CURRENT-DATE      DC08CS11
+00592        ELSE                                                       DC08CS11
+00593             DISPLAY '!-----------------------------!'             DC08CS11
+00594             DISPLAY '! INPUT CYCLE FROM FINAL      !'             DC08CS11
+00595             DISPLAY '! TREATMENT INPUT FILE IS     !'             DC08CS11
+00596             DISPLAY '! NOT 1 GREATER THAN HEADER   !'             DC08CS11
+00597             DISPLAY '! FROM PREVIOUS LIVE & FINAL  !'             DC08CS11
+00598             DISPLAY '! FILES.  THIS CONDITION      !'             DC08CS11
+00599             DISPLAY '! RESULTS IN USER ABEND CODE  !'             DC08CS11
+00600             DISPLAY '! 909.                        !'             DC08CS11
+00601             DISPLAY '! ADDITIONAL INFO FOLLOWS     !'             DC08CS11
+00602             DISPLAY '!-----------------------------!'             DC08CS11
+00603             DISPLAY 'FINAL TREATMENT INPUT CYCLE NUM: '           DC08CS11
+00604                HDR-CYCLE-IN OF FINAL-HDR-REC                      DC08CS11
+00605             DISPLAY 'HDR BP-1-DAY         : ' HDR-BP-1-DAY OF     DC08CS11
+00606                FINAL-HDR-REC                                      DC08CS11
+00607             DISPLAY 'PREV LIVE TREATMENT CYCLE NUM: '             DC08CS11
+00608                LIVETRT-CYCLE-NO OF IN-PREVLIVE-REC                DC08CS11
+00609             DISPLAY 'PREV FINAL TREATMENT CYCLE NUM: '            DC08CS11
+00610                FINALTRT-CYCLE-NO OF IN-PREVFINAL-REC              DC08CS11
+00611             CALL SN01AAB USING ABEND-CODE-909                     DC08CS11
+00612        END-IF                                                     DC08CS11
+00613      ELSE                                                         DC08CS11
+00614        DISPLAY '!-----------------------------!'                  DC08CS11
+00615        DISPLAY '! CYCLE NUM ON FINAL          !'                  DC08CS11
+00616        DISPLAY '! TREATMENT INPUT FILE IS     !'                  DC08CS11
+00617        DISPLAY '! NOT EQUAL TO THE CYCLE NUM  !'                  DC08CS11
+00618        DISPLAY '! ON THE INPUT BILL ACT FILE. !'                  DC08CS11
+00619        DISPLAY '! THIS CONDITION RESULTS IN   !'                  DC08CS11
+00620        DISPLAY '! USER ABEND CODE 910.        !'                  DC08CS11
+00621        DISPLAY '! ADDITIONAL INFO FOLLOWS     !'                  DC08CS11
+00622        DISPLAY '!-----------------------------!'                  DC08CS11
+00623        DISPLAY 'FINALTRT CYCLE NUMBER : ' HDR-CYCLE-IN OF         DC08CS11
+00624           FINAL-HDR-REC                                           DC08CS11
+00625        DISPLAY 'BILLACT CYCLE NUMBER: ' HDR-CYCLE-IN OF           DC08CS11
+00626           BILL-HDR-REC                                            DC08CS11
+00627        CALL SN01AAB USING ABEND-CODE-910                          DC08CS11
+00628      END-IF.                                                      DC08CS11
+00629                                                                   DC08CS11
+00630      EJECT                                                        DC08CS11
+00631                                                                   DC08CS11
+00632  3000-PROCESS-RECORDS.                                            DC08CS11
+00633 ***************************************************************** DC08CS11
+00634 * 3000-PROCESS-RECORDS.                                         * DC08CS11
+00635 * THIS PARAGRAPH PROCESSES STRATA LIVE AND FINAL RECORDS.       * DC08CS11
+00636 * CALLED BY: 0000-MAIN-CONTROL                                  * DC08CS11
+00637 * CALLS: 3100-PROCESS-LIVETRT-REC                               * DC08CS11
+00638 *        3200-PROCESS-FINALTRT-REC                              * DC08CS11
+00639 ***************************************************************** DC08CS11
+00640      IF IN-ACCT-NUMBER < FNL-ACCT-NUMBER                          DC08CS11
+00641           PERFORM 3100-PROCESS-LIVETRT-REC                        DC08CS11
+00642      ELSE                                                         DC08CS11
+00643           PERFORM 3200-PROCESS-FINALTRT-REC                       DC08CS11
+00644      END-IF.                                                      DC08CS11
+00645                                                                   DC08CS11
+00646      EJECT                                                        DC08CS11
+00647                                                                   DC08CS11
+00648  3100-PROCESS-LIVETRT-REC.                                        DC08CS11
+00649 ***************************************************************** DC08CS11
+00650 * 3100-PROCESS-LIVETRT-REC.                                     * DC08CS11
+00651 * THIS PARAGRAPH PROCESSES STRATA LIVE RECORDS.  DATA IS ALSO   * DC08CS11
+00652 * OBTAINED FROM MATCHING 720 RECORD FROM BILL ACTIVITY FILE.    * DC08CS11
+00653 * THE LIVETRT-STRATA-BILL-DT IS CHECKED FOR A DATE OF FEB 29    * DC08CS11
+00654 * IN NON-LEAP YEARS AND CHANGED TO MAR 1, IF FOUND.  THE        * DC08CS11
+00655 * BILL-DAY PORTION OF THE DATE IS NOT CHANGED SINCE IT IS USED  * DC08CS11
+00656 * AS THE BILLING PERIOD.                                        * DC08CS11
+00657 * CALLED BY:  3000-PROCESS-RECORDS                              * DC08CS11
+00658 * CALLS: 7000-FIND-720                                          * DC08CS11
+00659 *        9400-READ-LIVETRT-FILE                                 * DC08CS11
+00660 ***************************************************************** DC08CS11
+00661      MOVE IN-ACCT-NUMBER TO LIVETRT-ACCOUNT-NO OF OUT-MTDLIVE-REC.DC08CS11
+00662      MOVE ZERO    TO LIVETRT-PREV-CYCLE-CD OF OUT-MTDLIVE-REC.    DC08CS11
+00663      MOVE IN-PORTFOLIO TO LIVETRT-STRATA-PORTFOLIO OF             DC08CS11
+00664           OUT-MTDLIVE-REC.                                        DC08CS11
+00665      MOVE IN-TEST-GROUP TO LIVETRT-STRATA-TEST-GROUP OF           DC08CS11
+00666           OUT-MTDLIVE-REC.                                        DC08CS11
+00667      MOVE IN-BILL-DATE TO LIVETRT-STRATA-BILL-DT OF               DC08CS11
+00668           OUT-MTDLIVE-REC.                                        DC08CS11
+00669 ******  START D02-0072 CHANGE  ********************************** DC08CS11
+00670      MOVE LIVETRT-STRATA-BILL-DT OF OUT-MTDLIVE-REC TO            DC08CS11
+00671           DC08CPD3-INPUT-DATE.                                    DC08CS11
+00672      PERFORM DC08CPD4.                                            DC08CS11
+00673      MOVE DC08CPD3-OUTPUT-DATE   TO                               DC08CS11
+00674           LIVETRT-STRATA-BILL-DT OF OUT-MTDLIVE-REC.              DC08CS11
+00675 ******   END  D02-0072 CHANGE  ********************************** DC08CS11
+00676      MOVE IN-BILL-DATE(7:2) TO LIVETRT-STRATA-BILL-DAY OF         DC08CS11
+00677           OUT-MTDLIVE-REC.                                        DC08CS11
+00678      MOVE IN-DRA-DATE TO LIVETRT-STRATA-DRA-DT OF OUT-MTDLIVE-REC.DC08CS11
+00679 ****** ADDED NEW STRATA DATA  -03/26/01                           DC08CS11
+00680                                                                   DC08CS11
+00681      MOVE IN-EXTRA-RA-DATE TO LIVETRT-EXTRA-RA-DATE               DC08CS11
+00682      OF OUT-MTDLIVE-REC.                                          DC08CS11
+00683      MOVE IN-EXTRA-NE-DATE TO LIVETRT-EXTRA-NE-DATE               DC08CS11
+00684      OF OUT-MTDLIVE-REC.                                          DC08CS11
+00685      MOVE IN-EXTRA-RB-DATE TO LIVETRT-EXTRA-RB-DATE               DC08CS11
+00686      OF OUT-MTDLIVE-REC.                                          DC08CS11
+00687      IF IN-NOTICE-DELAY-DAYS NUMERIC                              DC08CS11
+00688          MOVE IN-NOTICE-DELAY-DAYS TO LIVETRT-NOTICE-DELAY-DAYS   DC08CS11
+00689          OF OUT-MTDLIVE-REC                                       DC08CS11
+00690      ELSE                                                         DC08CS11
+00691          MOVE WS-LIVETRT-ZERO  TO LIVETRT-NOTICE-DELAY-DAYS       DC08CS11
+00692          OF OUT-MTDLIVE-REC                                       DC08CS11
+00693      END-IF.                                                      DC08CS11
+00694 *** FIND MATCHING 720 RECORD ***                                  DC08CS11
+00695      MOVE IN-ACCT-NUMBER TO WS-720-MATCHING-ACCT.                 DC08CS11
+00696      MOVE 'N' TO MATCH-FOUND-IND.                                 DC08CS11
+00697      PERFORM 7000-FIND-720 UNTIL 720-MATCH-FOUND OR               DC08CS11
+00698         INPUT-BILL-EOF.                                           DC08CS11
+00699      IF INPUT-BILL-EOF                                            DC08CS11
+00700           DISPLAY '!--------------------------------!'            DC08CS11
+00701           DISPLAY '! NO 720 MATCH FOUND ON BILL     !'            DC08CS11
+00702           DISPLAY '! ACTIVITY FILE FOR STRATA LIVE  !'            DC08CS11
+00703           DISPLAY '! IN-ACCT-NUMBER. THIS CONDITION !'            DC08CS11
+00704           DISPLAY '! RESULTS IN USER ABEND CODE 912.!'            DC08CS11
+00705           DISPLAY '! ADDITIONAL INFO FOLLOWS        !'            DC08CS11
+00706           DISPLAY '!--------------------------------!'            DC08CS11
+00707           DISPLAY 'NO 720 MATCH FOR LIVE TRTMNT IN-ACCT-NUMBER: ' DC08CS11
+00708                IN-ACCT-NUMBER                                     DC08CS11
+00709           CALL SN01AAB USING ABEND-CODE-912                       DC08CS11
+00710      END-IF.                                                      DC08CS11
+00711                                                                   DC08CS11
+00712      MOVE 720-ACCT-STATUS-IND TO LIVETRT-BILL-TYPE-CD OF          DC08CS11
+00713           OUT-MTDLIVE-REC.                                        DC08CS11
+00714                                                                   DC08CS11
+00715      WRITE OUT-MTDLIVE-REC.                                       DC08CS11
+00716      ADD 1 TO TOT-LIVE-PROCESSED.                                 DC08CS11
+00717      PERFORM 9400-READ-LIVETRT-FILE.                              DC08CS11
+00718                                                                   DC08CS11
+00719      EJECT                                                        DC08CS11
+00720 ******  START D02-0072 CHANGE  ********************************** DC08CS11
+00721      COPY DC08CPD4.                                               DC08CS11
+00722 ******   END  D02-0072 CHANGE  ********************************** DC08CS11
+00723      EJECT                                                        DC08CS11
+00724  3200-PROCESS-FINALTRT-REC.                                       DC08CS11
+00725 ***************************************************************** DC08CS11
+00726 * 3200-PROCESS-FINALTRT-REC.                                    * DC08CS11
+00727 * THIS PARAGRAPH PROCESSES STRATA FINAL RECORDS.  DATA IS ALSO  * DC08CS11
+00728 * OBTAINED FROM MATCHING 720 RECORD FROM BILL ACTIVITY FILE.    * DC08CS11
+00729 * CALLED BY:  3000-PROCESS-RECORDS                              * DC08CS11
+00730 * CALLS: 7000-FIND-720                                          * DC08CS11
+00731 *        9200-READ-FINALTRT-FILE                                * DC08CS11
+00732 ***************************************************************** DC08CS11
+00733      MOVE FNL-ACCT-NUMBER TO FINALTRT-ACCOUNT-NO OF               DC08CS11
+00734          OUT-MTDFINAL-REC.                                        DC08CS11
+00735      MOVE ZERO TO FINALTRT-PREV-CYCLE-CD OF OUT-MTDFINAL-REC.     DC08CS11
+00736      MOVE FNL-NOTICE-1 TO FINALTRT-FINAL-NOTICE1-CD OF            DC08CS11
+00737          OUT-MTDFINAL-REC.                                        DC08CS11
+00738      MOVE FNL-NOTICE-1-DATE TO FINALTRT-FINAL-NOTICE1-DT OF       DC08CS11
+00739          OUT-MTDFINAL-REC.                                        DC08CS11
+00740      MOVE FNL-NOTICE-2 TO FINALTRT-FINAL-NOTICE2-CD OF            DC08CS11
+00741          OUT-MTDFINAL-REC.                                        DC08CS11
+00742      MOVE FNL-NOTICE-2-DATE TO FINALTRT-FINAL-NOTICE2-DT OF       DC08CS11
+00743          OUT-MTDFINAL-REC.                                        DC08CS11
+00744      MOVE FNL-NOTICE-3 TO FINALTRT-FINAL-NOTICE3-CD OF            DC08CS11
+00745          OUT-MTDFINAL-REC.                                        DC08CS11
+00746      MOVE FNL-NOTICE-3-DATE TO FINALTRT-FINAL-NOTICE3-DT OF       DC08CS11
+00747          OUT-MTDFINAL-REC.                                        DC08CS11
+00748      MOVE FNL-PAY-BY-DATE TO FINALTRT-FINAL-PAYBY-DT OF           DC08CS11
+00749          OUT-MTDFINAL-REC.                                        DC08CS11
+00750      MOVE FNL-OCA-REF TO FINALTRT-FINAL-OCA-REF-CD OF             DC08CS11
+00751          OUT-MTDFINAL-REC.                                        DC08CS11
+00752      MOVE FNL-OCA-REF-DATE TO FINALTRT-FINAL-OCA-REF-DT OF        DC08CS11
+00753          OUT-MTDFINAL-REC.                                        DC08CS11
+00754                                                                   DC08CS11
+00755 *** FIND MATCHING 720 RECORD ***                                  DC08CS11
+00756      MOVE FNL-ACCT-NUMBER TO WS-720-MATCHING-ACCT.                DC08CS11
+00757      MOVE 'N' TO MATCH-FOUND-IND.                                 DC08CS11
+00758      PERFORM 7000-FIND-720 UNTIL 720-MATCH-FOUND OR               DC08CS11
+00759         INPUT-BILL-EOF.                                           DC08CS11
+00760      IF INPUT-BILL-EOF                                            DC08CS11
+00761           DISPLAY '!-------------------------------!'             DC08CS11
+00762           DISPLAY '! NO 720 MATCH FOUND ON BILL    !'             DC08CS11
+00763           DISPLAY '! ACT FILE FOR FNL-ACCT-NUMBER. !'             DC08CS11
+00764           DISPLAY '! THIS CONDITION RESULTS IN     !'             DC08CS11
+00765           DISPLAY '! USER ABEND CODE 911.          !'             DC08CS11
+00766           DISPLAY '! ADDITIONAL INFO FOLLOWS       !'             DC08CS11
+00767           DISPLAY '!-------------------------------!'             DC08CS11
+00768           DISPLAY 'NO 720 MATCH FOR FNL-ACCT-NUMBER : '           DC08CS11
+00769              FNL-ACCT-NUMBER                                      DC08CS11
+00770           CALL SN01AAB USING ABEND-CODE-911                       DC08CS11
+00771      END-IF.                                                      DC08CS11
+00772      MOVE 720-ACCT-STATUS-IND TO FINALTRT-BILL-TYPE-CD OF         DC08CS11
+00773          OUT-MTDFINAL-REC.                                        DC08CS11
+00774      IF 720-ACCT-STATUS-IND = 'X'                                 DC08CS11
+00775            MOVE WS-HDR-CURRENT-DATE TO FINALTRT-BILL-DT OF        DC08CS11
+00776                OUT-MTDFINAL-REC                                   DC08CS11
+00777            MOVE WS-000-CURRENT-DAY TO FINALTRT-BILL-DAY OF        DC08CS11
+00778                OUT-MTDFINAL-REC                                   DC08CS11
+00779      ELSE                                                         DC08CS11
+00780            MOVE WS-HDR-BP-1-TODAY TO FINALTRT-BILL-DT OF          DC08CS11
+00781                 OUT-MTDFINAL-REC                                  DC08CS11
+00782            MOVE WS-000-BP-1-DAY TO FINALTRT-BILL-DAY OF           DC08CS11
+00783                 OUT-MTDFINAL-REC                                  DC08CS11
+00784      END-IF.                                                      DC08CS11
+00785                                                                   DC08CS11
+00786      WRITE OUT-MTDFINAL-REC.                                      DC08CS11
+00787      ADD 1 TO TOT-FINAL-PROCESSED.                                DC08CS11
+00788      PERFORM 9200-READ-FINALTRT-FILE.                             DC08CS11
+00789                                                                   DC08CS11
+00790      EJECT                                                        DC08CS11
+00791                                                                   DC08CS11
+00792  4000-END-OF-JOB.                                                 DC08CS11
+00793 ***************************************************************** DC08CS11
+00794 * 4000-END-OF-JOB.                                              * DC08CS11
+00795 * THIS PARAGRAPH EVALUATES THE 29TH BILL PERIOD INDICATOR. IF   * DC08CS11
+00796 * THE INDICATOR IS SET TO N, RECORDS FROM THE PREVIOUS MTD      * DC08CS11
+00797 * LIVE AND FINAL FILES ARE WRITTEN TO THE CURRENT MTD LIVE AND  * DC08CS11
+00798 * FINAL FILES RESPECTIVELY.  THIS LOGIC ESSENTIALLY APPENDS THE * DC08CS11
+00799 * RECORDS PROCESSED FROM ALL PREVIOUS CYCLES TO THE OUTPUT      * DC08CS11
+00800 * MTD FILES.  IF BP INDICATOR IS SET TO Y, NEW MTD FILES ARE    * DC08CS11
+00801 * CREATED.                                                      * DC08CS11
+00802 * CALLED BY:  0000-MAIN-CONTROL                                 * DC08CS11
+00803 * CALLS: 9000-READ-PREV-LIVE-FILE                               * DC08CS11
+00804 *        5000-WRITE-PREV-LIVE-RECORDS                           * DC08CS11
+00805 *        9100-READ-PREV-FINAL-FILE                              * DC08CS11
+00806 *        6000-WRITE-PREV-FINAL-RECORDS                          * DC08CS11
+00807 ***************************************************************** DC08CS11
+00808                                                                   DC08CS11
+00809 *** THE 29TH BP INDICATOR MUST BE THE SAME FOR BOTH LIVETRT AND   DC08CS11
+00810 *** FINALTRT. EITHER BOTH 'Y' OR BOTH 'N'. IF NOT, ABEND OCCURS.  DC08CS11
+00811      IF (LIVETRT-29BP-IND OF IN-PREVLIVE-REC = 'Y' AND            DC08CS11
+00812         FINALTRT-29BP-IND OF IN-PREVFINAL-REC = 'Y') OR           DC08CS11
+00813         (LIVETRT-29BP-IND OF IN-PREVLIVE-REC = 'N' AND            DC08CS11
+00814         FINALTRT-29BP-IND OF IN-PREVFINAL-REC = 'N')              DC08CS11
+00815           NEXT SENTENCE                                           DC08CS11
+00816      ELSE                                                         DC08CS11
+00817           DISPLAY '!-------------------------------!'             DC08CS11
+00818           DISPLAY '! 29TH BILL PERIOD MISMATCH     !'             DC08CS11
+00819           DISPLAY '! BETWEEN PREVIOUS MTD STRATA   !'             DC08CS11
+00820           DISPLAY '! LIVE FILE AND PREVIOUS MTD    !'             DC08CS11
+00821           DISPLAY '! FINAL TREATMENT FILE. RESULTS !'             DC08CS11
+00822           DISPLAY '! IN USER ABEND CODE 913.       !'             DC08CS11
+00823           DISPLAY '!-------------------------------!'             DC08CS11
+00824           DISPLAY 'PREV LIVETRT-29BP-IND EQUALS: '                DC08CS11
+00825              LIVETRT-29BP-IND OF IN-PREVLIVE-REC                  DC08CS11
+00826           DISPLAY 'PREV FINALTRT-29BP-IND EQUALS:  '              DC08CS11
+00827              FINALTRT-29BP-IND OF IN-PREVFINAL-REC                DC08CS11
+00828           CALL SN01AAB USING ABEND-CODE-913                       DC08CS11
+00829      END-IF.                                                      DC08CS11
+00830                                                                   DC08CS11
+00831      IF LIVETRT-29BP-IND OF IN-PREVLIVE-REC = 'Y'                 DC08CS11
+00832           NEXT SENTENCE                                           DC08CS11
+00833      ELSE                                                         DC08CS11
+00834           PERFORM 9000-READ-PREV-LIVE-FILE                        DC08CS11
+00835           PERFORM 5000-WRITE-PREV-LIVE-RECORDS UNTIL              DC08CS11
+00836              INPUT-PREVLIVE-EOF                                   DC08CS11
+00837      END-IF.                                                      DC08CS11
+00838                                                                   DC08CS11
+00839      IF FINALTRT-29BP-IND OF IN-PREVFINAL-REC = 'Y'               DC08CS11
+00840           NEXT SENTENCE                                           DC08CS11
+00841      ELSE                                                         DC08CS11
+00842           PERFORM 9100-READ-PREV-FINAL-FILE                       DC08CS11
+00843           PERFORM 6000-WRITE-PREV-FINAL-RECORDS UNTIL             DC08CS11
+00844              INPUT-PREVFINAL-EOF                                  DC08CS11
+00845      END-IF.                                                      DC08CS11
+00846                                                                   DC08CS11
+00847      EJECT                                                        DC08CS11
+00848                                                                   DC08CS11
+00849  5000-WRITE-PREV-LIVE-RECORDS.                                    DC08CS11
+00850 ***************************************************************** DC08CS11
+00851 * 5000-WRITE-PREV-LIVE-RECORDS.                                 * DC08CS11
+00852 * THIS PARAGRAPH WRITES THE LIVE TREATMENT RECORDS FROM THE     * DC08CS11
+00853 * PREVIOUS LIVE MTD FILE TO THE CURRENT LIVE MTD FILE.          * DC08CS11
+00854 * CALLED BY:  4000-END-OF-JOB                                   * DC08CS11
+00855 * CALLS: 9000-READ-PREV-LIVE-FILE                               * DC08CS11
+00856 ***************************************************************** DC08CS11
+00857      MOVE LIVETRT-ACCOUNT-NO OF IN-PREVLIVE-REC TO                DC08CS11
+00858         LIVETRT-ACCOUNT-NO OF OUT-MTDLIVE-REC.                    DC08CS11
+00859      MOVE LIVETRT-PREV-CYCLE-CD OF IN-PREVLIVE-REC TO             DC08CS11
+00860          LIVETRT-PREV-CYCLE-CD OF OUT-MTDLIVE-REC.                DC08CS11
+00861      MOVE LIVETRT-STRATA-PORTFOLIO  OF IN-PREVLIVE-REC TO         DC08CS11
+00862           LIVETRT-STRATA-PORTFOLIO OF OUT-MTDLIVE-REC.            DC08CS11
+00863      MOVE LIVETRT-STRATA-TEST-GROUP   OF IN-PREVLIVE-REC TO       DC08CS11
+00864           LIVETRT-STRATA-TEST-GROUP  OF OUT-MTDLIVE-REC.          DC08CS11
+00865      MOVE LIVETRT-STRATA-BILL-DT OF IN-PREVLIVE-REC TO            DC08CS11
+00866           LIVETRT-STRATA-BILL-DT OF OUT-MTDLIVE-REC.              DC08CS11
+00867      MOVE LIVETRT-STRATA-BILL-DAY   OF IN-PREVLIVE-REC TO         DC08CS11
+00868           LIVETRT-STRATA-BILL-DAY  OF OUT-MTDLIVE-REC.            DC08CS11
+00869      MOVE LIVETRT-BILL-TYPE-CD   OF IN-PREVLIVE-REC TO            DC08CS11
+00870           LIVETRT-BILL-TYPE-CD  OF OUT-MTDLIVE-REC.               DC08CS11
+00871      MOVE LIVETRT-STRATA-DRA-DT OF IN-PREVLIVE-REC TO             DC08CS11
+00872           LIVETRT-STRATA-DRA-DT OF OUT-MTDLIVE-REC.               DC08CS11
+00873 ******* ADDED 4 NEW FIELDS 03/26/01                               DC08CS11
+00874      MOVE LIVETRT-EXTRA-RA-DATE OF IN-PREVLIVE-REC TO             DC08CS11
+00875           LIVETRT-EXTRA-RA-DATE OF OUT-MTDLIVE-REC.               DC08CS11
+00876      MOVE LIVETRT-EXTRA-NE-DATE OF IN-PREVLIVE-REC TO             DC08CS11
+00877           LIVETRT-EXTRA-NE-DATE OF OUT-MTDLIVE-REC.               DC08CS11
+00878      MOVE LIVETRT-EXTRA-RB-DATE OF IN-PREVLIVE-REC TO             DC08CS11
+00879           LIVETRT-EXTRA-RB-DATE OF OUT-MTDLIVE-REC.               DC08CS11
+00880      MOVE LIVETRT-NOTICE-DELAY-DAYS OF IN-PREVLIVE-REC TO         DC08CS11
+00881           LIVETRT-NOTICE-DELAY-DAYS OF OUT-MTDLIVE-REC.           DC08CS11
+00882                                                                   DC08CS11
+00883                                                                   DC08CS11
+00884                                                                   DC08CS11
+00885      WRITE OUT-MTDLIVE-REC.                                       DC08CS11
+00886                                                                   DC08CS11
+00887      ADD 1 TO TOT-PREV-LIVE-WRITTEN.                              DC08CS11
+00888                                                                   DC08CS11
+00889      PERFORM 9000-READ-PREV-LIVE-FILE.                            DC08CS11
+00890                                                                   DC08CS11
+00891      EJECT                                                        DC08CS11
+00892                                                                   DC08CS11
+00893  6000-WRITE-PREV-FINAL-RECORDS.                                   DC08CS11
+00894 ***************************************************************** DC08CS11
+00895 * 6000-WRITE-PREV-FINAL-RECORDS.                                * DC08CS11
+00896 * THIS PARAGRAPH WRITES THE FINAL TREATMENT RECORDS FROM THE    * DC08CS11
+00897 * PREVIOUS FINAL MTD FILE TO THE CURRENT FINAL MTD FILE.        * DC08CS11
+00898 * CALLED BY:  4000-END-OF-JOB                                   * DC08CS11
+00899 * CALLS: 9100-READ-PREV-FINAL-FILE                              * DC08CS11
+00900 ***************************************************************** DC08CS11
+00901      MOVE FINALTRT-ACCOUNT-NO OF IN-PREVFINAL-REC TO              DC08CS11
+00902         FINALTRT-ACCOUNT-NO OF OUT-MTDFINAL-REC.                  DC08CS11
+00903      MOVE FINALTRT-PREV-CYCLE-CD OF IN-PREVFINAL-REC TO           DC08CS11
+00904         FINALTRT-PREV-CYCLE-CD OF OUT-MTDFINAL-REC.               DC08CS11
+00905      MOVE FINALTRT-BILL-DT OF IN-PREVFINAL-REC TO                 DC08CS11
+00906         FINALTRT-BILL-DT OF OUT-MTDFINAL-REC.                     DC08CS11
+00907      MOVE FINALTRT-BILL-DAY  OF IN-PREVFINAL-REC TO               DC08CS11
+00908         FINALTRT-BILL-DAY  OF OUT-MTDFINAL-REC.                   DC08CS11
+00909      MOVE FINALTRT-BILL-TYPE-CD  OF IN-PREVFINAL-REC TO           DC08CS11
+00910         FINALTRT-BILL-TYPE-CD  OF OUT-MTDFINAL-REC.               DC08CS11
+00911      MOVE FINALTRT-FINAL-NOTICE1-CD OF IN-PREVFINAL-REC TO        DC08CS11
+00912         FINALTRT-FINAL-NOTICE1-CD OF OUT-MTDFINAL-REC.            DC08CS11
+00913      MOVE FINALTRT-FINAL-NOTICE1-DT   OF IN-PREVFINAL-REC TO      DC08CS11
+00914         FINALTRT-FINAL-NOTICE1-DT  OF OUT-MTDFINAL-REC.           DC08CS11
+00915      MOVE FINALTRT-FINAL-NOTICE2-CD OF IN-PREVFINAL-REC TO        DC08CS11
+00916         FINALTRT-FINAL-NOTICE2-CD OF OUT-MTDFINAL-REC.            DC08CS11
+00917      MOVE FINALTRT-FINAL-NOTICE2-DT   OF IN-PREVFINAL-REC TO      DC08CS11
+00918         FINALTRT-FINAL-NOTICE2-DT  OF OUT-MTDFINAL-REC.           DC08CS11
+00919      MOVE FINALTRT-FINAL-NOTICE3-CD OF IN-PREVFINAL-REC TO        DC08CS11
+00920         FINALTRT-FINAL-NOTICE3-CD OF OUT-MTDFINAL-REC.            DC08CS11
+00921      MOVE FINALTRT-FINAL-NOTICE3-DT   OF IN-PREVFINAL-REC TO      DC08CS11
+00922         FINALTRT-FINAL-NOTICE3-DT  OF OUT-MTDFINAL-REC.           DC08CS11
+00923      MOVE FINALTRT-FINAL-PAYBY-DT OF IN-PREVFINAL-REC TO          DC08CS11
+00924         FINALTRT-FINAL-PAYBY-DT OF OUT-MTDFINAL-REC.              DC08CS11
+00925      MOVE FINALTRT-FINAL-OCA-REF-CD  OF IN-PREVFINAL-REC TO       DC08CS11
+00926         FINALTRT-FINAL-OCA-REF-CD OF OUT-MTDFINAL-REC.            DC08CS11
+00927      MOVE FINALTRT-FINAL-OCA-REF-DT  OF IN-PREVFINAL-REC TO       DC08CS11
+00928         FINALTRT-FINAL-OCA-REF-DT OF OUT-MTDFINAL-REC.            DC08CS11
+00929                                                                   DC08CS11
+00930      WRITE OUT-MTDFINAL-REC.                                      DC08CS11
+00931                                                                   DC08CS11
+00932      ADD 1 TO TOT-PREV-FINAL-WRITTEN.                             DC08CS11
+00933                                                                   DC08CS11
+00934      PERFORM 9100-READ-PREV-FINAL-FILE.                           DC08CS11
+00935                                                                   DC08CS11
+00936      EJECT                                                        DC08CS11
+00937                                                                   DC08CS11
+00938  7000-FIND-720.                                                   DC08CS11
+00939 ***************************************************************** DC08CS11
+00940 * 7000-FIND-720.                                                * DC08CS11
+00941 * THIS PARAGRAPH FINDS THE MATCHING 720 RECORD ON THE BILL      * DC08CS11
+00942 * ACTIVITY FILE FOR THE STRATA LIVE AND STRATA FINAL RECORDS.   * DC08CS11
+00943 * CALLED BY:  3100-PROCESS-LIVETRT-REC                          * DC08CS11
+00944 *             3200-PROCESS-FINALTRT-REC                         * DC08CS11
+00945 * CALLS: 9300-READ-BILLACT-FILE                                 * DC08CS11
+00946 ***************************************************************** DC08CS11
+00947      PERFORM 9300-READ-BILLACT-FILE.                              DC08CS11
+00948      IF 720-REC                                                   DC08CS11
+00949            IF WS-720-MATCHING-ACCT = 720-ACCT-NUM                 DC08CS11
+00950                   MOVE 'Y' TO MATCH-FOUND-IND                     DC08CS11
+00951            END-IF                                                 DC08CS11
+00952      END-IF.                                                      DC08CS11
+00953                                                                   DC08CS11
+00954      EJECT                                                        DC08CS11
+00955                                                                   DC08CS11
+00956  9000-READ-PREV-LIVE-FILE.                                        DC08CS11
+00957 ***************************************************************** DC08CS11
+00958 * 9000-READ-PREV-LIVE-FILE.                                     * DC08CS11
+00959 * CALLED BY:  1000-INITIALIZE                                   * DC08CS11
+00960 *             4000-END-OF-JOB                                   * DC08CS11
+00961 *             5000-WRITE-PREV-LIVE-RECORDS                      * DC08CS11
+00962 ***************************************************************** DC08CS11
+00963      READ IN-PREVLIVE-FILE AT END                                 DC08CS11
+00964          MOVE 'Y' TO INPUT-PREVLIVE-EOF-IND.                      DC08CS11
+00965                                                                   DC08CS11
+00966      EJECT                                                        DC08CS11
+00967                                                                   DC08CS11
+00968  9100-READ-PREV-FINAL-FILE.                                       DC08CS11
+00969 ***************************************************************** DC08CS11
+00970 * 9100-READ-PREV-FINAL-FILE.                                    * DC08CS11
+00971 * CALLED BY: 1000-INITIALIZE                                    * DC08CS11
+00972 *            4000-END-OF-JOB                                    * DC08CS11
+00973 *            6000-WRITE-PREV-FINAL-RECORDS                      * DC08CS11
+00974 ***************************************************************** DC08CS11
+00975      READ IN-PREVFINAL-FILE AT END                                DC08CS11
+00976          MOVE 'Y' TO INPUT-PREVFINAL-EOF-IND.                     DC08CS11
+00977                                                                   DC08CS11
+00978      EJECT                                                        DC08CS11
+00979                                                                   DC08CS11
+00980  9200-READ-FINALTRT-FILE.                                         DC08CS11
+00981 ***************************************************************** DC08CS11
+00982 * 9200-READ-FINALTRT-FILE.                                      * DC08CS11
+00983 * CALLED BY: 1000-INITIALIZE                                    * DC08CS11
+00984 *            3200-PROCESS-FINALTRT-REC                          * DC08CS11
+00985 ***************************************************************** DC08CS11
+00986      READ IN-FINAL-FILE AT END                                    DC08CS11
+00987          MOVE 'Y' TO INPUT-FINAL-EOF-IND.                         DC08CS11
+00988                                                                   DC08CS11
+00989      MOVE HDR-RCD-TYPE OF FINAL-HDR-REC TO FINAL-MY-REC-NUM.      DC08CS11
+00990      IF NOT INPUT-FINAL-EOF                                       DC08CS11
+00991           ADD 1 TO TOT-FINAL-RECS-READ                            DC08CS11
+00992      END-IF.                                                      DC08CS11
+00993                                                                   DC08CS11
+00994      EJECT                                                        DC08CS11
+00995  9300-READ-BILLACT-FILE.                                          DC08CS11
+00996 ***************************************************************** DC08CS11
+00997 * 9300-READ-BILLACT-FILE.                                       * DC08CS11
+00998 * CALLED BY: 1000-INITIALIZE                                    * DC08CS11
+00999 *            7000-FIND-720                                      * DC08CS11
+01000 ***************************************************************** DC08CS11
+01001      READ IN-BILL-FILE AT END                                     DC08CS11
+01002          MOVE 'Y' TO INPUT-BILL-EOF-IND.                          DC08CS11
+01003      MOVE HDR-RCD-TYPE OF BILL-HDR-REC TO BILL-MY-REC-NUM.        DC08CS11
+01004      IF NOT INPUT-BILL-EOF                                        DC08CS11
+01005           ADD 1 TO TOT-BILL-RECS-READ                             DC08CS11
+01006      END-IF.                                                      DC08CS11
+01007                                                                   DC08CS11
+01008      EJECT                                                        DC08CS11
+01009                                                                   DC08CS11
+01010  9400-READ-LIVETRT-FILE.                                          DC08CS11
+01011 ***************************************************************** DC08CS11
+01012 * 9400-READ-LIVETRT-FILE.                                       * DC08CS11
+01013 * CALLED BY: 1000-INITIALIZE                                    * DC08CS11
+01014 *            3100-PROCESS-LIVETRT-REC                           * DC08CS11
+01015 ***************************************************************** DC08CS11
+01016      READ IN-LIVE-FILE AT END                                     DC08CS11
+01017          MOVE 'Y' TO INPUT-LIVE-EOF-IND.                          DC08CS11
+01018      IF NOT INPUT-LIVE-EOF                                        DC08CS11
+01019           ADD 1 TO TOT-LIVE-RECS-READ                             DC08CS11
+01020      END-IF.                                                      DC08CS11
+01021                                                                   DC08CS11
+01022      EJECT                                                        DC08CS11
+01023                                                                   DC08CS11
+  

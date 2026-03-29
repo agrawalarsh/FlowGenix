@@ -1,0 +1,1053 @@
+00001  IDENTIFICATION DIVISION.                                         08/14/09
+00002  PROGRAM-ID. DC08C2S1.                                            DC08C2S1
+00003  AUTHOR.        GARY JOHNSON.                                        LV041
+00004  INSTALLATION.  BELLSOUTH SERVICES.                               DC08C2S1
+00005  DATE-WRITTEN.  APRIL 29, 1996.                                   DC08C2S1
+00006  DATE-COMPILED. DATE-WILL-BE-SUPPLIED-BY-OS.                      DC08C2S1
+00007  SKIP2                                                            DC08C2S1
+00008 ***********************N O T I C E******************************* DC08C2S1
+00009 *   NOT FOR DISCLOSURE OUTSIDE THE BELLSOUTH COMPANIES          * DC08C2S1
+00010 ***************************************************************** DC08C2S1
+00011 *                                                               * DC08C2S1
+00012 *  OBJECTIVES: MERGE THE SORTED RES WTN INSERT FILE WITH        * DC08C2S1
+00013 *              THE RES WTN FAST LOAD FILE AND UPDATE THE        * DC08C2S1
+00014 *              CPNI INDICATOR ON THE COMBINED FILE WITH THE     * DC08C2S1
+00015 *              CPNI INDICATOR FROM THE LIVE CPNI FILE.          * DC08C2S1
+00016 *              CREATE A SNAPSHOT FILE FROM RECORDS AS OF        * DC08C2S1
+00017 *              THE INPUT ARCHIVE DATE, AND PURGE RECORDS        * DC08C2S1
+00018 *              AS OF INPUT PURGE DATE.                          * DC08C2S1
+00019 *                                                               * DC08C2S1
+00020 *  INPUT:      RWTNIMT    CURRENT MONTH INSERT FILE               DC08C2S1
+00021 *              RWTNFL   - RESIDENTIAL WTN FAST LOAD FILE        * DC08C2S1
+00022 *              RCPNILST - RESIDENTIAL LIVE CPNI FILE            * DC08C2S1
+00023 *              DATEFILE - REQUIRED PURGE AND ARCHIVE DATES      * DC08C2S1
+00024 *                                                               * DC08C2S1
+00025 *  OUTPUT:     RWTNIM   - RESIDENTIAL WTN FILE UPDATED W/CPNI   * DC08C2S1
+00026 *                         READY FOR FAST LOAD                   * DC08C2S1
+00027 *              OBSOUTH  - SNAPSHOT BS FILE ON ARCHIVE DATE      * DC08C2S1
+00028 *              OCLEC    - SNAPSHOT CLEC FILE                    * DC08C2S1
+00029 *              OCLECMAS - SNAPSHOT CLECMAS FILE                 * DC08C2S1
+00030 *                                                               * DC08C2S1
+00031 *  CALLED                                                       * DC08C2S1
+00032 *  PROGRAMS:   NONE                                             * DC08C2S1
+00033 *                                                               * DC08C2S1
+00034 *+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++* DC08C2S1
+00035 *                  HISTORY OF PROGRAM                           * DC08C2S1
+00036 *  DATE      CHANGES                                   USERID   * DC08C2S1
+00037 *  04/29/96  ORIGINAL CODE                             PZKQRCQ  * DC08C2S1
+00038 *  04/04/97  ADD ACCT-TYPE-CD (RESELLER)               PZKQRCQ  * DC08C2S1
+00039 *  06/03/97  CATALIST NEW RELEASE CHANGES              PZKQRCQ  * DC08C2S1
+00040 *  02/10/98  ADD PURGE ROUTINE AND ARCHIVE  FILES      PZKQRCQ  * DC08C2S1
+00041 *  04/21/99  UPDATE FOR LNP AND SVC ADDR FIELDS        PZKQRCQ  * DC08C2S1
+00042 *  07/29/99  CHG LRECL/REMOVE MKT-SEG & GEODEMO CODES  PZKQRCQ  * DC08C2S1
+00043 *  07/29/09  CHANGES FOR WR# SIW-222622,CPNI INDICATOR MPDWWDS  * 222622  
+00044 *            STANDARDIZATION,LIMIT THE ROWS UPDATED    MPDWWDS  * 222622  
+00045 *            BASED ON END DATE                         MPDWWDS  * 222622  
+00042 *  08/25/09  RECOMPILED TO ADD THE COMPILE DATE DISPLAY VN855J  * 222622  
+00046 *                                                                 DC08C2S1
+*********************************************************************** DC08C2S1
+00047  EJECT                                                                    
+00048  ENVIRONMENT DIVISION.                                            DC08C2S1
+00049  SKIP2                                                            DC08C2S1
+00050  CONFIGURATION SECTION.                                           DC08C2S1
+00051  SKIP2                                                            DC08C2S1
+00052  SOURCE-COMPUTER. IBM-370.                                        DC08C2S1
+00053  OBJECT-COMPUTER. IBM-370.                                        DC08C2S1
+00054  SKIP2                                                            DC08C2S1
+00055  SPECIAL-NAMES.                                                   DC08C2S1
+00056      C01 IS TOP-OF-PAGE.                                          DC08C2S1
+00057                                                                   DC08C2S1
+00058  INPUT-OUTPUT SECTION.                                            DC08C2S1
+00059  SKIP2                                                            DC08C2S1
+00060  FILE-CONTROL.                                                    DC08C2S1
+00061                                                                   DC08C2S1
+00062      SELECT I-RWTNIMT       ASSIGN TO   RWTNIMT                   DC08C2S1
+00063                             FILE STATUS WS-IND-FILE-STATUS.       DC08C2S1
+00064                                                                   DC08C2S1
+00065      SELECT I-RWTNFL        ASSIGN TO   RWTNFL                    DC08C2S1
+00066                             FILE STATUS WS-IND-FILE-STATUS.       DC08C2S1
+00067                                                                   DC08C2S1
+00068      SELECT I-RCPNILST      ASSIGN TO   RCPNILST                  DC08C2S1
+00069                             FILE STATUS WS-IND-FILE-STATUS.       DC08C2S1
+00070                                                                   DC08C2S1
+00071      SELECT I-DATEFILE      ASSIGN TO   DATEFILE                  DC08C2S1
+00072                             FILE STATUS WS-IND-FILE-STATUS.       DC08C2S1
+00073                                                                   DC08C2S1
+00074      SELECT O-RWTNIM        ASSIGN TO   RWTNIM                    DC08C2S1
+00075                             FILE STATUS WS-IND-FILE-STATUS.       DC08C2S1
+00076                                                                   DC08C2S1
+00077      SELECT O-BSOUTH        ASSIGN TO   OBSOUTH                   DC08C2S1
+00078                             FILE STATUS WS-IND-FILE-STATUS.       DC08C2S1
+00079                                                                   DC08C2S1
+00080      SELECT O-CLEC          ASSIGN TO   OCLEC                     DC08C2S1
+00081                             FILE STATUS WS-IND-FILE-STATUS.       DC08C2S1
+00082                                                                   DC08C2S1
+00083      SELECT O-CLECMAST      ASSIGN TO   OCLECMAS                  DC08C2S1
+00084                             FILE STATUS WS-IND-FILE-STATUS.       DC08C2S1
+00085                                                                   DC08C2S1
+00086  EJECT                                                            DC08C2S1
+00087  DATA DIVISION.                                                   DC08C2S1
+00088  SKIP2                                                            DC08C2S1
+00089  FILE SECTION.                                                    DC08C2S1
+00090  SKIP2                                                            DC08C2S1
+00091  FD  I-RWTNIMT                                                    DC08C2S1
+00092      LABEL RECORDS ARE STANDARD                                   DC08C2S1
+00093      RECORDING MODE F                                             DC08C2S1
+00094      RECORD CONTAINS 212 CHARACTERS                               DC08C2S1
+00095      BLOCK CONTAINS 0 CHARACTERS                                  DC08C2S1
+00096      DATA RECORD IS I-RWTNIMT-REC.                                DC08C2S1
+00097                                                                   DC08C2S1
+00098  01  I-RWTNIMT-REC.                                               DC08C2S1
+00099      COPY DC08C281.                                               DC08C2S1
+00100  SKIP2                                                            DC08C2S1
+00101  FD  I-RWTNFL                                                     DC08C2S1
+00102      LABEL RECORDS ARE STANDARD                                   DC08C2S1
+00103      RECORDING MODE F                                             DC08C2S1
+00104      RECORD CONTAINS 212 CHARACTERS                               DC08C2S1
+00105      BLOCK CONTAINS 0 CHARACTERS                                  DC08C2S1
+00106      DATA RECORD IS I-RWTNFL-REC.                                 DC08C2S1
+00107                                                                   DC08C2S1
+00108  01  I-RWTNFL-REC.                                                DC08C2S1
+00109      COPY DC08C281.                                               DC08C2S1
+00110  SKIP2                                                            DC08C2S1
+00111  FD  I-RCPNILST                                                   DC08C2S1
+00112      LABEL RECORDS ARE STANDARD                                   DC08C2S1
+00113      RECORDING MODE F                                             DC08C2S1
+00114      RECORD CONTAINS 10 CHARACTERS                                DC08C2S1
+00115      BLOCK CONTAINS 0 CHARACTERS                                  DC08C2S1
+00116      DATA RECORD IS I-RCPNILST-REC.                               DC08C2S1
+00117                                                                   DC08C2S1
+00118  01  I-RCPNILST-REC.                                              DC08C2S1
+00119      COPY DC08C7A1.                                               DC08C2S1
+00120  SKIP2                                                            DC08C2S1
+00121  FD  I-DATEFILE                                                   DC08C2S1
+00122      LABEL RECORDS ARE STANDARD                                   DC08C2S1
+00123      RECORDING MODE F                                             DC08C2S1
+00124      RECORD CONTAINS 80 CHARACTERS                                DC08C2S1
+00125      BLOCK CONTAINS 0 CHARACTERS                                  DC08C2S1
+00126      DATA RECORD IS I-DATEFILE-REC.                               DC08C2S1
+00127                                                                   DC08C2S1
+00128  01  I-DATEFILE-REC.                                              DC08C2S1
+00129      COPY DC08CPUR.                                               DC08C2S1
+00130  SKIP2                                                            DC08C2S1
+00131  FD  O-RWTNIM                                                     DC08C2S1
+00132      LABEL RECORDS ARE STANDARD                                   DC08C2S1
+00133      RECORDING MODE F                                             DC08C2S1
+00134      RECORD CONTAINS 212 CHARACTERS                               DC08C2S1
+00135      BLOCK CONTAINS 0 CHARACTERS                                  DC08C2S1
+00136      DATA RECORD IS O-RWTNIM-REC.                                 DC08C2S1
+00137  SKIP1                                                            DC08C2S1
+00138  01  O-RWTNIM-REC.                                                DC08C2S1
+00139      COPY DC08C281.                                               DC08C2S1
+00140  SKIP2                                                            DC08C2S1
+00141  FD  O-BSOUTH                                                     DC08C2S1
+00142      LABEL RECORDS ARE STANDARD                                   DC08C2S1
+00143      RECORDING MODE F                                             DC08C2S1
+00144      RECORD CONTAINS 212 CHARACTERS                               DC08C2S1
+00145      BLOCK CONTAINS 0 CHARACTERS                                  DC08C2S1
+00146      DATA RECORD IS O-BSOUTH-WTN-REC.                             DC08C2S1
+00147  SKIP1                                                            DC08C2S1
+00148  01  O-BSOUTH-WTN-REC.                                            DC08C2S1
+00149      COPY DC08C281.                                               DC08C2S1
+00150  SKIP2                                                            DC08C2S1
+00151  FD  O-CLEC                                                       DC08C2S1
+00152      LABEL RECORDS ARE STANDARD                                   DC08C2S1
+00153      RECORDING MODE F                                             DC08C2S1
+00154      RECORD CONTAINS 212 CHARACTERS                               DC08C2S1
+00155      BLOCK CONTAINS 0 CHARACTERS                                  DC08C2S1
+00156      DATA RECORD IS O-CLEC-WTN-REC.                               DC08C2S1
+00157  SKIP1                                                            DC08C2S1
+00158  01  O-CLEC-WTN-REC.                                              DC08C2S1
+00159      COPY DC08C281.                                               DC08C2S1
+00160  SKIP2                                                            DC08C2S1
+00161  FD  O-CLECMAST                                                   DC08C2S1
+00162      LABEL RECORDS ARE STANDARD                                   DC08C2S1
+00163      RECORDING MODE F                                             DC08C2S1
+00164      RECORD CONTAINS 212 CHARACTERS                               DC08C2S1
+00165      BLOCK CONTAINS 0 CHARACTERS                                  DC08C2S1
+00166      DATA RECORD IS O-CLECMAST-WTN-REC.                           DC08C2S1
+00167  SKIP1                                                            DC08C2S1
+00168  01  O-CLECMAST-WTN-REC.                                          DC08C2S1
+00169      COPY DC08C281.                                               DC08C2S1
+00170  EJECT                                                            DC08C2S1
+00171  WORKING-STORAGE SECTION.                                         DC08C2S1
+00172  01  FILLER                         PIC X(32)                     DC08C2S1
+00173                          VALUE 'WORKING-STORAGE BEGINS HERE'.     DC08C2S1
+                                                                                
+00172  01  COMPILE-DATE                   PIC X(20)                     222622  
+00173                          VALUE  SPACES.                           222622  
+00174  SKIP2                                                            DC08C2S1
+00175 ***************************************************************** DC08C2S1
+00176 **  CONSTANTS                                                  ** DC08C2S1
+00177 ***************************************************************** DC08C2S1
+00178    01 CONSTANTS.                                                  DC08C2S1
+00179        05 WS-CON-NO                        PIC X     VALUE 'N'.   DC08C2S1
+00180        05 WS-CON-YES                       PIC X     VALUE 'Y'.   DC08C2S1
+00181                                                                   DC08C2S1
+00182 ***************************************************************** DC08C2S1
+00183 **                 COUNTERS                                    ** DC08C2S1
+00184 ***************************************************************** DC08C2S1
+00185  01  COUNTERS.                                                    DC08C2S1
+00186        05  WS-CTR-READ-RWTNIMT               PIC 9(09) COMP-3     DC08C2S1
+00187                                                     VALUE ZEROS.  DC08C2S1
+00188        05  WS-CTR-READ-RWTNFL                PIC 9(09) COMP-3     DC08C2S1
+00189                                                     VALUE ZEROS.  DC08C2S1
+00190        05  WS-CTR-READ-RCPNILST              PIC 9(09) COMP-3     DC08C2S1
+00191                                                     VALUE ZEROS.  DC08C2S1
+00192        05  WS-CTR-READ-DATEFILE              PIC 9(09) COMP-3     DC08C2S1
+00193                                                     VALUE ZEROS.  DC08C2S1
+00194        05  WS-CTR-WRITE-RWTNIM               PIC 9(09) COMP-3     DC08C2S1
+00195                                                     VALUE ZEROS.  DC08C2S1
+00196        05  WS-CTR-WRITE-BSOUTH               PIC 9(09) COMP-3     DC08C2S1
+00197                                                     VALUE ZEROS.  DC08C2S1
+00198        05  WS-CTR-WRITE-CLEC                 PIC 9(09) COMP-3     DC08C2S1
+00199                                                     VALUE ZEROS.  DC08C2S1
+00200        05  WS-CTR-WRITE-CLECMAST             PIC 9(09) COMP-3     DC08C2S1
+00201                                                     VALUE ZEROS.  DC08C2S1
+00202        05  WS-CTR-RECORDS-CLEC-PURGED        PIC 9(09) COMP-3     DC08C2S1
+00203                                                     VALUE ZEROS.  DC08C2S1
+00204        05  WS-CTR-RECORDS-CM-PURGED          PIC 9(09) COMP-3     DC08C2S1
+00205                                                     VALUE ZEROS.  DC08C2S1
+00206        05  WS-CTR-RECORDS-BS-PURGED          PIC 9(09) COMP-3     DC08C2S1
+00207                                                     VALUE ZEROS.  DC08C2S1
+00208        05  WS-CTR-RECORDS-CHANGED            PIC 9(09) COMP-3     DC08C2S1
+00209                                                     VALUE ZEROS.  DC08C2S1
+00210        05  WS-CTR-RECORDS-NOT-CHANGED        PIC 9(09) COMP-3     DC08C2S1
+00211                                                     VALUE ZEROS.  DC08C2S1
+00212  SKIP2                                                            DC08C2S1
+00213 ***************************************************************** DC08C2S1
+00214 **                 INDICATORS                                  ** DC08C2S1
+00215 ***************************************************************** DC08C2S1
+00216     01 INDICATORS.                                                DC08C2S1
+00217                                                                   DC08C2S1
+00218        05  WS-IND-EOF-RWTNIMT                 PIC X   VALUE 'N'.  DC08C2S1
+00219            88  WS-IND-EOF-RWTNIMT-NOT-REACHD          VALUE 'N'.  DC08C2S1
+00220            88  WS-IND-EOF-RWTNIMT-REACHED             VALUE 'Y'.  DC08C2S1
+00221                                                                   DC08C2S1
+00222        05  WS-IND-EOF-RWTNFL                  PIC X   VALUE 'N'.  DC08C2S1
+00223            88  WS-IND-EOF-RWTNFL-NOT-REACHD           VALUE 'N'.  DC08C2S1
+00224            88  WS-IND-EOF-RWTNFL-REACHED              VALUE 'Y'.  DC08C2S1
+00225                                                                   DC08C2S1
+00226        05  WS-IND-EOF-CPNILST                 PIC X   VALUE 'N'.  DC08C2S1
+00227            88  WS-IND-EOF-CPNILST-NOT-REACHD          VALUE 'N'.  DC08C2S1
+00228            88  WS-IND-EOF-CPNILST-REACHED             VALUE 'Y'.  DC08C2S1
+00229                                                                   DC08C2S1
+00230        05  WS-IND-EOF-DATEFILE                PIC X   VALUE 'N'.  DC08C2S1
+00231            88  WS-IND-EOF-DATEFIL-NOT-REACHD          VALUE 'N'.  DC08C2S1
+00232            88  WS-IND-EOF-DATEFIL-REACHED             VALUE 'Y'.  DC08C2S1
+00233                                                                   DC08C2S1
+00234        05  WS-IND-FILE-STATUS.                                    DC08C2S1
+00235            10  WS-IND-FILE-STATUS-POS1        PIC X.              DC08C2S1
+00236                88  WS-IND-STATUS-OK      VALUES ARE '0' THRU '1'. DC08C2S1
+00237                88  WS-IND-STATUS-BAD     VALUES ARE '2' THRU '9'. DC08C2S1
+00238            10  WS-IND-FILE-STATUS-POS2        PIC X.              DC08C2S1
+00239  SKIP2                                                            DC08C2S1
+00240 ***************************************************************** DC08C2S1
+00241 **                 DATES                                       ** DC08C2S1
+00242 ***************************************************************** DC08C2S1
+00243      COPY DC08CWD0.                                               DC08C2S1
+00244                                                                   DC08C2S1
+00245        05  RWTN-ARCHIVE-DATE                  PIC X(8).           DC08C2S1
+00246        05  RWTN-PURGE-DATE                    PIC X(8).           DC08C2S1
+00247                                                                   DC08C2S1
+00248  EJECT                                                            DC08C2S1
+00249 ***************************************************************** DC08C2S1
+00250 **                     DISPLAY MESSAGES                        ** DC08C2S1
+00251 ***************************************************************** DC08C2S1
+00252  01  DISPLAY-MESSAGES.                                            DC08C2S1
+00253        05  WS-RPT-HEADING-1.                                      DC08C2S1
+00254            10 WS-RPT-HEADING-1-CC            PIC X  VALUE '1'.    DC08C2S1
+00255            10 FILLER                         PIC X(27)            DC08C2S1
+00256                                                     VALUE SPACES. DC08C2S1
+00257            10 FILLER                         PIC X(26)            DC08C2S1
+00258               VALUE 'SIW/ICD PROGRAM STATISTICS'.                 DC08C2S1
+00259        05  WS-RPT-HEADING-2.                                      DC08C2S1
+00260            10 WS-RPT-HEADING-2-CC            PIC X  VALUE ' '.    DC08C2S1
+00261            10 FILLER                         PIC X(17)            DC08C2S1
+00262                                                     VALUE SPACES. DC08C2S1
+00263            10 FILLER                         PIC X(49)  VALUE     DC08C2S1
+00264            'RESIDENTIAL WTN CPNI UPDATE PROGRAM (DC08C2S1)'.      DC08C2S1
+00265        05  WS-RPT-HEADING-3.                                      DC08C2S1
+00266            10 WS-RPT-HEADING-3-CC            PIC X  VALUE ' '.    DC08C2S1
+00267            10 FILLER                         PIC X(6)             DC08C2S1
+00268                                                   VALUE 'DATE: '. DC08C2S1
+00269            10 WS-RPT-HEADING-MONTH           PIC XX.              DC08C2S1
+00270            10 FILLER                         PIC X  VALUE '/'.    DC08C2S1
+00271            10 WS-RPT-HEADING-DAY             PIC XX.              DC08C2S1
+00272            10 FILLER                         PIC X  VALUE '/'.    DC08C2S1
+00273            10 WS-RPT-HEADING-YEAR            PIC XXXX.            DC08C2S1
+00274                                                                   DC08C2S1
+00275        05  WS-RPT-ARCHIVE-LINE.                                   DC08C2S1
+00276            10 FILLER             PIC X     VALUE ' '.             DC08C2S1
+00277            10 FILLER             PIC X(14) VALUE 'ARCHIVE DATE:'. DC08C2S1
+00278            10 WS-RPT-ARCHIVE-DATE   PIC X(8).                     DC08C2S1
+00279                                                                   DC08C2S1
+00280        05  WS-RPT-PURGE-LINE.                                     DC08C2S1
+00281            10 FILLER             PIC X  VALUE ' '.                DC08C2S1
+00282            10 FILLER             PIC X(14) VALUE 'PURGE DATE:'.   DC08C2S1
+00283            10 WS-RPT-PURGE-DATE  PIC X(8).                        DC08C2S1
+00284                                                                   DC08C2S1
+00285        05  WS-RPT-RECS-READ-HEADER.                               DC08C2S1
+00286            10 FILLER                         PIC X  VALUE ' '.    DC08C2S1
+00287            10 FILLER                         PIC X(15) VALUE      DC08C2S1
+00288                       'RECORDS READ:'.                            DC08C2S1
+00289                                                                   DC08C2S1
+00290        05  WS-RPT-READ-RWTNIMT.                                   DC08C2S1
+00291            10 FILLER                         PIC X  VALUE ' '.    DC08C2S1
+00292            10 FILLER                         PIC X(40) VALUE      DC08C2S1
+00293                       '   INSERT RECORDS (RWTNIMT)          ='.   DC08C2S1
+00294            10 WS-RPT-RWTNIMT                 PIC ZZZ,ZZZ,ZZ9.     DC08C2S1
+00295        05  WS-RPT-READ-RWTNFL.                                    DC08C2S1
+00296            10 FILLER                         PIC X  VALUE ' '.    DC08C2S1
+00297            10 FILLER                         PIC X(40) VALUE      DC08C2S1
+00298                       '   FAST LOAD RECORDS (RWTNFL)        ='.   DC08C2S1
+00299            10 WS-RPT-RWTNFL                  PIC ZZZ,ZZZ,ZZ9.     DC08C2S1
+00300        05  WS-RPT-READ-RCPNILST.                                  DC08C2S1
+00301            10 FILLER                         PIC X  VALUE ' '.    DC08C2S1
+00302            10 FILLER                         PIC X(40) VALUE      DC08C2S1
+00303                       '   RES CPNI RECORDS (RCPNILST)       ='.   DC08C2S1
+00304            10 WS-RPT-RCPNILST                PIC ZZZ,ZZZ,ZZ9.     DC08C2S1
+00305        05  WS-RPT-READ-DATEFILE.                                  DC08C2S1
+00306            10 FILLER                         PIC X  VALUE ' '.    DC08C2S1
+00307            10 FILLER                         PIC X(40) VALUE      DC08C2S1
+00308                       '   DATEFILE RECORDS (DATEFILE)       ='.   DC08C2S1
+00309            10 WS-RPT-DATEFILE                PIC ZZZ,ZZZ,ZZ9.     DC08C2S1
+00310                                                                   DC08C2S1
+00311        05  WS-RPT-RECS-PROCESS-HEAD.                              DC08C2S1
+00312            10 FILLER                         PIC X  VALUE ' '.    DC08C2S1
+00313            10 FILLER                         PIC X(20) VALUE      DC08C2S1
+00314                       'RECORDS PROCESSED:'.                       DC08C2S1
+00315        05  WS-RPT-RECORDS-CHANGED.                                DC08C2S1
+00316            10 FILLER                         PIC X  VALUE ' '.    DC08C2S1
+00317            10 FILLER                         PIC X(40) VALUE      DC08C2S1
+00318                       '   NUMBER OF RECORDS UPDATED         ='.   DC08C2S1
+00319            10 WS-RPT-RECS-CHANGED            PIC ZZZ,ZZZ,ZZ9.     DC08C2S1
+00320        05  WS-RPT-RECORDS-NOCHG.                                  DC08C2S1
+00321            10 FILLER                         PIC X  VALUE ' '.    DC08C2S1
+00322            10 FILLER                         PIC X(40) VALUE      DC08C2S1
+00323                       '   NUMBER OF RECORDS NOT CHANGED     ='.   DC08C2S1
+00324            10 WS-RPT-RECS-NOCHG              PIC ZZZ,ZZZ,ZZ9.     DC08C2S1
+00325        05  WS-RPT-RECS-PURGED-HEAD.                               DC08C2S1
+00326            10 FILLER                         PIC X  VALUE ' '.    DC08C2S1
+00327            10 FILLER                         PIC X(20) VALUE      DC08C2S1
+00328                       'RECORDS PURGED:'.                          DC08C2S1
+00329        05  WS-RPT-RECORDS-CLEC-PURGED.                            DC08C2S1
+00330            10 FILLER                         PIC X  VALUE ' '.    DC08C2S1
+00331            10 FILLER                         PIC X(40) VALUE      DC08C2S1
+00332                       '   CLEC RECORDS PURGED               ='.   DC08C2S1
+00333            10 WS-RPT-RECS-CLEC-PURGED        PIC ZZZ,ZZZ,ZZ9.     DC08C2S1
+00334        05  WS-RPT-RECORDS-CM-PURGED.                              DC08C2S1
+00335            10 FILLER                         PIC X  VALUE ' '.    DC08C2S1
+00336            10 FILLER                         PIC X(40) VALUE      DC08C2S1
+00337                       '   CLECMAST RECORDS PURGED           ='.   DC08C2S1
+00338            10 WS-RPT-RECS-CM-PURGED          PIC ZZZ,ZZZ,ZZ9.     DC08C2S1
+00339        05  WS-RPT-RECORDS-BS-PURGED.                              DC08C2S1
+00340            10 FILLER                         PIC X  VALUE ' '.    DC08C2S1
+00341            10 FILLER                         PIC X(40) VALUE      DC08C2S1
+00342                       '   BELL SOUTH RECORDS PURGED         ='.   DC08C2S1
+00343            10 WS-RPT-RECS-BS-PURGED          PIC ZZZ,ZZZ,ZZ9.     DC08C2S1
+00344                                                                   DC08C2S1
+00345        05  WS-RPT-WRITTEN-HEADER.                                 DC08C2S1
+00346            10 FILLER                         PIC X  VALUE ' '.    DC08C2S1
+00347            10 FILLER                         PIC X(40) VALUE      DC08C2S1
+00348                       'RECORDS WRITTEN:                       '.  DC08C2S1
+00349        05  WS-RPT-WRITTEN.                                        DC08C2S1
+00350            10 FILLER                         PIC X  VALUE ' '.    DC08C2S1
+00351            10 FILLER                         PIC X(40) VALUE      DC08C2S1
+00352                       '   RES WTN INSERT RECORDS WRITTEN    ='.   DC08C2S1
+00353            10 WS-RPT-RECS-WRITTEN            PIC ZZZ,ZZZ,ZZ9.     DC08C2S1
+00354        05  WS-RPT-BSOUTH.                                         DC08C2S1
+00355            10 FILLER                         PIC X  VALUE ' '.    DC08C2S1
+00356            10 FILLER                         PIC X(40) VALUE      DC08C2S1
+00357                       '   BELL SOUTH ARCHIVE RECORDS        ='.   DC08C2S1
+00358            10 WS-RPT-RECS-BSOUTH             PIC ZZZ,ZZZ,ZZ9.     DC08C2S1
+00359        05  WS-RPT-CLEC.                                           DC08C2S1
+00360            10 FILLER                         PIC X  VALUE ' '.    DC08C2S1
+00361            10 FILLER                         PIC X(40) VALUE      DC08C2S1
+00362                       '   CLEC ARCHIVE RECORDS              ='.   DC08C2S1
+00363            10 WS-RPT-RECS-CLEC               PIC ZZZ,ZZZ,ZZ9.     DC08C2S1
+00364        05  WS-RPT-CLECMAST.                                       DC08C2S1
+00365            10 FILLER                         PIC X  VALUE ' '.    DC08C2S1
+00366            10 FILLER                         PIC X(40) VALUE      DC08C2S1
+00367                       '   CLECMAST ARCHIVE RECORDS          ='.   DC08C2S1
+00368            10 WS-RPT-RECS-CLECMAST           PIC ZZZ,ZZZ,ZZ9.     DC08C2S1
+00369  EJECT                                                            DC08C2S1
+00370 ***************************************************************** DC08C2S1
+00371 **                     ERROR-MESSAGES                          ** DC08C2S1
+00372 ***************************************************************** DC08C2S1
+00373      COPY DC08CWS9.                                               DC08C2S1
+00374                                                                   DC08C2S1
+00375        05  WS-ERR-EMPTY-RWTNIMT               PIC X(40)           DC08C2S1
+00376                 VALUE '**  WTN INSERT FILE IS EMPTY        **'.   DC08C2S1
+00377        05  WS-ERR-EMPTY-DATEFILE              PIC X(40)           DC08C2S1
+00378                 VALUE '**  DATEFILE IS EMPTY               **'.   DC08C2S1
+00379        05  WS-ERR-READ-RWTNIMT                PIC X(40)           DC08C2S1
+00380                 VALUE '**  UNABLE TO READ RWTNIM FILE      **'.   DC08C2S1
+00381        05  WS-ERR-READ-DATEFILE               PIC X(40)           DC08C2S1
+00382                 VALUE '**  UNABLE TO READ DATE FILE        **'.   DC08C2S1
+00383        05  WS-ERR-READ-RWTNFL                 PIC X(40)           DC08C2S1
+00384                 VALUE '**  UNABLE TO READ RWTNFL FILE      **'.   DC08C2S1
+00385        05  WS-ERR-READ-RCPNILST               PIC X(40)           DC08C2S1
+00386                 VALUE '**  UNABLE TO READ RCPNILST FILE    **'.   DC08C2S1
+00387        05  WS-ERR-INVALID-TYPE-CODE           PIC X(40)           DC08C2S1
+00388                 VALUE '** TYPE CODE NOT B, R, OR C         **'.   DC08C2S1
+00389        05  WS-ERR-INVALID-DATEFILE-REC        PIC X(40)           DC08C2S1
+00390                 VALUE '** DATE FILE RECORD NOT TYPE A OR P **'.   DC08C2S1
+00391        05  WS-ERR-KEYGROUP.                                       DC08C2S1
+00392            10  FILLER                         PIC X(10)           DC08C2S1
+00393                 VALUE '** SAAN = '.                               DC08C2S1
+00394            10  WS-ERR-SAAN                    PIC Z(10).99.       DC08C2S1
+00395            10  FILLER                         PIC X               DC08C2S1
+00396                 VALUE ' '.                                        DC08C2S1
+00397            10  WS-ERR-ACCT-SEQ                PIC 9999.           DC08C2S1
+00398            10  FILLER                         PIC X               DC08C2S1
+00399                 VALUE ' '.                                        DC08C2S1
+00400            10  WS-ERR-USOC-SEQ                PIC 9(6).99.        DC08C2S1
+00401            10  FILLER                         PIC XX              DC08C2S1
+00402                 VALUE '**'.                                       DC08C2S1
+00403        05  WS-ERR-WRITE-RWTNIM                PIC X(40)           DC08C2S1
+00404                 VALUE '**  UNABLE TO WRITE TO RWTNIM FILE  **'.   DC08C2S1
+00405        05  WS-ERR-WRITE-BSOUTH                PIC X(40)           DC08C2S1
+00406                 VALUE '**  UNABLE TO WRITE TO OBSOUTH FILE **'.   DC08C2S1
+00407        05  WS-ERR-WRITE-CLEC                  PIC X(40)           DC08C2S1
+00408                 VALUE '**  UNABLE TO WRITE TO OCLEC FILE   **'.   DC08C2S1
+00409        05  WS-ERR-WRITE-CLECMAST              PIC X(40)           DC08C2S1
+00410                 VALUE '** UNABLE TO WRITE TO CLECMAST FILE **'.   DC08C2S1
+00411                                                                   DC08C2S1
+00412  01  FILLER                         PIC X(32)                     DC08C2S1
+00413                          VALUE 'WORKING-STORAGE  ENDS  HERE'.     DC08C2S1
+00414  EJECT                                                            DC08C2S1
+00415  PROCEDURE DIVISION.                                              DC08C2S1
+00416                                                                   DC08C2S1
+00417 ***************************************************************** DC08C2S1
+00418 *                                                               * DC08C2S1
+00419 *                     0000-MAINLINE                             * DC08C2S1
+00420 *                                                               * DC08C2S1
+00421 * PURPOSE:   CONTROLS THE FLOW OF THE LOGIC.                    * DC08C2S1
+00422 *                                                               * DC08C2S1
+00423 * CALLS:     0010-INITIALIZATION                                * DC08C2S1
+00424 *            1200-COMPARE-PROCESS                               * DC08C2S1
+00425 *            1300-END-PROCESS                                   * DC08C2S1
+00426 *            0020-DISPLAY-STATS.                                * DC08C2S1
+00427 *                                                               * DC08C2S1
+00428 * CALLED BY: NONE.                                              * DC08C2S1
+00429 *                                                               * DC08C2S1
+00430 ***************************************************************** DC08C2S1
+00431                                                                   DC08C2S1
+00432  0000-MAINLINE.                                                   DC08C2S1
+00433                                                                   DC08C2S1
+00434      PERFORM 0010-INITIALIZATION                                  DC08C2S1
+00435         THRU 0010-INITIALIZATION-EXIT.                            DC08C2S1
+00436                                                                   DC08C2S1
+00437      PERFORM 1200-COMPARE-PROCESS                                 DC08C2S1
+00438         THRU 1200-COMPARE-PROCESS-EXIT                            DC08C2S1
+00439            UNTIL WS-IND-EOF-RWTNIMT-REACHED                       DC08C2S1
+00440               OR WS-IND-EOF-RWTNFL-REACHED.                       DC08C2S1
+00441                                                                   DC08C2S1
+00442      PERFORM 1300-END-PROCESS                                     DC08C2S1
+00443         THRU 1300-END-PROCESS-EXIT.                               DC08C2S1
+00444                                                                   DC08C2S1
+00445      PERFORM 0020-DISPLAY-STATS                                   DC08C2S1
+00446         THRU 0020-DISPLAY-STATS-EXIT.                             DC08C2S1
+00447                                                                   DC08C2S1
+00448      GOBACK.                                                      DC08C2S1
+00449  EJECT                                                            DC08C2S1
+00450 ***************************************************************** DC08C2S1
+00451 *                                                               * DC08C2S1
+00452 *                     0010-INITIALIZATION                       * DC08C2S1
+00453 *                                                               * DC08C2S1
+00454 * PURPOSE:   OPEN FILES, PERFORM INITIAL READS, AND             * DC08C2S1
+00455 *            DETERMINE START AND END DATES.                     * DC08C2S1
+00456 *                                                               * DC08C2S1
+00457 * CALLS:     1120-READ-RWTNIM                                   * DC08C2S1
+00458 *            1130-READ-RWTNUST                                  * DC08C2S1
+00459 *            9999-ABORT.                                        * DC08C2S1
+00460 *                                                               * DC08C2S1
+00461 * CALLED BY: 0000-MAINLINE.                                     * DC08C2S1
+00462 *                                                               * DC08C2S1
+00463 ***************************************************************** DC08C2S1
+00464  0010-INITIALIZATION.                                             DC08C2S1
+00465                                                                   DC08C2S1
+00466      OPEN     INPUT   I-RWTNIMT                                   DC08C2S1
+00467                       I-RWTNFL                                    DC08C2S1
+00468                       I-RCPNILST                                  DC08C2S1
+00469                       I-DATEFILE                                  DC08C2S1
+00470               OUTPUT  O-RWTNIM                                    DC08C2S1
+00471                       O-BSOUTH                                    DC08C2S1
+00472                       O-CLEC                                      DC08C2S1
+00473                       O-CLECMAST.                                 DC08C2S1
+00474                                                                   DC08C2S1
+             MOVE      WHEN-COMPILED TO COMPILE-DATE.                   222622  
+             DISPLAY 'DC08C2S1 COMPILED ' COMPILE-DATE.                 222622  
+                                                                                
+00475      PERFORM DC08CPD0.                                            DC08C2S1
+00476                                                                   DC08C2S1
+00477      MOVE DC08CPD0-RUN-DATE-MM     TO WS-RPT-HEADING-MONTH.       DC08C2S1
+00478      MOVE DC08CPD0-RUN-DATE-DD     TO WS-RPT-HEADING-DAY.         DC08C2S1
+00479      MOVE DC08CPD0-RUN-DATE-YYYY   TO WS-RPT-HEADING-YEAR.        DC08C2S1
+00480                                                                   DC08C2S1
+00481      DISPLAY WS-RPT-HEADING-1                UPON SYSOUT.         DC08C2S1
+00482      DISPLAY WS-RPT-HEADING-2                UPON SYSOUT.         DC08C2S1
+00483      DISPLAY WS-RPT-HEADING-3                UPON SYSOUT.         DC08C2S1
+00484      DISPLAY ' '                             UPON SYSOUT.         DC08C2S1
+00485                                                                   DC08C2S1
+00486      PERFORM 1120-READ-RWTNIMT                                    DC08C2S1
+00487         THRU 1120-READ-RWTNIMT-EXIT.                              DC08C2S1
+00488                                                                   DC08C2S1
+00489      IF WS-IND-EOF-RWTNIMT-REACHED                                DC08C2S1
+00490         MOVE WS-ERR-EMPTY-RWTNIMT TO WS-ERR-MESSAGE4              DC08C2S1
+00491         MOVE WS-IND-FILE-STATUS    TO WS-ERR-FILE-STATUS          DC08C2S1
+00492         PERFORM 9999-ABORT                                        DC08C2S1
+00493      END-IF.                                                      DC08C2S1
+00494                                                                   DC08C2S1
+00495      PERFORM 1130-READ-RWTNFL                                     DC08C2S1
+00496         THRU 1130-READ-RWTNFL-EXIT.                               DC08C2S1
+00497                                                                   DC08C2S1
+00498      PERFORM 1140-READ-RCPNILST                                   DC08C2S1
+00499         THRU 1140-READ-RCPNILST-EXIT.                             DC08C2S1
+00500                                                                   DC08C2S1
+00501      PERFORM 1150-READ-DATEFILE                                   DC08C2S1
+00502         THRU 1150-READ-DATEFILE-EXIT                              DC08C2S1
+00503            2 TIMES.                                               DC08C2S1
+00504                                                                   DC08C2S1
+00505      CLOSE I-DATEFILE.                                            DC08C2S1
+00506                                                                   DC08C2S1
+00507      MOVE RWTN-ARCHIVE-DATE         TO WS-RPT-ARCHIVE-DATE.       DC08C2S1
+00508      MOVE RWTN-PURGE-DATE           TO WS-RPT-PURGE-DATE.         DC08C2S1
+00509      DISPLAY WS-RPT-ARCHIVE-LINE    UPON SYSOUT.                  DC08C2S1
+00510      DISPLAY WS-RPT-PURGE-LINE      UPON SYSOUT.                  DC08C2S1
+00511      DISPLAY ' '                    UPON SYSOUT.                  DC08C2S1
+00512                                                                   DC08C2S1
+00513  0010-INITIALIZATION-EXIT.  EXIT.                                 DC08C2S1
+00514                                                                   DC08C2S1
+00515      COPY DC08CPD0.                                               DC08C2S1
+00516                                                                   DC08C2S1
+00517  EJECT                                                            DC08C2S1
+00518 ***************************************************************** DC08C2S1
+00519 *                                                               * DC08C2S1
+00520 *                     0020-DISPLAY-STATS                        * DC08C2S1
+00521 *                                                               * DC08C2S1
+00522 * PURPOSE:   DISPLAYS STATISTICS FOR THIS RUN.                  * DC08C2S1
+00523 *                                                               * DC08C2S1
+00524 * CALLS:     NONE.                                              * DC08C2S1
+00525 *                                                               * DC08C2S1
+00526 * CALLED BY: 0000-MAINLINE                                      * DC08C2S1
+00527 *            9999-ABORT.                                        * DC08C2S1
+00528 *                                                               * DC08C2S1
+00529 ***************************************************************** DC08C2S1
+00530                                                                   DC08C2S1
+00531  0020-DISPLAY-STATS.                                              DC08C2S1
+00532                                                                   DC08C2S1
+00533      MOVE WS-CTR-RECORDS-CHANGED      TO  WS-RPT-RECS-CHANGED.    DC08C2S1
+00534      MOVE WS-CTR-RECORDS-NOT-CHANGED  TO  WS-RPT-RECS-NOCHG.      DC08C2S1
+00535      MOVE WS-CTR-RECORDS-BS-PURGED    TO  WS-RPT-RECS-BS-PURGED.  DC08C2S1
+00536      MOVE WS-CTR-RECORDS-CM-PURGED    TO  WS-RPT-RECS-CM-PURGED.  DC08C2S1
+00537      MOVE WS-CTR-RECORDS-CLEC-PURGED  TO WS-RPT-RECS-CLEC-PURGED. DC08C2S1
+00538                                                                   DC08C2S1
+00539      MOVE WS-CTR-WRITE-RWTNIM         TO  WS-RPT-RECS-WRITTEN.    DC08C2S1
+00540      MOVE WS-CTR-WRITE-BSOUTH         TO  WS-RPT-RECS-BSOUTH.     DC08C2S1
+00541      MOVE WS-CTR-WRITE-CLEC           TO  WS-RPT-RECS-CLEC.       DC08C2S1
+00542      MOVE WS-CTR-WRITE-CLECMAST       TO  WS-RPT-RECS-CLECMAST.   DC08C2S1
+00543                                                                   DC08C2S1
+00544      MOVE WS-CTR-READ-RWTNIMT         TO  WS-RPT-RWTNIMT.         DC08C2S1
+00545      MOVE WS-CTR-READ-RWTNFL          TO  WS-RPT-RWTNFL.          DC08C2S1
+00546      MOVE WS-CTR-READ-RCPNILST        TO  WS-RPT-RCPNILST.        DC08C2S1
+00547      MOVE WS-CTR-READ-DATEFILE        TO  WS-RPT-DATEFILE.        DC08C2S1
+00548                                                                   DC08C2S1
+00549      DISPLAY WS-RPT-RECS-READ-HEADER         UPON SYSOUT.         DC08C2S1
+00550      DISPLAY WS-RPT-READ-RWTNIMT             UPON SYSOUT.         DC08C2S1
+00551      DISPLAY WS-RPT-READ-RWTNFL              UPON SYSOUT.         DC08C2S1
+00552      DISPLAY WS-RPT-READ-RCPNILST            UPON SYSOUT.         DC08C2S1
+00553      DISPLAY WS-RPT-READ-DATEFILE            UPON SYSOUT.         DC08C2S1
+00554      DISPLAY ' '                             UPON SYSOUT.         DC08C2S1
+00555      DISPLAY WS-RPT-RECS-PROCESS-HEAD        UPON SYSOUT.         DC08C2S1
+00556      DISPLAY WS-RPT-RECORDS-NOCHG            UPON SYSOUT.         DC08C2S1
+00557      DISPLAY WS-RPT-RECORDS-CHANGED          UPON SYSOUT.         DC08C2S1
+00558      DISPLAY ' '                             UPON SYSOUT.         DC08C2S1
+00559      DISPLAY WS-RPT-RECS-PURGED-HEAD         UPON SYSOUT.         DC08C2S1
+00560      DISPLAY WS-RPT-RECORDS-BS-PURGED        UPON SYSOUT.         DC08C2S1
+00561      DISPLAY WS-RPT-RECORDS-CLEC-PURGED      UPON SYSOUT.         DC08C2S1
+00562      DISPLAY WS-RPT-RECORDS-CM-PURGED        UPON SYSOUT.         DC08C2S1
+00563      DISPLAY ' '                             UPON SYSOUT.         DC08C2S1
+00564      DISPLAY WS-RPT-WRITTEN-HEADER           UPON SYSOUT.         DC08C2S1
+00565      DISPLAY WS-RPT-WRITTEN                  UPON SYSOUT.         DC08C2S1
+00566      DISPLAY WS-RPT-BSOUTH                   UPON SYSOUT.         DC08C2S1
+00567      DISPLAY WS-RPT-CLEC                     UPON SYSOUT.         DC08C2S1
+00568      DISPLAY WS-RPT-CLECMAST                 UPON SYSOUT.         DC08C2S1
+00569                                                                   DC08C2S1
+00570  0020-DISPLAY-STATS-EXIT.   EXIT.                                 DC08C2S1
+00571  EJECT                                                            DC08C2S1
+00572 ***************************************************************** DC08C2S1
+00573 *                                                               * DC08C2S1
+00574 *                     1120-READ-RWTNIMT                         * DC08C2S1
+00575 *                                                               * DC08C2S1
+00576 * PURPOSE:   READ THE WTN INSERT FILE. AT END OF                * DC08C2S1
+00577 *            FILE, IT SETS THE INDICATOR.                       * DC08C2S1
+00578 *                                                               * DC08C2S1
+00579 * CALLS:     9999-ABORT.                                        * DC08C2S1
+00580 *                                                               * DC08C2S1
+00581 * CALLED BY: 0010-INITIALIZATION                                * DC08C2S1
+00582 *            1210-MOVE-RWTNIM-REC.                              * DC08C2S1
+00583 *                                                               * DC08C2S1
+00584 ***************************************************************** DC08C2S1
+00585                                                                   DC08C2S1
+00586  1120-READ-RWTNIMT.                                               DC08C2S1
+00587                                                                   DC08C2S1
+00588      READ I-RWTNIMT              AT  END                          DC08C2S1
+00589            MOVE WS-CON-YES       TO  WS-IND-EOF-RWTNIMT.          DC08C2S1
+00590                                                                   DC08C2S1
+00591      IF WS-IND-EOF-RWTNIMT-REACHED                                DC08C2S1
+00592         NEXT SENTENCE                                             DC08C2S1
+00593      ELSE                                                         DC08C2S1
+00594         IF WS-IND-STATUS-OK                                       DC08C2S1
+00595            ADD 1                 TO  WS-CTR-READ-RWTNIMT          DC08C2S1
+00596                                                                   DC08C2S1
+00597         ELSE                                                      DC08C2S1
+00598            MOVE WS-ERR-READ-RWTNIMT                               DC08C2S1
+00599                                  TO  WS-ERR-MESSAGE4              DC08C2S1
+00600            MOVE WS-IND-FILE-STATUS                                DC08C2S1
+00601                                  TO  WS-ERR-FILE-STATUS           DC08C2S1
+00602            PERFORM 9999-ABORT                                     DC08C2S1
+00603         END-IF                                                    DC08C2S1
+00604      END-IF.                                                      DC08C2S1
+00605                                                                   DC08C2S1
+00606  1120-READ-RWTNIMT-EXIT.   EXIT.                                  DC08C2S1
+00607  EJECT                                                            DC08C2S1
+00608 ***************************************************************** DC08C2S1
+00609 *                                                               * DC08C2S1
+00610 *                     1130-READ-RWTNFL                          * DC08C2S1
+00611 *                                                               * DC08C2S1
+00612 * PURPOSE:   READ THE WTN FAST LOAD FILE. AT END OF             * DC08C2S1
+00613 *            FILE, IT SETS THE INDICATOR.                       * DC08C2S1
+00614 *                                                               * DC08C2S1
+00615 * CALLS:     9999-ABORT.                                        * DC08C2S1
+00616 *                                                               * DC08C2S1
+00617 * CALLED BY: 0010-INITIALIZATION                                * DC08C2S1
+00618 *            1210-MOVE-RWTNIM-REC.                              * DC08C2S1
+00619 *                                                               * DC08C2S1
+00620 ***************************************************************** DC08C2S1
+00621                                                                   DC08C2S1
+00622  1130-READ-RWTNFL.                                                DC08C2S1
+00623                                                                   DC08C2S1
+00624      READ I-RWTNFL               AT  END                          DC08C2S1
+00625            MOVE WS-CON-YES       TO  WS-IND-EOF-RWTNFL.           DC08C2S1
+00626                                                                   DC08C2S1
+00627      IF WS-IND-EOF-RWTNFL-REACHED                                 DC08C2S1
+00628         NEXT SENTENCE                                             DC08C2S1
+00629      ELSE                                                         DC08C2S1
+00630         IF WS-IND-STATUS-OK                                       DC08C2S1
+00631            ADD 1                 TO  WS-CTR-READ-RWTNFL           DC08C2S1
+00632                                                                   DC08C2S1
+00633         ELSE                                                      DC08C2S1
+00634            MOVE WS-ERR-READ-RWTNFL                                DC08C2S1
+00635                                  TO  WS-ERR-MESSAGE4              DC08C2S1
+00636            MOVE WS-IND-FILE-STATUS                                DC08C2S1
+00637                                  TO  WS-ERR-FILE-STATUS           DC08C2S1
+00638            PERFORM 9999-ABORT                                     DC08C2S1
+00639         END-IF                                                    DC08C2S1
+00640      END-IF.                                                      DC08C2S1
+00641                                                                   DC08C2S1
+00642  1130-READ-RWTNFL-EXIT.   EXIT.                                   DC08C2S1
+00643  EJECT                                                            DC08C2S1
+00644 ***************************************************************** DC08C2S1
+00645 *                                                               * DC08C2S1
+00646 *                     1140-READ-RCPNILST                        * DC08C2S1
+00647 *                                                               * DC08C2S1
+00648 * PURPOSE:   READ THE CPNI FILE.        AT END OF               * DC08C2S1
+00649 *            FILE, IT SETS THE INDICATOR.                       * DC08C2S1
+00650 *                                                               * DC08C2S1
+00651 * CALLS:     9999-ABORT.                                        * DC08C2S1
+00652 *                                                               * DC08C2S1
+00653 * CALLED BY: 0010-INITIALIZATION                                * DC08C2S1
+00654 *            1200-COMPARE-PROCESS.                              * DC08C2S1
+00655 *                                                               * DC08C2S1
+00656 ***************************************************************** DC08C2S1
+00657                                                                   DC08C2S1
+00658  1140-READ-RCPNILST.                                              DC08C2S1
+00659                                                                   DC08C2S1
+00660      READ I-RCPNILST             AT  END                          DC08C2S1
+00661            MOVE WS-CON-YES       TO  WS-IND-EOF-CPNILST.          DC08C2S1
+00662                                                                   DC08C2S1
+00663      IF WS-IND-EOF-CPNILST-REACHED                                DC08C2S1
+00664         NEXT SENTENCE                                             DC08C2S1
+00665      ELSE                                                         DC08C2S1
+00666         IF WS-IND-STATUS-OK                                       DC08C2S1
+00667            ADD 1                 TO  WS-CTR-READ-RCPNILST         DC08C2S1
+00668                                                                   DC08C2S1
+00669         ELSE                                                      DC08C2S1
+00670            MOVE WS-ERR-READ-RCPNILST                              DC08C2S1
+00671                                  TO  WS-ERR-MESSAGE4              DC08C2S1
+00672            MOVE WS-IND-FILE-STATUS                                DC08C2S1
+00673                                  TO  WS-ERR-FILE-STATUS           DC08C2S1
+00674            PERFORM 9999-ABORT                                     DC08C2S1
+00675         END-IF                                                    DC08C2S1
+00676      END-IF.                                                      DC08C2S1
+00677                                                                   DC08C2S1
+00678  1140-READ-RCPNILST-EXIT.  EXIT.                                  DC08C2S1
+00679  EJECT                                                            DC08C2S1
+00680 ***************************************************************** DC08C2S1
+00681 *                                                               * DC08C2S1
+00682 *                     1150-READ-DATEFILE                        * DC08C2S1
+00683 *                                                               * DC08C2S1
+00684 * PURPOSE:   READ THE DATE FILE AND LOAD THE ARCHIVE AND        * DC08C2S1
+00685 *            PURGE DATES INTO WORKING STORAGE. ABORT JOB        * DC08C2S1
+00686 *            IF PROBLEM WITH READ OR DATE RECORD TYPES.         * DC08C2S1
+00687 *                                                               * DC08C2S1
+00688 * CALLS:     9999-ABORT.                                        * DC08C2S1
+00689 *                                                               * DC08C2S1
+00690 * CALLED BY: 0010-INITIALIZATION                                * DC08C2S1
+00691 *                                                               * DC08C2S1
+00692 ***************************************************************** DC08C2S1
+00693                                                                   DC08C2S1
+00694  1150-READ-DATEFILE.                                              DC08C2S1
+00695                                                                   DC08C2S1
+00696      READ I-DATEFILE             AT  END                          DC08C2S1
+00697            MOVE WS-CON-YES       TO  WS-IND-EOF-DATEFILE.         DC08C2S1
+00698                                                                   DC08C2S1
+00699      IF WS-IND-EOF-DATEFIL-REACHED                                DC08C2S1
+00700            MOVE WS-ERR-EMPTY-DATEFILE                             DC08C2S1
+00701                                  TO  WS-ERR-MESSAGE4              DC08C2S1
+00702            MOVE WS-IND-FILE-STATUS                                DC08C2S1
+00703                                  TO  WS-ERR-FILE-STATUS           DC08C2S1
+00704            PERFORM 9999-ABORT                                     DC08C2S1
+00705      ELSE                                                         DC08C2S1
+00706         IF WS-IND-STATUS-OK                                       DC08C2S1
+00707            ADD 1                 TO  WS-CTR-READ-DATEFILE         DC08C2S1
+00708                                                                   DC08C2S1
+00709         ELSE                                                      DC08C2S1
+00710            MOVE WS-ERR-READ-DATEFILE                              DC08C2S1
+00711                                  TO  WS-ERR-MESSAGE4              DC08C2S1
+00712            MOVE WS-IND-FILE-STATUS                                DC08C2S1
+00713                                  TO  WS-ERR-FILE-STATUS           DC08C2S1
+00714            PERFORM 9999-ABORT                                     DC08C2S1
+00715         END-IF                                                    DC08C2S1
+00716      END-IF.                                                      DC08C2S1
+00717                                                                   DC08C2S1
+00718      EVALUATE TRUE                                                DC08C2S1
+00719         WHEN ARC-REC-TYPE = 'A'                                   DC08C2S1
+00720            MOVE ARC-DATE         TO RWTN-ARCHIVE-DATE             DC08C2S1
+00721         WHEN ARC-REC-TYPE = 'P'                                   DC08C2S1
+00722            MOVE ARC-DATE         TO RWTN-PURGE-DATE               DC08C2S1
+00723         WHEN OTHER                                                DC08C2S1
+00724            MOVE WS-ERR-INVALID-DATEFILE-REC                       DC08C2S1
+00725                                  TO  WS-ERR-MESSAGE4              DC08C2S1
+00726            MOVE WS-IND-FILE-STATUS                                DC08C2S1
+00727                                  TO  WS-ERR-FILE-STATUS           DC08C2S1
+00728            PERFORM 9999-ABORT                                     DC08C2S1
+00729      END-EVALUATE.                                                DC08C2S1
+00730                                                                   DC08C2S1
+00731  1150-READ-DATEFILE-EXIT.  EXIT.                                  DC08C2S1
+00732  EJECT                                                            DC08C2S1
+00733 ***************************************************************** DC08C2S1
+00734 *                                                               * DC08C2S1
+00735 *                     1200-COMPARE-PROCESS                      * DC08C2S1
+00736 *                                                               * DC08C2S1
+00737 * PURPOSE:   COMPARES A RECORD FROM THE INSERT FILE TO          * DC08C2S1
+00738 *            A RECORD FROM THE FAST LOAD FILE.                  * DC08C2S1
+00739 *                                                               * DC08C2S1
+00740 * CALLS:     1210-CPNI-CHECK                                    * DC08C2S1
+00741 *            1130-READ-RWTNUST                                  * DC08C2S1
+00742 *            9999-ABORT.                                        * DC08C2S1
+00743 *                                                               * DC08C2S1
+00744 * CALLED BY: 0000-MAINLINE.                                     * DC08C2S1
+00745 *                                                               * DC08C2S1
+00746 ***************************************************************** DC08C2S1
+00747                                                                   DC08C2S1
+00748  1200-COMPARE-PROCESS.                                            DC08C2S1
+00749                                                                   DC08C2S1
+00750      IF (RWTN-SAAN   OF I-RWTNIMT-REC =                           DC08C2S1
+00751         RWTN-SAAN    OF I-RWTNFL-REC                              DC08C2S1
+00752          AND RWTN-WORKING-TELEPHONE-NBR OF I-RWTNIMT-REC LESS     DC08C2S1
+00753              RWTN-WORKING-TELEPHONE-NBR OF I-RWTNFL-REC)          DC08C2S1
+00754         OR (RWTN-SAAN   OF I-RWTNIMT-REC LESS                     DC08C2S1
+00755            RWTN-SAAN    OF I-RWTNFL-REC)                          DC08C2S1
+00756                                                                   DC08C2S1
+00757         MOVE I-RWTNIMT-REC     TO O-RWTNIM-REC                    DC08C2S1
+00758                                                                   DC08C2S1
+00759         PERFORM 1210-CPNI-CHECK                                   DC08C2S1
+00760            THRU 1210-CPNI-CHECK-EXIT                              DC08C2S1
+00761                                                                   DC08C2S1
+00762         PERFORM 1810-WRITE-OUTPUT                                 DC08C2S1
+00763            THRU 1810-WRITE-OUTPUT-EXIT                            DC08C2S1
+00764                                                                   DC08C2S1
+00765         PERFORM 1120-READ-RWTNIMT                                 DC08C2S1
+00766            THRU 1120-READ-RWTNIMT-EXIT                            DC08C2S1
+00767                                                                   DC08C2S1
+00768      ELSE                                                         DC08C2S1
+00769      IF (RWTN-SAAN   OF I-RWTNIMT-REC =                           DC08C2S1
+00770         RWTN-SAAN   OF I-RWTNFL-REC                               DC08C2S1
+00771          AND RWTN-WORKING-TELEPHONE-NBR OF I-RWTNIMT-REC GREATER  DC08C2S1
+00772              RWTN-WORKING-TELEPHONE-NBR OF I-RWTNFL-REC)          DC08C2S1
+00773         OR (RWTN-SAAN   OF I-RWTNIMT-REC GREATER                  DC08C2S1
+00774            RWTN-SAAN   OF I-RWTNFL-REC)                           DC08C2S1
+00775                                                                   DC08C2S1
+00776         MOVE I-RWTNFL-REC      TO O-RWTNIM-REC                    DC08C2S1
+00777                                                                   DC08C2S1
+00778         PERFORM 1210-CPNI-CHECK                                   DC08C2S1
+00779            THRU 1210-CPNI-CHECK-EXIT                              DC08C2S1
+00780                                                                   DC08C2S1
+00781         PERFORM 1810-WRITE-OUTPUT                                 DC08C2S1
+00782            THRU 1810-WRITE-OUTPUT-EXIT                            DC08C2S1
+00783                                                                   DC08C2S1
+00784         PERFORM 1130-READ-RWTNFL                                  DC08C2S1
+00785            THRU 1130-READ-RWTNFL-EXIT                             DC08C2S1
+00786                                                                   DC08C2S1
+00787      ELSE                                                         DC08C2S1
+00788 **** DUPLICATE KEYS ON FILES.                                     DC08C2S1
+00789 **** WRITE RECORDS FROM BOTH FILES.                               DC08C2S1
+00790                                                                   DC08C2S1
+00791         MOVE I-RWTNFL-REC      TO O-RWTNIM-REC                    DC08C2S1
+00792                                                                   DC08C2S1
+00793         PERFORM 1210-CPNI-CHECK                                   DC08C2S1
+00794            THRU 1210-CPNI-CHECK-EXIT                              DC08C2S1
+00795                                                                   DC08C2S1
+00796         PERFORM 1810-WRITE-OUTPUT                                 DC08C2S1
+00797            THRU 1810-WRITE-OUTPUT-EXIT                            DC08C2S1
+00798                                                                   DC08C2S1
+00799         PERFORM 1130-READ-RWTNFL                                  DC08C2S1
+00800            THRU 1130-READ-RWTNFL-EXIT                             DC08C2S1
+00801                                                                   DC08C2S1
+00802         MOVE I-RWTNIMT-REC     TO O-RWTNIM-REC                    DC08C2S1
+00803                                                                   DC08C2S1
+00804         PERFORM 1210-CPNI-CHECK                                   DC08C2S1
+00805            THRU 1210-CPNI-CHECK-EXIT                              DC08C2S1
+00806                                                                   DC08C2S1
+00807         PERFORM 1810-WRITE-OUTPUT                                 DC08C2S1
+00808            THRU 1810-WRITE-OUTPUT-EXIT                            DC08C2S1
+00809                                                                   DC08C2S1
+00810         PERFORM 1120-READ-RWTNIMT                                 DC08C2S1
+00811            THRU 1120-READ-RWTNIMT-EXIT                            DC08C2S1
+00812                                                                   DC08C2S1
+00813      END-IF.                                                      DC08C2S1
+00814                                                                   DC08C2S1
+00815  1200-COMPARE-PROCESS-EXIT.  EXIT.                                DC08C2S1
+00816  EJECT                                                            DC08C2S1
+00817 ***************************************************************** DC08C2S1
+00818 *                                                               * DC08C2S1
+00819 *                     1210-CPNI-CHECK                           * DC08C2S1
+00820 *                                                               * DC08C2S1
+00821 * PURPOSE:   CHECKS TO SEE IF THE CPNI RECORD KEY MATCHES       * DC08C2S1
+00822 *            THE INPUT RECORD KEY.  IF SO, UPDATE THE CPNI      * DC08C2S1
+00823 *            FIELD ON THE INPUT RECORD.                         * DC08C2S1
+00824 *                                                               * DC08C2S1
+00825 * CALLS:     1140-READ-RCPNILST.                                * DC08C2S1
+00826 *                                                               * DC08C2S1
+00827 * CALLED BY: 1200-COMPARE-PROCESS                               * DC08C2S1
+00828 *            1300-END-PROCESS.                                  * DC08C2S1
+00829 *                                                               * DC08C2S1
+00830 ***************************************************************** DC08C2S1
+00831                                                                   DC08C2S1
+00832  1210-CPNI-CHECK.                                                 DC08C2S1
+00833                                                                   DC08C2S1
+00834      PERFORM 1140-READ-RCPNILST                                   DC08C2S1
+00835         THRU 1140-READ-RCPNILST-EXIT                              DC08C2S1
+00836            UNTIL CPNILST-SAAN NOT LESS RWTN-SAAN OF O-RWTNIM-REC  DC08C2S1
+00837               OR WS-IND-EOF-CPNILST-REACHED.                      DC08C2S1
+00838                                                                   DC08C2S1
+00839      IF CPNILST-SAAN = RWTN-SAAN OF O-RWTNIM-REC                  DC08C2S1
+00840         AND RWTN-END-DATE OF O-RWTNIM-REC > '20090930'            222622  
+00841         MOVE CPNILST-RESTRIC-IND                                  DC08C2S1
+00842            TO RWTN-CPNI-RESTRIC-IND OF O-RWTNIM-REC               DC08C2S1
+00843            ADD 1                TO WS-CTR-RECORDS-CHANGED         DC08C2S1
+00844      ELSE                                                         DC08C2S1
+00845         ADD 1                   TO WS-CTR-RECORDS-NOT-CHANGED.    DC08C2S1
+00846                                                                   DC08C2S1
+00847  1210-CPNI-CHECK-EXIT.  EXIT.                                     DC08C2S1
+00848  EJECT                                                            DC08C2S1
+00849 ***************************************************************** DC08C2S1
+00850 *                                                               * DC08C2S1
+00851 *                     1300-END-PROCESS                          * DC08C2S1
+00852 *                                                               * DC08C2S1
+00853 * PURPOSE:   CHECKS TO SEE IF BOTH INPUT FILES ARE AT EOF.      * DC08C2S1
+00854 *            CLOSES ALL FILES.                                  * DC08C2S1
+00855 *                                                               * DC08C2S1
+00856 * CALLS:     1210-MOVE-RWTNIM-REC                               * DC08C2S1
+00857 *            9999-ABORT.                                        * DC08C2S1
+00858 *                                                               * DC08C2S1
+00859 * CALLED BY: 0000-MAINLINE.                                     * DC08C2S1
+00860 *                                                               * DC08C2S1
+00861 ***************************************************************** DC08C2S1
+00862                                                                   DC08C2S1
+00863  1300-END-PROCESS.                                                DC08C2S1
+00864                                                                   DC08C2S1
+00865      IF WS-IND-EOF-RWTNIMT-NOT-REACHD                             DC08C2S1
+00866         PERFORM UNTIL WS-IND-EOF-RWTNIMT-REACHED                  DC08C2S1
+00867                                                                   DC08C2S1
+00868         MOVE I-RWTNIMT-REC     TO O-RWTNIM-REC                    DC08C2S1
+00869                                                                   DC08C2S1
+00870         PERFORM 1210-CPNI-CHECK                                   DC08C2S1
+00871            THRU 1210-CPNI-CHECK-EXIT                              DC08C2S1
+00872                                                                   DC08C2S1
+00873         PERFORM 1810-WRITE-OUTPUT                                 DC08C2S1
+00874            THRU 1810-WRITE-OUTPUT-EXIT                            DC08C2S1
+00875                                                                   DC08C2S1
+00876         PERFORM 1120-READ-RWTNIMT                                 DC08C2S1
+00877            THRU 1120-READ-RWTNIMT-EXIT                            DC08C2S1
+00878         END-PERFORM                                               DC08C2S1
+00879                                                                   DC08C2S1
+00880      END-IF.                                                      DC08C2S1
+00881                                                                   DC08C2S1
+00882      IF WS-IND-EOF-RWTNFL-NOT-REACHD                              DC08C2S1
+00883         PERFORM UNTIL WS-IND-EOF-RWTNFL-REACHED                   DC08C2S1
+00884                                                                   DC08C2S1
+00885         MOVE I-RWTNFL-REC      TO O-RWTNIM-REC                    DC08C2S1
+00886                                                                   DC08C2S1
+00887         PERFORM 1210-CPNI-CHECK                                   DC08C2S1
+00888            THRU 1210-CPNI-CHECK-EXIT                              DC08C2S1
+00889                                                                   DC08C2S1
+00890         PERFORM 1810-WRITE-OUTPUT                                 DC08C2S1
+00891            THRU 1810-WRITE-OUTPUT-EXIT                            DC08C2S1
+00892                                                                   DC08C2S1
+00893         PERFORM 1130-READ-RWTNFL                                  DC08C2S1
+00894            THRU 1130-READ-RWTNFL-EXIT                             DC08C2S1
+00895                                                                   DC08C2S1
+00896         END-PERFORM                                               DC08C2S1
+00897                                                                   DC08C2S1
+00898      END-IF.                                                      DC08C2S1
+00899                                                                   DC08C2S1
+00900      CLOSE            I-RWTNIMT                                   DC08C2S1
+00901                       I-RCPNILST                                  DC08C2S1
+00902                       I-RWTNFL                                    DC08C2S1
+00903                       O-BSOUTH                                    DC08C2S1
+00904                       O-CLEC                                      DC08C2S1
+00905                       O-CLECMAST                                  DC08C2S1
+00906                       O-RWTNIM.                                   DC08C2S1
+00907                                                                   DC08C2S1
+00908  1300-END-PROCESS-EXIT.  EXIT.                                    DC08C2S1
+00909  EJECT                                                            DC08C2S1
+00910 ***************************************************************** DC08C2S1
+00911 *                                                               * DC08C2S1
+00912 *            1810-WRITE-OUTPUT                                  * DC08C2S1
+00913 *                                                               * DC08C2S1
+00914 * PURPOSE:   IF THE OUTPUT RECORD WAS ACTIVE ON THE ARCHIVE     * DC08C2S1
+00915 *            DATE, IT IS WRITTEN TO ONE OF THE ARCHIVE FILES    * DC08C2S1
+00916 *            BASED ON THE ACCT-TYPE-CODE.                       * DC08C2S1
+00917 *            IF THE END-DATE IS LESS THAN THE PURGE-DATE, THE   * DC08C2S1
+00918 *            RECORD IS DROPPED, ELSE IT IS WRITTEN TO THE       * DC08C2S1
+00919 *            FAST LOAD FILE.                                    * DC08C2S1
+00920 *                                                               * DC08C2S1
+00921 * CALLS:     9999-ABORT.                                        * DC08C2S1
+00922 *                                                               * DC08C2S1
+00923 * CALLED BY: 1200-COMPARE-PROCESS.                              * DC08C2S1
+00924 *                                                               * DC08C2S1
+00925 ***************************************************************** DC08C2S1
+00926  1810-WRITE-OUTPUT.                                               DC08C2S1
+00927                                                                   DC08C2S1
+00928      IF RWTN-START-DATE OF O-RWTNIM-REC <= RWTN-ARCHIVE-DATE      DC08C2S1
+00929         AND RWTN-END-DATE OF O-RWTNIM-REC >= RWTN-ARCHIVE-DATE    DC08C2S1
+00930            EVALUATE TRUE                                          DC08C2S1
+00931               WHEN RWTN-ACCT-TYPE-CD-1 OF O-RWTNIM-REC = 'B'      DC08C2S1
+00932                  MOVE O-RWTNIM-REC     TO O-BSOUTH-WTN-REC        DC08C2S1
+00933                  WRITE O-BSOUTH-WTN-REC                           DC08C2S1
+00934                  IF WS-IND-STATUS-OK                              DC08C2S1
+00935                     ADD 1              TO  WS-CTR-WRITE-BSOUTH    DC08C2S1
+00936                  ELSE                                             DC08C2S1
+00937                     MOVE WS-ERR-WRITE-BSOUTH                      DC08C2S1
+00938                                  TO  WS-ERR-MESSAGE4              DC08C2S1
+00939                     MOVE WS-IND-FILE-STATUS                       DC08C2S1
+00940                                  TO  WS-ERR-FILE-STATUS           DC08C2S1
+00941                     PERFORM 9999-ABORT                            DC08C2S1
+00942                  END-IF                                           DC08C2S1
+00943               WHEN RWTN-ACCT-TYPE-CD-1 OF O-RWTNIM-REC = 'R'      DC08C2S1
+00944                  MOVE O-RWTNIM-REC     TO O-CLEC-WTN-REC          DC08C2S1
+00945                  WRITE O-CLEC-WTN-REC                             DC08C2S1
+00946                  IF WS-IND-STATUS-OK                              DC08C2S1
+00947                     ADD 1              TO  WS-CTR-WRITE-CLEC      DC08C2S1
+00948                  ELSE                                             DC08C2S1
+00949                     MOVE WS-ERR-WRITE-CLEC                        DC08C2S1
+00950                                  TO  WS-ERR-MESSAGE4              DC08C2S1
+00951                     MOVE WS-IND-FILE-STATUS                       DC08C2S1
+00952                                  TO  WS-ERR-FILE-STATUS           DC08C2S1
+00953                     PERFORM 9999-ABORT                            DC08C2S1
+00954                  END-IF                                           DC08C2S1
+00955               WHEN RWTN-ACCT-TYPE-CD-1 OF O-RWTNIM-REC = 'C'      DC08C2S1
+00956                  MOVE O-RWTNIM-REC     TO O-CLECMAST-WTN-REC      DC08C2S1
+00957                  WRITE O-CLECMAST-WTN-REC                         DC08C2S1
+00958                  IF WS-IND-STATUS-OK                              DC08C2S1
+00959                     ADD 1              TO  WS-CTR-WRITE-CLECMAST  DC08C2S1
+00960                  ELSE                                             DC08C2S1
+00961                     MOVE WS-ERR-WRITE-CLECMAST                    DC08C2S1
+00962                                  TO  WS-ERR-MESSAGE4              DC08C2S1
+00963                     MOVE WS-IND-FILE-STATUS                       DC08C2S1
+00964                                  TO  WS-ERR-FILE-STATUS           DC08C2S1
+00965                     PERFORM 9999-ABORT                            DC08C2S1
+00966                  END-IF                                           DC08C2S1
+00967               WHEN OTHER                                          DC08C2S1
+00968                  MOVE RWTN-SAAN-SAAN-NBR OF O-RWTNIM-REC          DC08C2S1
+00969                                          TO WS-ERR-SAAN           DC08C2S1
+00970                  MOVE RWTN-SAAN-ACCT-SEQ OF O-RWTNIM-REC          DC08C2S1
+00971                                          TO WS-ERR-ACCT-SEQ       DC08C2S1
+00972                  MOVE ZERO               TO WS-ERR-USOC-SEQ       DC08C2S1
+00973                  DISPLAY WS-ERR-KEYGROUP                          DC08C2S1
+00974                  MOVE WS-ERR-INVALID-TYPE-CODE                    DC08C2S1
+00975                                  TO  WS-ERR-MESSAGE4              DC08C2S1
+00976                  MOVE WS-IND-FILE-STATUS                          DC08C2S1
+00977                                  TO  WS-ERR-FILE-STATUS           DC08C2S1
+00978                  PERFORM 9999-ABORT                               DC08C2S1
+00979               END-EVALUATE                                        DC08C2S1
+00980            END-IF.                                                DC08C2S1
+00981                                                                   DC08C2S1
+00982      IF RWTN-END-DATE OF O-RWTNIM-REC LESS RWTN-PURGE-DATE        DC08C2S1
+00983         EVALUATE TRUE                                             DC08C2S1
+00984            WHEN RWTN-ACCT-TYPE-CD-1 OF O-RWTNIM-REC = 'B'         DC08C2S1
+00985               ADD 1                 TO WS-CTR-RECORDS-BS-PURGED   DC08C2S1
+00986            WHEN RWTN-ACCT-TYPE-CD-1 OF O-RWTNIM-REC = 'R'         DC08C2S1
+00987               ADD 1                 TO WS-CTR-RECORDS-CLEC-PURGED DC08C2S1
+00988            WHEN RWTN-ACCT-TYPE-CD-1 OF O-RWTNIM-REC = 'C'         DC08C2S1
+00989               ADD 1                 TO WS-CTR-RECORDS-CM-PURGED   DC08C2S1
+00990            WHEN OTHER                                             DC08C2S1
+00991            MOVE RWTN-SAAN-SAAN-NBR  OF O-RWTNIM-REC               DC08C2S1
+00992                                     TO WS-ERR-SAAN                DC08C2S1
+00993            MOVE RWTN-SAAN-ACCT-SEQ  OF O-RWTNIM-REC               DC08C2S1
+00994                                     TO WS-ERR-ACCT-SEQ            DC08C2S1
+00995            MOVE ZERO                TO WS-ERR-USOC-SEQ            DC08C2S1
+00996            DISPLAY WS-ERR-KEYGROUP                                DC08C2S1
+00997            MOVE WS-ERR-INVALID-TYPE-CODE                          DC08C2S1
+00998                                     TO WS-ERR-MESSAGE4            DC08C2S1
+00999            MOVE WS-IND-FILE-STATUS                                DC08C2S1
+01000                                     TO WS-ERR-FILE-STATUS         DC08C2S1
+01001            PERFORM 9999-ABORT                                     DC08C2S1
+01002         END-EVALUATE                                              DC08C2S1
+01003      ELSE                                                         DC08C2S1
+01004         WRITE O-RWTNIM-REC                                        DC08C2S1
+01005         IF WS-IND-STATUS-OK                                       DC08C2S1
+01006            ADD 1                 TO  WS-CTR-WRITE-RWTNIM          DC08C2S1
+01007         ELSE                                                      DC08C2S1
+01008            MOVE WS-ERR-WRITE-RWTNIM                               DC08C2S1
+01009                                  TO  WS-ERR-MESSAGE4              DC08C2S1
+01010            MOVE WS-IND-FILE-STATUS                                DC08C2S1
+01011                                  TO  WS-ERR-FILE-STATUS           DC08C2S1
+01012            PERFORM 9999-ABORT                                     DC08C2S1
+01013         END-IF                                                    DC08C2S1
+01014      END-IF.                                                      DC08C2S1
+01015                                                                   DC08C2S1
+01016  1810-WRITE-OUTPUT-EXIT.    EXIT.                                 DC08C2S1
+01017  EJECT                                                            DC08C2S1
+01018 ***************************************************************** DC08C2S1
+01019 *                                                               * DC08C2S1
+01020 *                     9999-ABORT.                               * DC08C2S1
+01021 *                                                               * DC08C2S1
+01022 * PURPOSE:   ABORT THE PROGRAM WITH AN ERROR MESSAGE.           * DC08C2S1
+01023 *                                                               * DC08C2S1
+01024 * LOGIC:     DISPLAY ERROR MESSAGES PREPARED BY THE             * DC08C2S1
+01025 *            CALLING ROUTINE.  THEN STOP THE PROGRAM.           * DC08C2S1
+01026 *                                                               * DC08C2S1
+01027 * CALLS:     0020-DISPLAY-STATS.                                * DC08C2S1
+01028 *                                                               * DC08C2S1
+01029 * CALLED BY: 0010-INITIALIZATION                                * DC08C2S1
+01030 *            1120-READ-RWTNIM                                   * DC08C2S1
+01031 *            1130-READ-RWTNUST                                  * DC08C2S1
+01032 *            1200-COMPARE-PROCESS                               * DC08C2S1
+01033 *            1300-END-PROCESS                                   * DC08C2S1
+01034 *            1810-WRITE-RWTNFL.                                 * DC08C2S1
+01035 *                                                               * DC08C2S1
+01036 ***************************************************************** DC08C2S1
+01037                                                                   DC08C2S1
+01038  9999-ABORT.                                                      DC08C2S1
+01039                                                                   DC08C2S1
+01040      PERFORM 0020-DISPLAY-STATS                                   DC08C2S1
+01041         THRU 0020-DISPLAY-STATS-EXIT.                             DC08C2S1
+01042                                                                   DC08C2S1
+01043      COPY DC08CPD9.                                               DC08C2S1
+01044                                                                   DC08C2S1
+01045 ******************** END OF DC08C2S1 *****************************DC08C2S1

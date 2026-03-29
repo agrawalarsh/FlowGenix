@@ -1,0 +1,1435 @@
+                                                                        10/15/09
+                                                                        DC08R701
+                                                                           LV055
+00001  IDENTIFICATION DIVISION.                                                 
+00002                                                                           
+00003  PROGRAM-ID.       DC08R701.                                              
+00004                                                                           
+00005  INSTALLATION.     ATT.                                                   
+00006                                                                           
+00007  DATE-WRITTEN.     MARCH 2009.                                            
+00008                                                                           
+00039  DATE-COMPILED.                                                           
+00010                                                                           
+00011 *REMARKS.                                                                 
+00012 *                                                                         
+00013 * PROGRAM FUNCTION:                                                       
+00012 *                                                                         
+00014 *    THIS PROGRAM READS THE DAILY CABS DISTRIBUTE FILE IN EACH            
+00014 *    RAO AND CREATES LOAD FILES FOR THE 'USOC' AND 'FID' TABLES.          
+00012 *    THESE FILES ARE CREATED AS PART OF THE UHV SOUTHEAST                 
+      *    INTEGRATION PROJECT SLATED FOR IMPLEMENTATION SUMMER 2009.           
+00031 *                                                                         
+00032 *    IF A FID VALUE IS ENCOUNTERED WHICH IS NOT IN THE INPUT PARM         
+00032 *    FILE, A 'REPORT' RECORD IS WRITTEN IN CASE THE PARM FILE             
+00032 *    NEEDS TO BE UPDATED/MAINTAINED AT SOME POINT IN THE FUTURE.          
+00032 *    FIDS THAT ARE NOT INCLUDED IN THE PARM FILE ARE NOT SENT TO          
+00032 *    ECDW. THE INITIAL PARM FILE IS NOT ALL-INCLUSIVE OF THE FIDS         
+00032 *    FOUND IN CABS.                                                       
+00031 *                                                                         
+00032 * CALLS:                                                                  
+00033 *    SN01AAB - STANDARD ABEND ROUTINE                                     
+00033 *    SN01APD - STANDARD ROUTINE TO OBTAIN PROCESSING SITE CODE            
+00033 *    SN01ADT - STANDARD ROUTINE FOR DATE EDITING                          
+00035 *                                                                         
+00033 *    USER ABEND CODES FOLLOW:                                             
+00033 *    3501 - INPUT DIST FILE FIRST RECORD NOT A HEADER                     
+00033 *    3502 - INPUT DIST FILE CONTAINS ONLY A HEADER RECORD                 
+00033 *    3503 - INPUT DIST FILE EMPTY                                         
+00033 *    3504 - INVALID SITE CODE RETURNED FROM SN01APD                       
+00033 *    3505 - TABLE OVERFLOW                                                
+00033 *    3506 - INPUT CYCLE FILE EMPTY                                        
+00033 *    3507 - NO CYCLE MATCH FOUND                                          
+00035 *                                                                         
+00036 * REVISIONS:                                                              
+00040 *                                                                         
+00036 * 03/09  MW  INITIAL CREATION FOR UHV-SE INTEGRATION PROJECT.             
+00036 * 05/09  MW  PRE-IMPLEMENTATION - ADDED FID REFERENCE PARM/FILE.          
+00036 * 09/09  MW  ADDED CABS CYCLE MASTER FILE TO INSURE UNIQUENESS            
+00036 *            IN THE DESTINATION FILE NAMES                                
+00036 * 09/09  MW  ADDED A CALL TO SN01ADT TO EDIT CONTR_DATE FIELD             
+00040 *                                                                         
+00041  EJECT                                                                    
+00043                                                                           
+00042  ENVIRONMENT DIVISION.                                                    
+00043                                                                           
+00044                                                                           
+00045  CONFIGURATION SECTION.                                                   
+00046                                                                           
+00047  SOURCE-COMPUTER.  IBM-370.                                               
+00048  OBJECT-COMPUTER.  IBM-370.                                               
+00049                                                                           
+00050                                                                           
+00051  INPUT-OUTPUT SECTION.                                                    
+00052                                                                           
+00053  FILE-CONTROL.                                                            
+00054                                                                           
+00055      SELECT IN-DIST-FILE      ASSIGN TO UT-S-INFILE.                      
+00054                                                                           
+00055      SELECT IN-CYCL-FILE      ASSIGN TO UT-S-INCYCL.                      
+00054                                                                           
+00055      SELECT IN-FID-FILE       ASSIGN TO UT-S-INFID.                       
+00054                                                                           
+00056      SELECT OUT-US-FILE       ASSIGN TO UT-S-OUTUSOC.                     
+00056      SELECT OUT-FD-FILE       ASSIGN TO UT-S-OUTFIDS.                     
+00054                                                                           
+00056      SELECT OUT-USAUD-FILE    ASSIGN TO UT-S-OUTUSAUD.                    
+00056      SELECT OUT-FDAUD-FILE    ASSIGN TO UT-S-OUTFDAUD.                    
+00054                                                                           
+00056      SELECT OUT-PARM-FILE     ASSIGN TO UT-S-OUTPARM.                     
+00054                                                                           
+00056      SELECT OUT-RPT-FILE      ASSIGN TO UT-S-OUTRPT.                      
+00054                                                                           
+00057  EJECT                                                                    
+00059                                                                           
+00058  DATA DIVISION.                                                           
+00059                                                                           
+00060                                                                           
+00061  FILE SECTION.                                                            
+00062                                                                           
+00062                                                                           
+00065  FD  IN-DIST-FILE                                                         
+00066      RECORDING MODE V                                                     
+00067      RECORD IS VARYING IN SIZE                                            
+                  FROM 50 TO 1900 CHARACTERS                                    
+                  DEPENDING ON REC-LENGTH                                       
+00068      BLOCK CONTAINS 0 RECORDS                                             
+00069      LABEL RECORDS ARE STANDARD                                           
+00070      DATA RECORD IS IN-DIST-RECORD.                                       
+00071                                                                           
+00072  01  IN-DIST-RECORD.                                                      
+00072      05  FILLER               PIC X(1)                                    
+                                    OCCURS 50 TO 1900 TIMES                     
+                                    DEPENDING ON REC-LENGTH.                    
+00073                                                                           
+00074                                                                           
+00075  FD  IN-CYCL-FILE                                                         
+00076      RECORDING MODE F                                                     
+00077      RECORD CONTAINS 80 CHARACTERS                                        
+00078      BLOCK CONTAINS 0 RECORDS                                             
+00079      LABEL RECORDS ARE STANDARD                                           
+00080      DATA RECORD IS IN-CYCL-RECORD.                                       
+00081                                                                           
+00082  01  IN-CYCL-RECORD        PIC X(80).                                     
+00073                                                                           
+00074                                                                           
+00075  FD  IN-FID-FILE                                                          
+00076      RECORDING MODE F                                                     
+00077      RECORD CONTAINS 80 CHARACTERS                                        
+00078      BLOCK CONTAINS 0 RECORDS                                             
+00079      LABEL RECORDS ARE STANDARD                                           
+00080      DATA RECORD IS IN-FID-RECORD.                                        
+00081                                                                           
+00082  01  IN-FID-RECORD         PIC X(80).                                     
+00073                                                                           
+00074                                                                           
+00075  FD  OUT-US-FILE                                                          
+00076      RECORDING MODE F                                                     
+00077      RECORD CONTAINS 188 CHARACTERS                                       
+00078      BLOCK CONTAINS 0 RECORDS                                             
+00079      LABEL RECORDS ARE STANDARD                                           
+00080      DATA RECORD IS OUT-US-RECORD.                                        
+00081                                                                           
+00082  01  OUT-US-RECORD         PIC X(188).                                    
+00073                                                                           
+00074                                                                           
+00075  FD  OUT-FD-FILE                                                          
+00076      RECORDING MODE F                                                     
+00077      RECORD CONTAINS 143 CHARACTERS                                       
+00078      BLOCK CONTAINS 0 RECORDS                                             
+00079      LABEL RECORDS ARE STANDARD                                           
+00080      DATA RECORD IS OUT-FD-RECORD.                                        
+00081                                                                           
+00082  01  OUT-FD-RECORD         PIC X(143).                                    
+00073                                                                           
+00074                                                                           
+00075  FD  OUT-USAUD-FILE                                                       
+00076      RECORDING MODE F                                                     
+00077      RECORD CONTAINS 618 CHARACTERS                                       
+00078      BLOCK CONTAINS 0 RECORDS                                             
+00079      LABEL RECORDS ARE STANDARD                                           
+00080      DATA RECORD IS OUT-USAUD-RECORD.                                     
+00081                                                                           
+00082  01  OUT-USAUD-RECORD         PIC X(618).                                 
+00073                                                                           
+00074                                                                           
+00075  FD  OUT-FDAUD-FILE                                                       
+00076      RECORDING MODE F                                                     
+00077      RECORD CONTAINS 618 CHARACTERS                                       
+00078      BLOCK CONTAINS 0 RECORDS                                             
+00079      LABEL RECORDS ARE STANDARD                                           
+00080      DATA RECORD IS OUT-FDAUD-RECORD.                                     
+00081                                                                           
+00082  01  OUT-FDAUD-RECORD         PIC X(618).                                 
+00073                                                                           
+00074                                                                           
+00075  FD  OUT-PARM-FILE                                                        
+00076      RECORDING MODE F                                                     
+00077      RECORD CONTAINS 80 CHARACTERS                                        
+00078      BLOCK CONTAINS 0 RECORDS                                             
+00079      LABEL RECORDS ARE STANDARD                                           
+00080      DATA RECORD IS OUT-PARM-RECORD.                                      
+00081                                                                           
+00082  01  OUT-PARM-RECORD          PIC X(80).                                  
+00073                                                                           
+00074                                                                           
+00075  FD  OUT-RPT-FILE                                                         
+00076      RECORDING MODE F                                                     
+00077      RECORD CONTAINS 80 CHARACTERS                                        
+00078      BLOCK CONTAINS 0 RECORDS                                             
+00079      LABEL RECORDS ARE STANDARD                                           
+00080      DATA RECORD IS OUT-RPT-RECORD.                                       
+00081                                                                           
+00082  01  OUT-RPT-RECORD           PIC X(80).                                  
+00081                                                                           
+00083  EJECT                                                                    
+00059                                                                           
+00084  WORKING-STORAGE SECTION.                                                 
+00085                                                                           
+00086 *****************************************************************         
+00087 *                        WORK AREAS                             *         
+00088 *****************************************************************         
+00089                                                                           
+00090  01  FILLER                             PIC X(40) VALUE                   
+00091      'WORKING STORAGE FOR DC08R701 BEGINS HERE'.                          
+00092                                                                           
+00093  01  SN01AAB                            PIC X(8)  VALUE                   
+00094                                                   'SN01AAB '.             
+00092                                                                           
+00093  01  SN01ADT                            PIC X(8)  VALUE                   
+00094                                                   'SN01ADT '.             
+00092                                                                           
+00093  01  SN01ADT-AREA.                                                        
+00094      COPY SN01ADT.                                                        
+00092                                                                           
+00093  01  SN01APD                            PIC X(8)  VALUE                   
+00094                                                   'SN01APD '.             
+00092                                                                           
+00093  01  SN01APD-AREA.                                                        
+00094      COPY SN01APD.                                                        
+00115                                                                           
+00116  01  USER-ABEND-CODE                    PIC S9(9) VALUE ZERO              
+00117                                                   COMP SYNC.              
+00115                                                                           
+00116  01  REC-LENGTH                         PIC 9(4)  COMP.                   
+00115                                                                           
+00116  01  WS-SYSTEM-DATE                     PIC 9(8).                         
+00115                                                                           
+00116  01  WS-HOLD-CYCLE-DATE.                                                  
+           05  FILLER                         PIC 99    VALUE 20.               
+           05  WS-HOLD-CYCLE-DATE-YY          PIC 99    VALUE ZERO.             
+           05  WS-HOLD-CYCLE-DATE-MM          PIC 99    VALUE ZERO.             
+           05  WS-HOLD-CYCLE-DATE-DD          PIC 99    VALUE ZERO.             
+00115                                                                           
+00116  01  WS-HOLD-HDR-DATE                   PIC 9(11) VALUE ZERO.             
+00115                                                                           
+00116  01  WS-HOLD-HDR-CYCLE                  PIC X(4)  VALUE SPACES.           
+00115                                                                           
+00116  01  WS-SITE                            PIC X(1)  VALUE SPACES.           
+00115                                                                           
+00116  01  WS-FILE-NAME.                                                        
+           05  FILLER                         PIC X(08) VALUE                   
+           'SO_CABS_'.                                                          
+           05  WS-FILE-NAME-TYPE              PIC X(04) VALUE SPACES.           
+           05  FILLER                         PIC X(01) VALUE                   
+           '_'.                                                                 
+           05  WS-FILE-NAME-SITE              PIC X(01) VALUE SPACES.           
+           05  FILLER                         PIC X(01) VALUE                   
+           '_'.                                                                 
+           05  WS-FILE-NAME-DATE              PIC X(08) VALUE SPACES.           
+           05  FILLER                         PIC X(04) VALUE                   
+           '.DAT'.                                                              
+           05  FILLER                         PIC X(23) VALUE SPACES.           
+00115                                                                           
+00116  01  WS-OUTPUT-USOC-COUNT               PIC 9(12) VALUE ZERO.             
+00116  01  WS-OUTPUT-FID-COUNT                PIC 9(12) VALUE ZERO.             
+                                                                                
+00116  01  WS-UNKNOWN-FID-COUNT               PIC 9(12) VALUE ZERO.             
+                                                                                
+00116  01  CHARPOS                            PIC 9(3)  VALUE ZERO.             
+00059                                                                           
+00116  01  WS-FID-SEQ-NUMBER                  PIC S9(7) COMP-3                  
+                                                        VALUE ZERO.             
+00116  01  WS-USOC-SEQ-NUMBER                 PIC S9(7) COMP-3                  
+                                                        VALUE ZERO.             
+00059                                                                           
+00119  01  INPUT-DIST-IND                     PIC X     VALUE 'N'.              
+00120      88  END-INPUT-DIST                           VALUE 'Y'.              
+00059                                                                           
+00119  01  INPUT-CYCL-IND                     PIC X     VALUE 'N'.              
+00120      88  END-INPUT-CYCL                           VALUE 'Y'.              
+00059                                                                           
+00119  01  CYCLE-MATCH-IND                    PIC X     VALUE 'N'.              
+00120      88  CYCLE-MATCH-NOT-FOUND                    VALUE 'N'.              
+00120      88  CYCLE-MATCH-FOUND                        VALUE 'Y'.              
+00059                                                                           
+00119  01  INPUT-FID-IND                      PIC X     VALUE 'N'.              
+00120      88  END-INPUT-FID                            VALUE 'Y'.              
+00059                                                                           
+00119  01  WS-USOCS-ON-ORDER-IND              PIC X     VALUE 'N'.              
+00120      88  HAVE-USOCS-ON-ORDER                      VALUE 'Y'.              
+00120      88  HAVE-NO-USOCS-ON-ORDER                   VALUE 'N'.              
+00059                                                                           
+00119  01  WS-HAVE-211-REC-IND                PIC X     VALUE 'N'.              
+00120      88  HAVE-211-REC                             VALUE 'Y'.              
+00059                                                                           
+00119  01  WS-HAVE-330-REC-IND                PIC X     VALUE 'N'.              
+00120      88  HAVE-330-REC                             VALUE 'Y'.              
+00059                                                                           
+00119  01  WS-HAVE-331-REC-IND                PIC X     VALUE 'N'.              
+00120      88  HAVE-331-REC                             VALUE 'Y'.              
+00059                                                                           
+00119  01  WS-IN-FID-RECORD.                                                    
+00120      05  WS-IN-FID                      PIC X(04) VALUE SPACES.           
+00120      05  WS-IN-FID-SECTION              PIC X(01) VALUE SPACES.           
+00120      05  FILLER                         PIC X(75) VALUE SPACES.           
+00059                                                                           
+00119  01  WS-OUT-RPT-RECORD.                                                   
+00120      05  FILLER                      PIC X(08) VALUE 'DIVCODE='.          
+00120      05  WS-OUT-RPT-DIVCODE          PIC X(01) VALUE SPACES.              
+00120      05  FILLER                      PIC X(08) VALUE '; SONBR='.          
+00120      05  WS-OUT-RPT-SONBR            PIC X(12) VALUE SPACES.              
+00120      05  FILLER                      PIC X(06) VALUE '; FID='.            
+00120      05  WS-OUT-RPT-FID              PIC X(04) VALUE SPACES.              
+00120      05  FILLER                      PIC X(10) VALUE '; SECTION='.        
+00120      05  WS-OUT-RPT-FID-SECTION      PIC X(01) VALUE SPACES.              
+00120      05  FILLER                      PIC X(30) VALUE SPACES.              
+                                                                                
+00178 *****************************************************************         
+00179 *    TABLE TO STORE INPUT FID PARM FOR VALIDATION               *         
+00180 *****************************************************************         
+00124                                                                           
+       01  WS-FID-TABLE.                                                        
+           05  WS-FID-TBL-ENTRIES             OCCURS 1500 TIMES                 
+                                              INDEXED BY IDX-FIDA               
+                                                         IDX-FIDB.              
+               10  WS-FID-TBL-FID             PIC X(4).                         
+               10  WS-FID-TBL-SECTION         PIC X(1).                         
+                                                                                
+00178 *****************************************************************         
+00179 *    TABLE TO STORE 3XX FID DATA BEHIND EACH 211 RECORD         *         
+00180 *****************************************************************         
+00124                                                                           
+       01  WS-211-TABLE.                                                        
+           05  WS-211-TBL-ENTRIES             OCCURS 1000 TIMES                 
+                                              INDEXED BY IDX-211A               
+                                                         IDX-211B.              
+               10  WS-211-TBL-ACTION-CODE     PIC X(1).                         
+               10  WS-211-TBL-FID             PIC X(4).                         
+               10  WS-211-TBL-FID-TEXT        PIC X(100).                       
+                                                                                
+00178 *****************************************************************         
+00179 *    TABLE TO STORE 3XX FID DATA BEHIND EACH 330 RECORD         *         
+00180 *****************************************************************         
+00124                                                                           
+       01  WS-330-TABLE.                                                        
+           05  WS-330-TBL-ENTRIES             OCCURS 1000 TIMES                 
+                                              INDEXED BY IDX-330A               
+                                                         IDX-330B.              
+               10  WS-330-TBL-ACTION-CODE     PIC X(1).                         
+               10  WS-330-TBL-FID             PIC X(4).                         
+               10  WS-330-TBL-FID-TEXT        PIC X(100).                       
+                                                                                
+00178 *****************************************************************         
+00179 *    TABLE TO STORE 3XX FID DATA BEHIND EACH 331 RECORD         *         
+00180 *****************************************************************         
+00124                                                                           
+       01  WS-331-TABLE.                                                        
+           05  WS-331-TBL-ENTRIES             OCCURS 1000 TIMES                 
+                                              INDEXED BY IDX-331A               
+                                                         IDX-331B.              
+               10  WS-331-TBL-ACTION-CODE     PIC X(1).                         
+               10  WS-331-TBL-FID             PIC X(4).                         
+               10  WS-331-TBL-FID-TEXT        PIC X(100).                       
+                                                                                
+00178 *****************************************************************         
+00179 *    TABLE TO STORE ALL 3XX FID DATA BEHIND LEFT-HANDED FIDS    *         
+00179 *    FOR A SINGLE ORDER                                         *         
+00180 *****************************************************************         
+00124                                                                           
+       01  WS-LH-FID-TABLE.                                                     
+           05  WS-LH-FID-TBL-ENTRIES          OCCURS 5000 TIMES                 
+                                              INDEXED BY IDX-LHA                
+                                                         IDX-LHB.               
+               10  WS-LH-FID-TBL-ACTION-CODE  PIC X(1).                         
+               10  WS-LH-FID-TBL-FID          PIC X(4).                         
+               10  WS-LH-FID-TBL-FID-TEXT     PIC X(100).                       
+                                                                                
+                                                                                
+00178 *****************************************************************         
+00179 *    INPUT CYCL RECORDS                                         *         
+00180 *****************************************************************         
+00124                                                                           
+00126  01  WS-IN-CYCL-RECORD.                                                   
+00126      05  FILLER                         PIC X(2).                         
+00126      05  WS-IN-CYCL-NUMBER              PIC X(4).                         
+00126      05  FILLER                         PIC X(65).                        
+00126      05  WS-IN-CYCL-MM                  PIC X(2).                         
+00126      05  FILLER                         PIC X.                            
+00126      05  WS-IN-CYCL-DD                  PIC X(2).                         
+00126      05  FILLER                         PIC X.                            
+00126      05  WS-IN-CYCL-YY                  PIC X(2).                         
+00126      05  FILLER                         PIC X.                            
+                                                                                
+                                                                                
+00178 *****************************************************************         
+00179 *    INPUT DIST RECORDS                                         *         
+00180 *****************************************************************         
+00124                                                                           
+00126  01  WS-IN-DIST-RECORD                  PIC X(1900).                      
+       01  WS-IN-DIST-HDR-REC     REDEFINES WS-IN-DIST-RECORD.                  
+           COPY MP07L00.                                                        
+                                                                                
+                                                                                
+       01  WS-IN-DATA-RECORD      REDEFINES WS-IN-DIST-RECORD.                  
+           02  WS-IN-DIST-PREF-REC.                                             
+           COPY MP07L02.                                                        
+           02  WS-IN-SEGMENT-DATA             PIC X(1850).                      
+           02  WS-IN-DIST-100     REDEFINES WS-IN-SEGMENT-DATA.                 
+           COPY MP07L04.                                                        
+           02  WS-IN-DIST-211     REDEFINES WS-IN-SEGMENT-DATA.                 
+           COPY MP07L80.                                                        
+           02  WS-IN-DIST-300     REDEFINES WS-IN-SEGMENT-DATA.                 
+           COPY MP07L08.                                                        
+           02  WS-IN-DIST-330     REDEFINES WS-IN-SEGMENT-DATA.                 
+           COPY MP07L84.                                                        
+           02  WS-IN-DIST-331     REDEFINES WS-IN-SEGMENT-DATA.                 
+           COPY MP07L86.                                                        
+                                                                                
+00178 *****************************************************************         
+00179 *    OUTPUT USOC RECORD                                         *         
+00180 *****************************************************************         
+00169                                                                           
+00175  01  WS-OUT-USOC-RECORD.                                                  
+           COPY DC08R70D REPLACING 'ZZZ' BY OUTUS.                              
+                                                                                
+00178 *****************************************************************         
+00179 *    OUTPUT FID RECORD                                          *         
+00180 *****************************************************************         
+00169                                                                           
+00175  01  WS-OUT-FID-RECORD.                                                   
+           COPY DC08R70C REPLACING 'ZZZ' BY OUTFD.                              
+                                                                                
+00178 *****************************************************************         
+00179 *    OUTPUT US AUDIT RECORD                                     *         
+00180 *****************************************************************         
+00169                                                                           
+00175  01  WS-OUT-USAUD-RECORD.                                                 
+           COPY DC08R70Z REPLACING 'ZZZZZ' BY OUTUS.                            
+                                                                                
+00178 *****************************************************************         
+00179 *    OUTPUT FD AUDIT RECORD                                     *         
+00180 *****************************************************************         
+00169                                                                           
+00175  01  WS-OUT-FDAUD-RECORD.                                                 
+           COPY DC08R70Z REPLACING 'ZZZZZ' BY OUTFD.                            
+                                                                                
+00178 *****************************************************************         
+00179 *    OUTPUT PARM RECORDS                                        *         
+00180 *****************************************************************         
+00169                                                                           
+00175  01  WS-OUT-PARM-RECORD1.                                                 
+           05  FILLER                         PIC X(23) VALUE                   
+               ' SIGNON                '.                                       
+           05  FILLER                         PIC X(57) VALUE SPACES.           
+00169                                                                           
+00175  01  WS-OUT-PARM-RECORD2.                                                 
+           05  FILLER                         PIC X(23) VALUE                   
+               ' SUBMIT PROC=DC08R70Z -'.                                       
+           05  FILLER                         PIC X(57) VALUE SPACES.           
+00169                                                                           
+00175  01  WS-OUT-PARM-RECORD3.                                                 
+           05  FILLER                         PIC X(23) VALUE                   
+               '        HOLD=NO -      '.                                       
+           05  FILLER                         PIC X(57) VALUE SPACES.           
+00169                                                                           
+00175  01  WS-OUT-PARM-RECORD4.                                                 
+           05  FILLER                         PIC X(23) VALUE                   
+               '        CASE=YES -     '.                                       
+           05  FILLER                         PIC X(57) VALUE SPACES.           
+00169                                                                           
+00175  01  WS-OUT-PARM-RECORD5.                                                 
+           05  FILLER                         PIC X(20) VALUE                   
+               '        &FRMDSN=DC08'.                                          
+           05  WS-OUT-PARM-RECORD5-SITE       PIC X(01) VALUE SPACES.           
+           05  FILLER                         PIC X(09) VALUE                   
+               '.PFR70.SO'.                                                     
+           05  WS-OUT-PARM-RECORD5-TYPE       PIC X(04) VALUE SPACES.           
+           05  FILLER                         PIC X(05) VALUE                   
+               '(0) -'.                                                         
+           05  FILLER                         PIC X(41) VALUE SPACES.           
+00169                                                                           
+00175  01  WS-OUT-PARM-RECORD6.                                                 
+           05  FILLER                         PIC X(23) VALUE                   
+               '        &TODSN=SO_CABS_'.                                       
+           05  WS-OUT-PARM-RECORD6-TYPE       PIC X(04) VALUE SPACES.           
+           05  FILLER                         PIC X(01) VALUE                   
+               '_'.                                                             
+           05  WS-OUT-PARM-RECORD6-SITE       PIC X(01) VALUE SPACES.           
+           05  FILLER                         PIC X(01) VALUE '_'.              
+           05  WS-OUT-PARM-RECORD6-DATE       PIC X(08) VALUE SPACES.           
+           05  FILLER                         PIC X(06) VALUE                   
+               '.DAT -'.                                                        
+           05  FILLER                         PIC X(36) VALUE SPACES.           
+00169                                                                           
+00175  01  WS-OUT-PARM-RECORD10.                                                
+           05  FILLER                         PIC X(20) VALUE                   
+               '        &FRMAUD=DC08'.                                          
+           05  WS-OUT-PARM-RECORD10-SITE      PIC X(01) VALUE SPACES.           
+           05  FILLER                         PIC X(09) VALUE                   
+               '.PFR70.SO'.                                                     
+           05  WS-OUT-PARM-RECORD10-TYPE      PIC X(04) VALUE SPACES.           
+           05  FILLER                         PIC X(11) VALUE                   
+               '.AUDIT(0) -'.                                                   
+           05  FILLER                         PIC X(35) VALUE SPACES.           
+00169                                                                           
+00175  01  WS-OUT-PARM-RECORD11.                                                
+           05  FILLER                         PIC X(23) VALUE                   
+               '        &TOAUD=SO_CABS_'.                                       
+           05  WS-OUT-PARM-RECORD11-TYPE      PIC X(04) VALUE SPACES.           
+           05  FILLER                         PIC X(01) VALUE                   
+               '_'.                                                             
+           05  WS-OUT-PARM-RECORD11-SITE      PIC X(01) VALUE SPACES.           
+           05  FILLER                         PIC X(01) VALUE '_'.              
+           05  WS-OUT-PARM-RECORD11-DATE      PIC X(08) VALUE SPACES.           
+           05  FILLER                         PIC X(05) VALUE                   
+               '.DONE'.                                                         
+           05  FILLER                         PIC X(33) VALUE SPACES.           
+00169                                                                           
+00175  01  WS-OUT-PARM-RECORD12.                                                
+           05  FILLER                         PIC X(23) VALUE                   
+               ' SIGNOFF               '.                                       
+           05  FILLER                         PIC X(57) VALUE SPACES.           
+                                                                                
+00213  EJECT                                                                    
+                                                                                
+00214  PROCEDURE DIVISION.                                                      
+00216                                                                           
+00217 *****************************************************************         
+00218 *                                                               *         
+00219 *                     0000-MAINLINE                             *         
+00220 *                                                               *         
+00221 *****************************************************************         
+00222                                                                           
+00223  0000-MAINLINE.                                                           
+00233                                                                           
+00234      PERFORM 0050-HOUSEKEEPING.                                           
+00233                                                                           
+00234      PERFORM 0100-READ-INPUT-DIST.                                        
+00237                                                                           
+00238      IF NOT END-INPUT-DIST                                                
+                                                                                
+              IF SOP-F-HDR-REC-TYPE = '0000'                                    
+                 MOVE SOP-F-HDR-CABS-CYCLE  TO WS-HOLD-HDR-CYCLE                
+                 MOVE SOP-F-HDR-CUR-DATE    TO WS-HOLD-HDR-DATE                 
+                 MOVE WS-HOLD-HDR-DATE(1:8) TO OUTUS-POSTDATE                   
+                                               OUTFD-POSTDATE                   
+              ELSE                                                              
+                 DISPLAY 'FATAL ERROR - FIRST DIST REC NOT A HDR'               
+                 DISPLAY 'ABENDING PROGRAM WITH CODE 3501'                      
+                 MOVE +3501 TO USER-ABEND-CODE                                  
+                 PERFORM C999-USER-ABEND                                        
+              END-IF                                                            
+00237                                                                           
+              PERFORM 0100-READ-INPUT-DIST                                      
+                                                                                
+              IF NOT END-INPUT-DIST                                             
+                 PERFORM 0200-PROCESS-DIST-FILE                                 
+                   UNTIL END-INPUT-DIST                                         
+              ELSE                                                              
+                 DISPLAY 'FATAL ERROR - NO RECS PAST HDR'                       
+                 DISPLAY 'ABENDING PROGRAM WITH CODE 3502'                      
+                 MOVE +3502 TO USER-ABEND-CODE                                  
+                 PERFORM C999-USER-ABEND                                        
+              END-IF                                                            
+00237                                                                           
+              PERFORM 0500-GET-CYCLE-DATE                                       
+00237                                                                           
+              PERFORM 0600-FORMAT-AND-WRITE-AUDIT                               
+00237                                                                           
+              PERFORM 0700-FORMAT-AND-WRITE-PARM                                
+00237                                                                           
+           ELSE                                                                 
+              DISPLAY 'FATAL ERROR - INPUT DIST FILE EMPTY'                     
+              DISPLAY 'ABENDING PROGRAM WITH CODE 3503'                         
+              MOVE +3503 TO USER-ABEND-CODE                                     
+              PERFORM C999-USER-ABEND                                           
+00242      END-IF.                                                              
+00242                                                                           
+           DISPLAY '*******************************************'.               
+           DISPLAY '********   DC08R70 JOB STATISTICS  ********'.               
+           DISPLAY '                                 '.                         
+           DISPLAY 'USOC COUNT = ' WS-OUTPUT-USOC-COUNT.                        
+           DISPLAY 'FID  COUNT = ' WS-OUTPUT-FID-COUNT.                         
+           DISPLAY '                                 '.                         
+           DISPLAY 'UNKNOWN FID COUNT = ' WS-UNKNOWN-FID-COUNT.                 
+           DISPLAY '                                 '.                         
+           DISPLAY '*******************************************'.               
+                                                                                
+00229      CLOSE IN-DIST-FILE                                                   
+00230            IN-CYCL-FILE                                                   
+00230            IN-FID-FILE                                                    
+00230            OUT-US-FILE                                                    
+00230            OUT-FD-FILE                                                    
+00230            OUT-USAUD-FILE                                                 
+00230            OUT-FDAUD-FILE                                                 
+00230            OUT-PARM-FILE                                                  
+00230            OUT-RPT-FILE.                                                  
+00280                                                                           
+00281      GOBACK.                                                              
+00352                                                                           
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0050-HOUSEKEEPING                           *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0050-HOUSEKEEPING.                                                       
+00228                                                                           
+00229      OPEN INPUT  IN-DIST-FILE                                             
+00229                  IN-CYCL-FILE                                             
+00229                  IN-FID-FILE                                              
+00230           OUTPUT OUT-US-FILE                                              
+00230                  OUT-FD-FILE                                              
+00230                  OUT-USAUD-FILE                                           
+00230                  OUT-FDAUD-FILE                                           
+00230                  OUT-PARM-FILE                                            
+00230                  OUT-RPT-FILE.                                            
+00233                                                                           
+00234      INITIALIZE WS-FID-TABLE                                              
+00234                 WS-330-TABLE                                              
+00234                 WS-331-TABLE                                              
+00234                 WS-211-TABLE                                              
+00234                 WS-LH-FID-TABLE                                           
+                      WS-OUT-USOC-RECORD                                        
+                      WS-OUT-FID-RECORD.                                        
+                                                                                
+           SET IDX-211A, IDX-330A, IDX-331A, IDX-LHA, IDX-FIDA TO 1.            
+00233                                                                           
+00234      ACCEPT WS-SYSTEM-DATE FROM DATE YYYYMMDD.                            
+00233                                                                           
+00234      CALL SN01APD USING SN01APD-AREA.                                     
+                                                                        04410000
+           IF PD-SITE-CODE = 'R'                                        04411006
+              MOVE 'Q' TO PD-SITE-CODE                                  04412006
+           ELSE                                                         04413006
+           IF PD-SITE-CODE = 'P'                                        04414006
+              MOVE 'O' TO PD-SITE-CODE                                  04415006
+           ELSE                                                         04416006
+           IF PD-SITE-CODE = 'W'                                        04417006
+              MOVE 'X' TO PD-SITE-CODE                                  04418006
+           END-IF                                                       04419006
+           END-IF                                                       04419106
+           END-IF.                                                      04419206
+                                                                                
+           MOVE PD-SITE-CODE TO WS-SITE.                                        
+                                                                                
+           MOVE 'N' TO WS-HAVE-211-REC-IND                                      
+                       WS-HAVE-330-REC-IND                                      
+                       WS-HAVE-331-REC-IND                                      
+                       WS-USOCS-ON-ORDER-IND.                                   
+                                                                                
+           MOVE ZERO TO WS-FID-SEQ-NUMBER                                       
+                        WS-USOC-SEQ-NUMBER.                                     
+                                                                                
+           PERFORM 0051-READ-INPUT-FID.                                         
+                                                                                
+           IF NOT END-INPUT-FID                                                 
+              PERFORM 0052-LOAD-INPUT-FIDS                                      
+                UNTIL END-INPUT-FID OR IDX-FIDA > 1500                          
+           END-IF.                                                              
+00352                                                                           
+           IF IDX-FIDA > 1500                                                   
+              DISPLAY 'FATAL ERROR - FID TABLE OVERFLOW'                        
+              DISPLAY 'ABENDING PROGRAM WITH CODE 3505'                         
+              MOVE +3505 TO USER-ABEND-CODE                                     
+              PERFORM C999-USER-ABEND                                           
+           END-IF.                                                              
+                                                                                
+           MOVE SPACES TO SN01ADT-AREA.                                         
+           MOVE 640    TO DT-AREA-LENGTH.                                       
+           MOVE 5      TO DT-FUNCTION.                                          
+           MOVE 'Y'    TO DT-YEAR-FIRST.                                        
+00352                                                                           
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0051-READ-INPUT-FID                         *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0051-READ-INPUT-FID.                                                     
+00233                                                                           
+00234      READ IN-FID-FILE INTO WS-IN-FID-RECORD                               
+00235         AT END                                                            
+00236            MOVE 'Y' TO INPUT-FID-IND                                      
+           END-READ.                                                            
+00352                                                                           
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0052-LOAD-INPUT-FIDS                        *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0052-LOAD-INPUT-FIDS.                                                    
+00233                                                                           
+00234      MOVE WS-IN-FID         TO WS-FID-TBL-FID     (IDX-FIDA).             
+00234      MOVE WS-IN-FID-SECTION TO WS-FID-TBL-SECTION (IDX-FIDA).             
+           SET IDX-FIDA UP BY 1.                                                
+                                                                                
+           PERFORM 0051-READ-INPUT-FID.                                         
+00352                                                                           
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0100-READ-INPUT-DIST                        *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0100-READ-INPUT-DIST.                                                    
+00233                                                                           
+00234      READ IN-DIST-FILE INTO WS-IN-DIST-RECORD                             
+00235         AT END                                                            
+00236            MOVE 'Y' TO INPUT-DIST-IND                                     
+           END-READ.                                                            
+00352                                                                           
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0200-PROCESS-DIST-FILE                      *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0200-PROCESS-DIST-FILE.                                                  
+00233                                                                           
+           IF SOP-PREFIX-REC-TYPE-3-CHR = '100'                                 
+                                                                                
+              IF HAVE-211-REC                                                   
+                                                                                
+                 PERFORM 0220-WRITE-USOC-AND-FIDS                               
+                                                                                
+                 INITIALIZE WS-211-TABLE                                        
+                            WS-330-TABLE                                        
+                            WS-331-TABLE                                        
+                                                                                
+                 SET IDX-211A, IDX-330A, IDX-331A TO 1                          
+                                                                                
+                 MOVE 'N' TO WS-HAVE-211-REC-IND                                
+                             WS-HAVE-330-REC-IND                                
+                             WS-HAVE-331-REC-IND                                
+                                                                                
+                 MOVE PD-SITE-CODE          TO OUTFD-DIVCODE                    
+                                               OUTUS-DIVCODE                    
+                                                                                
+                 MOVE WS-HOLD-HDR-DATE(1:8) TO OUTFD-POSTDATE                   
+                                               OUTUS-POSTDATE                   
+                                                                                
+00234            MOVE SOP-CD-ORD-NUM        TO OUTFD-SONBR                      
+00234            MOVE SOP-CD-APPL-DATE      TO OUTFD-APPLICATION-DT             
+                                               OUTUS-APPLICATION-DATE           
+00233                                                                           
+00234            PERFORM 0100-READ-INPUT-DIST                                   
+                                                                                
+                 PERFORM 0210-LOAD-DETAILS                                      
+                   UNTIL SOP-PREFIX-REC-TYPE-3-CHR = '100'                      
+                      OR END-INPUT-DIST                                         
+                                                                                
+              ELSE                                                              
+                                                                                
+                 IF HAVE-NO-USOCS-ON-ORDER                                      
+                                                                                
+                    SET IDX-LHB TO 1                                            
+                    PERFORM 0230-WRITE-LH-FIDS                                  
+                      UNTIL IDX-LHB = IDX-LHA                                   
+                                                                                
+                 END-IF                                                         
+                                                                                
+                 INITIALIZE WS-330-TABLE                                        
+                            WS-331-TABLE                                        
+                            WS-211-TABLE                                        
+                            WS-LH-FID-TABLE                                     
+                            WS-OUT-USOC-RECORD                                  
+                            WS-OUT-FID-RECORD                                   
+                                                                                
+                 SET IDX-211A, IDX-330A, IDX-331A, IDX-LHA TO 1                 
+                                                                                
+                 MOVE 'N' TO WS-HAVE-211-REC-IND                                
+                             WS-HAVE-330-REC-IND                                
+                             WS-HAVE-331-REC-IND                                
+                             WS-USOCS-ON-ORDER-IND                              
+                                                                                
+                 MOVE ZERO TO WS-FID-SEQ-NUMBER                                 
+                              WS-USOC-SEQ-NUMBER                                
+                                                                                
+                 MOVE PD-SITE-CODE          TO OUTFD-DIVCODE                    
+                                               OUTUS-DIVCODE                    
+                                                                                
+                 MOVE WS-HOLD-HDR-DATE(1:8) TO OUTFD-POSTDATE                   
+                                               OUTUS-POSTDATE                   
+                                                                                
+00234            MOVE SOP-CD-ORD-NUM        TO OUTFD-SONBR                      
+00234            MOVE SOP-CD-APPL-DATE      TO OUTFD-APPLICATION-DT             
+                                               OUTUS-APPLICATION-DATE           
+00233                                                                           
+00234            PERFORM 0100-READ-INPUT-DIST                                   
+                                                                                
+                 PERFORM 0210-LOAD-DETAILS                                      
+                   UNTIL SOP-PREFIX-REC-TYPE-3-CHR = '100'                      
+                      OR END-INPUT-DIST                                         
+                                                                                
+              END-IF                                                            
+           END-IF.                                                              
+00352                                                                           
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0210-LOAD-DETAILS                           *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0210-LOAD-DETAILS.                                                       
+                                                                                
+           IF SOP-PREFIX-REC-TYPE-3-CHR = '330'                                 
+                                                                                
+              IF HAVE-211-REC                                                   
+                                                                                
+                 PERFORM 0220-WRITE-USOC-AND-FIDS                               
+                                                                                
+                 MOVE 'Y' TO WS-HAVE-330-REC-IND                                
+                 MOVE 'N' TO WS-HAVE-331-REC-IND                                
+                 MOVE 'N' TO WS-HAVE-211-REC-IND                                
+                                                                                
+                 INITIALIZE WS-211-TABLE                                        
+                            WS-330-TABLE                                        
+                            WS-331-TABLE                                        
+                 SET IDX-211A, IDX-330A, IDX-331A TO 1                          
+                                                                                
+              ELSE                                                              
+                                                                                
+                 MOVE 'Y' TO WS-HAVE-330-REC-IND                                
+                 MOVE 'N' TO WS-HAVE-331-REC-IND                                
+                 MOVE 'N' TO WS-HAVE-211-REC-IND                                
+                                                                                
+                 INITIALIZE WS-330-TABLE                                        
+                            WS-331-TABLE                                        
+                 SET IDX-330A, IDX-331A TO 1                                    
+                                                                                
+              END-IF                                                            
+                                                                                
+           ELSE                                                                 
+                                                                                
+           IF SOP-PREFIX-REC-TYPE-3-CHR = '331'                                 
+                                                                                
+              IF HAVE-211-REC                                                   
+                                                                                
+                 PERFORM 0220-WRITE-USOC-AND-FIDS                               
+                                                                                
+                 MOVE 'N' TO WS-HAVE-330-REC-IND                                
+                 MOVE 'Y' TO WS-HAVE-331-REC-IND                                
+                 MOVE 'N' TO WS-HAVE-211-REC-IND                                
+                                                                                
+                 INITIALIZE WS-211-TABLE                                        
+                            WS-331-TABLE                                        
+                 SET IDX-211A, IDX-331A TO 1                                    
+                                                                                
+              ELSE                                                              
+                                                                                
+                 MOVE 'N' TO WS-HAVE-330-REC-IND                                
+                 MOVE 'Y' TO WS-HAVE-331-REC-IND                                
+                 MOVE 'N' TO WS-HAVE-211-REC-IND                                
+                                                                                
+                 INITIALIZE WS-331-TABLE                                        
+                 SET IDX-331A TO 1                                              
+                                                                                
+              END-IF                                                            
+                                                                                
+           ELSE                                                                 
+                                                                                
+           IF SOP-PREFIX-REC-TYPE-3-CHR = '211'                                 
+                                                                                
+              MOVE 'Y' TO WS-USOCS-ON-ORDER-IND                                 
+                                                                                
+              PERFORM 0211-PROCESS-211-RECORD                                   
+                                                                                
+           ELSE                                                                 
+00233                                                                           
+           IF SOP-PREFIX-REC-TYPE-1-CHR = '3'                                   
+                                                                                
+              IF SOP-PREFIX-SV-ORD-SECTION = '0' OR '1' OR '2'                  
+                                          OR '3' OR '4' OR '5'                  
+                                                                                
+                 MOVE 0                       TO OUTFD-USOC-SEQ-NUMBER          
+                 MOVE SOP-GEN-FID-FID         TO OUTFD-FID                      
+                 MOVE SOP-GEN-FID-TEXT(1:100) TO OUTFD-FID-DATA                 
+                 MOVE SOP-PREFIX-SV-ORD-SECTION                                 
+                                              TO WS-OUT-RPT-FID-SECTION         
+                                                                                
+                 PERFORM 0300-VALIDATE-FID                                      
+                                                                                
+              ELSE                                                              
+                                                                                
+              IF SOP-PREFIX-SV-ORD-SECTION = '6'                                
+                                                                                
+                 IF HAVE-330-REC                                                
+                    MOVE SOP-GEN-FID-FID         TO                             
+                         WS-330-TBL-FID (IDX-330A)                              
+                         WS-LH-FID-TBL-FID (IDX-LHA)                            
+                    MOVE SOP-GEN-FID-TEXT(1:100) TO                             
+                         WS-330-TBL-FID-TEXT (IDX-330A)                         
+                         WS-LH-FID-TBL-FID-TEXT (IDX-LHA)                       
+                    MOVE SOP-GEN-FID-ACTION-CODE TO                             
+                         WS-330-TBL-ACTION-CODE (IDX-330A)                      
+                         WS-LH-FID-TBL-ACTION-CODE (IDX-LHA)                    
+                    SET IDX-330A, IDX-LHA UP BY 1                               
+                 ELSE                                                           
+                 IF HAVE-331-REC                                                
+                    MOVE SOP-GEN-FID-FID         TO                             
+                         WS-331-TBL-FID (IDX-331A)                              
+                         WS-LH-FID-TBL-FID (IDX-LHA)                            
+                    MOVE SOP-GEN-FID-TEXT(1:100) TO                             
+                         WS-331-TBL-FID-TEXT (IDX-331A)                         
+                         WS-LH-FID-TBL-FID-TEXT (IDX-LHA)                       
+                    MOVE SOP-GEN-FID-ACTION-CODE TO                             
+                         WS-331-TBL-ACTION-CODE (IDX-331A)                      
+                         WS-LH-FID-TBL-ACTION-CODE (IDX-LHA)                    
+                    SET IDX-331A, IDX-LHA UP BY 1                               
+                 ELSE                                                           
+                 IF HAVE-211-REC                                                
+                    MOVE SOP-GEN-FID-FID         TO                             
+                         WS-211-TBL-FID (IDX-211A)                              
+                    MOVE SOP-GEN-FID-TEXT(1:100) TO                             
+                         WS-211-TBL-FID-TEXT (IDX-211A)                         
+                    MOVE SOP-GEN-FID-ACTION-CODE TO                             
+                         WS-211-TBL-ACTION-CODE (IDX-211A)                      
+                    SET IDX-211A UP BY 1                                        
+                 END-IF                                                         
+                 END-IF                                                         
+                 END-IF                                                         
+                                                                                
+              ELSE                                                              
+                                                                                
+              IF SOP-PREFIX-SV-ORD-SECTION = '7' OR '8' OR '9'                  
+                                          OR 'M' OR 'P'                         
+                                                                                
+                 IF HAVE-211-REC                                                
+                                                                                
+                    PERFORM 0220-WRITE-USOC-AND-FIDS                            
+                                                                                
+                    INITIALIZE WS-211-TABLE                                     
+                               WS-330-TABLE                                     
+                               WS-331-TABLE                                     
+                    SET IDX-211A, IDX-330A, IDX-331A TO 1                       
+                                                                                
+                    MOVE 'N' TO WS-HAVE-211-REC-IND                             
+                                WS-HAVE-330-REC-IND                             
+                                WS-HAVE-331-REC-IND                             
+                                                                                
+                 ELSE                                                           
+                                                                                
+                    IF HAVE-NO-USOCS-ON-ORDER                                   
+                                                                                
+                       SET IDX-LHB TO 1                                         
+                       PERFORM 0230-WRITE-LH-FIDS                               
+                         UNTIL IDX-LHB = IDX-LHA                                
+                                                                                
+                       INITIALIZE WS-LH-FID-TABLE                               
+                       SET IDX-LHA TO 1                                         
+                                                                                
+                       MOVE 'Y' TO WS-USOCS-ON-ORDER-IND                        
+                                                                                
+                    ELSE                                                        
+                                                                                
+                       IF HAVE-330-REC                                          
+                                                                                
+                          MOVE 0 TO WS-USOC-SEQ-NUMBER                          
+                                                                                
+                          SET IDX-330B TO 1                                     
+                          PERFORM 0211A-WRITE-330-FIDS                          
+                            UNTIL IDX-330B = IDX-330A                           
+                                                                                
+                          MOVE 'N' TO WS-HAVE-330-REC-IND                       
+                                                                                
+                       ELSE                                                     
+                                                                                
+                          IF HAVE-331-REC                                       
+                                                                                
+                             MOVE 0 TO WS-USOC-SEQ-NUMBER                       
+                                                                                
+                             SET IDX-331B TO 1                                  
+                             PERFORM 0211B-WRITE-331-FIDS                       
+                               UNTIL IDX-331B = IDX-331A                        
+                                                                                
+                             MOVE 'N' TO WS-HAVE-331-REC-IND                    
+                                                                                
+                          END-IF                                                
+                       END-IF                                                   
+                    END-IF                                                      
+                                                                                
+                 END-IF                                                         
+                                                                                
+                 MOVE 0                       TO OUTFD-USOC-SEQ-NUMBER          
+                 MOVE SOP-GEN-FID-FID         TO OUTFD-FID                      
+                 MOVE SOP-GEN-FID-TEXT(1:100) TO OUTFD-FID-DATA                 
+                 MOVE SOP-PREFIX-SV-ORD-SECTION                                 
+                                              TO WS-OUT-RPT-FID-SECTION         
+                                                                                
+                 PERFORM 0300-VALIDATE-FID                                      
+                                                                                
+              END-IF                                                            
+              END-IF                                                            
+              END-IF                                                            
+                                                                                
+           END-IF                                                               
+           END-IF                                                               
+           END-IF                                                               
+           END-IF.                                                              
+00233                                                                           
+00234      PERFORM 0100-READ-INPUT-DIST.                                        
+00352                                                                           
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0211-PROCESS-211-RECORD                     *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0211-PROCESS-211-RECORD.                                                 
+                                                                                
+           IF HAVE-211-REC                                                      
+                                                                                
+              PERFORM 0220-WRITE-USOC-AND-FIDS                                  
+                                                                                
+                                                                                
+              INITIALIZE WS-211-TABLE                                           
+              SET IDX-211A TO 1                                                 
+                                                                                
+              MOVE 'N' TO WS-HAVE-330-REC-IND                                   
+              MOVE 'N' TO WS-HAVE-331-REC-IND                                   
+              MOVE 'Y' TO WS-HAVE-211-REC-IND                                   
+                                                                                
+              PERFORM 0211D-FORMAT-USOC-RECORD                                  
+                                                                                
+           ELSE                                                                 
+                                                                                
+              MOVE 'N' TO WS-HAVE-330-REC-IND                                   
+              MOVE 'N' TO WS-HAVE-331-REC-IND                                   
+              MOVE 'Y' TO WS-HAVE-211-REC-IND                                   
+                                                                                
+              PERFORM 0211D-FORMAT-USOC-RECORD                                  
+                                                                                
+00320      END-IF.                                                              
+00315                                                                           
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0211A-WRITE-330-FIDS                        *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0211A-WRITE-330-FIDS.                                                    
+00233                                                                           
+           MOVE WS-USOC-SEQ-NUMBER TO OUTFD-USOC-SEQ-NUMBER.                    
+           MOVE WS-330-TBL-FID (IDX-330B)                                       
+                                   TO OUTFD-FID.                                
+           MOVE WS-330-TBL-FID-TEXT (IDX-330B)                                  
+                                   TO OUTFD-FID-DATA.                           
+           MOVE WS-330-TBL-ACTION-CODE (IDX-330B)                               
+                                   TO OUTFD-ACTION-CD.                          
+           MOVE '6'                TO WS-OUT-RPT-FID-SECTION                    
+                                                                                
+           PERFORM 0300-VALIDATE-FID.                                           
+                                                                                
+           SET IDX-330B UP BY 1.                                                
+00315                                                                           
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0211B-WRITE-331-FIDS                        *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0211B-WRITE-331-FIDS.                                                    
+00233                                                                           
+           MOVE WS-USOC-SEQ-NUMBER TO OUTFD-USOC-SEQ-NUMBER.                    
+           MOVE WS-331-TBL-FID (IDX-331B)                                       
+                                   TO OUTFD-FID.                                
+           MOVE WS-331-TBL-FID-TEXT (IDX-331B)                                  
+                                   TO OUTFD-FID-DATA.                           
+           MOVE WS-331-TBL-ACTION-CODE (IDX-331B)                               
+                                   TO OUTFD-ACTION-CD.                          
+           MOVE '6'                TO WS-OUT-RPT-FID-SECTION                    
+                                                                                
+           PERFORM 0300-VALIDATE-FID.                                           
+                                                                                
+           SET IDX-331B UP BY 1.                                                
+00315                                                                           
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0211C-WRITE-211-FIDS                        *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0211C-WRITE-211-FIDS.                                                    
+00233                                                                           
+           MOVE WS-USOC-SEQ-NUMBER TO OUTFD-USOC-SEQ-NUMBER.                    
+           MOVE WS-211-TBL-FID (IDX-211B)                                       
+                                   TO OUTFD-FID.                                
+           MOVE WS-211-TBL-FID-TEXT (IDX-211B)                                  
+                                   TO OUTFD-FID-DATA.                           
+           MOVE WS-211-TBL-ACTION-CODE (IDX-211B)                               
+                                   TO OUTFD-ACTION-CD.                          
+           MOVE '6'                TO WS-OUT-RPT-FID-SECTION                    
+                                                                                
+           PERFORM 0300-VALIDATE-FID.                                           
+                                                                                
+           SET IDX-211B UP BY 1.                                                
+00315                                                                           
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0211D-FORMAT-USOC-RECORD                    *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0211D-FORMAT-USOC-RECORD.                                                
+                                                                                
+           MOVE SOP-EQ2-SO-NUM             TO OUTUS-SONBR.                      
+                                                                                
+           IF SOP-EQ2-FIELD-1-TYPE = 'B'                                        
+              MOVE SOP-EQ2-FIELD-1-DATA    TO OUTUS-ASG                         
+           ELSE                                                                 
+              MOVE SPACES                  TO OUTUS-ASG                         
+           END-IF.                                                              
+                                                                                
+           MOVE SOP-EQ2-FIELD-2-DATA(1:45) TO OUTUS-CIRCUIT.                    
+           MOVE SOP-EQ2-USOC               TO OUTUS-USOC.                       
+           MOVE SOP-EQ2-ACTION-CODE        TO OUTUS-ACTCODE.                    
+           MOVE SOP-EQ2-QUANTITY           TO OUTUS-QTY.                        
+           MOVE SOP-EQ2-RATE-M-INTER-CURR  TO OUTUS-INIT-INTER.                 
+           MOVE SOP-EQ2-RATE-M-INTRA-CURR  TO OUTUS-INIT-INTRA.                 
+           MOVE SOP-EQ2-RATE-F-INTER-CURR  TO OUTUS-UNIT-INTER.                 
+           MOVE SOP-EQ2-RATE-F-INTER-CURR  TO OUTUS-UNIT-INTRA.                 
+           MOVE SOP-EQ2-LSO-FID            TO OUTUS-LSO.                        
+           MOVE SOP-EQ2-FSO-FID            TO OUTUS-FSO.                        
+           MOVE SOP-EQ2-TA-MONTHS          TO OUTUS-CONTR-TERM.                 
+           MOVE SOP-EQ2-CLLI-CODE          TO OUTUS-SWITCH-CLLI.                
+                                                                                
+           IF SOP-EQ2-TA-DATE-FULL = SPACES                                     
+              MOVE SPACES                  TO OUTUS-CONTR-DATE                  
+           ELSE                                                                 
+              MOVE SOP-EQ2-TA-DATE-FULL    TO DT-PRIMARY-DATE                   
+              CALL SN01ADT USING SN01ADT-AREA                                   
+              IF RETURN-CODE = 0                                                
+                 MOVE DT-OUTPUT-DATE       TO OUTUS-CONTR-DATE                  
+              ELSE                                                              
+                 MOVE SPACES               TO OUTUS-CONTR-DATE                  
+                 MOVE 0                    TO RETURN-CODE                       
+              END-IF                                                            
+           END-IF.                                                              
+                                                                                
+           IF SOP-EQ2-PIU-1-REDEFINED = SPACES                                  
+              MOVE ZERO                    TO OUTUS-PERC-INTER-USAGE            
+           ELSE                                                                 
+              MOVE SOP-EQ2-PERCT-INTER-USE-1                                    
+                                           TO OUTUS-PERC-INTER-USAGE            
+           END-IF.                                                              
+                                                                                
+           IF SOP-EQ2-FIELD-3-TYPE = 'F'                                        
+              MOVE SOP-EQ2-FIELD-3-DATA(2:3)                                    
+                                           TO OUTUS-CIRCUIT-LEG                 
+           ELSE                                                                 
+              MOVE SPACES                  TO OUTUS-CIRCUIT-LEG                 
+           END-IF.                                                              
+00352                                                                           
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0220-WRITE-USOC-AND-FIDS                    *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0220-WRITE-USOC-AND-FIDS.                                                
+00326                                                                           
+           ADD 1 TO WS-USOC-SEQ-NUMBER.                                         
+           MOVE WS-USOC-SEQ-NUMBER                                              
+             TO OUTUS-USOC-SEQ                                                  
+                OUTFD-USOC-SEQ-NUMBER.                                          
+           WRITE OUT-US-RECORD FROM WS-OUT-USOC-RECORD.                         
+           ADD 1 TO WS-OUTPUT-USOC-COUNT.                                       
+                                                                                
+           SET IDX-330B TO 1.                                                   
+           PERFORM 0211A-WRITE-330-FIDS                                         
+             UNTIL IDX-330B = IDX-330A.                                         
+                                                                                
+           SET IDX-331B TO 1.                                                   
+           PERFORM 0211B-WRITE-331-FIDS                                         
+             UNTIL IDX-331B = IDX-331A.                                         
+                                                                                
+           SET IDX-211B TO 1.                                                   
+           PERFORM 0211C-WRITE-211-FIDS                                         
+             UNTIL IDX-211B = IDX-211A.                                         
+00352                                                                           
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0230-WRITE-LH-FIDS                          *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0230-WRITE-LH-FIDS.                                                      
+00233                                                                           
+           MOVE 0                  TO OUTFD-USOC-SEQ-NUMBER.                    
+           MOVE WS-LH-FID-TBL-FID (IDX-LHB)                                     
+                                   TO OUTFD-FID.                                
+           MOVE WS-LH-FID-TBL-FID-TEXT (IDX-LHB)                                
+                                   TO OUTFD-FID-DATA.                           
+           MOVE WS-LH-FID-TBL-ACTION-CODE (IDX-LHB)                             
+                                   TO OUTFD-ACTION-CD.                          
+           MOVE '6'                TO WS-OUT-RPT-FID-SECTION                    
+                                                                                
+           PERFORM 0300-VALIDATE-FID.                                           
+                                                                                
+           SET IDX-LHB UP BY 1.                                                 
+00352                                                                           
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0300-VALIDATE-FID                           *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0300-VALIDATE-FID.                                                       
+00233                                                                           
+           SET IDX-FIDB TO 1.                                                   
+           SEARCH WS-FID-TBL-ENTRIES                                            
+             VARYING IDX-FIDB                                                   
+             AT END                                                             
+               MOVE OUTFD-DIVCODE     TO WS-OUT-RPT-DIVCODE                     
+               MOVE OUTFD-SONBR       TO WS-OUT-RPT-SONBR                       
+               MOVE OUTFD-FID         TO WS-OUT-RPT-FID                         
+               WRITE OUT-RPT-RECORD FROM WS-OUT-RPT-RECORD                      
+               ADD 1                  TO WS-UNKNOWN-FID-COUNT                   
+             WHEN OUTFD-FID = WS-FID-TBL-FID (IDX-FIDB)                         
+               PERFORM 0310-WRITE-FID                                           
+           END-SEARCH.                                                          
+00352                                                                           
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0310-WRITE-FID                              *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0310-WRITE-FID.                                                          
+00233                                                                           
+02266      PERFORM VARYING CHARPOS FROM 1 BY 1                                11
+02267          UNTIL CHARPOS > 100                                            11
+               IF OUTFD-FID-DATA(CHARPOS:1)  = X'40'              OR            
+                  OUTFD-FID-DATA(CHARPOS:1) >= X'4A' AND <= X'50' OR            
+                  OUTFD-FID-DATA(CHARPOS:1) >= X'5A' AND <= X'61' OR            
+                  OUTFD-FID-DATA(CHARPOS:1) >= X'6A' AND <= X'6F' OR            
+                  OUTFD-FID-DATA(CHARPOS:1) >= X'79' AND <= X'7F' OR            
+                  OUTFD-FID-DATA(CHARPOS:1) >= X'81' AND <= X'89' OR            
+                  OUTFD-FID-DATA(CHARPOS:1) >= X'91' AND <= X'99' OR            
+                  OUTFD-FID-DATA(CHARPOS:1) >= X'A1' AND <= X'A9' OR            
+                  OUTFD-FID-DATA(CHARPOS:1) >= X'C0' AND <= X'C9' OR            
+                  OUTFD-FID-DATA(CHARPOS:1) >= X'D0' AND <= X'D9' OR            
+                  OUTFD-FID-DATA(CHARPOS:1)  = X'E0'              OR            
+                  OUTFD-FID-DATA(CHARPOS:1) >= X'E2' AND <= X'E9' OR            
+                  OUTFD-FID-DATA(CHARPOS:1) >= X'F0' AND <= X'F9'               
+                  CONTINUE                                                      
+               ELSE                                                             
+                  MOVE 'X' TO OUTFD-FID-DATA(CHARPOS:1)                         
+               END-IF                                                           
+           END-PERFORM.                                                         
+                                                                                
+           ADD 1                  TO WS-FID-SEQ-NUMBER.                         
+           MOVE WS-FID-SEQ-NUMBER TO OUTFD-FID-SEQ-NUMBER.                      
+           WRITE OUT-FD-RECORD  FROM WS-OUT-FID-RECORD.                         
+           ADD 1                  TO WS-OUTPUT-FID-COUNT.                       
+                                                                        07040000
+00320  EJECT                                                            07050000
+00315                                                                   07060000
+00321 ***************************************************************** 07070000
+00322 *                                                               * 07080000
+00323 *                   0500-GET-CYCLE-DATE                         * 07090012
+00324 *                                                               * 07100000
+00325 ***************************************************************** 07110000
+00326                                                                   07120000
+00327  0500-GET-CYCLE-DATE.                                             07130012
+                                                                        07140000
+           MOVE 'N' TO CYCLE-MATCH-IND.                                 07141012
+                                                                        07142012
+           PERFORM 0510-READ-CYCLE-FILE.                                07150012
+                                                                        07150112
+           IF NOT END-INPUT-CYCL                                        07150212
+                                                                        07150312
+              PERFORM 0520-MATCH-CYCLE                                  07150412
+                UNTIL CYCLE-MATCH-FOUND                                 07150512
+                   OR END-INPUT-CYCL                                    07150612
+                                                                        07150812
+              IF CYCLE-MATCH-NOT-FOUND                                  07150912
+                 DISPLAY 'FATAL ERROR - NO CYCLE MATCH FOUND'           07151012
+                 DISPLAY 'ABENDING PROGRAM WITH CODE 3507'              07151112
+                 MOVE +3507 TO USER-ABEND-CODE                          07151212
+                 PERFORM C999-USER-ABEND                                07151312
+              END-IF                                                    07151512
+                                                                        07151612
+           ELSE                                                         07151712
+              DISPLAY 'FATAL ERROR - EMPTY CYCLE FILE'                  07151812
+              DISPLAY 'ABENDING PROGRAM WITH CODE 3506'                 07151912
+              MOVE +3506 TO USER-ABEND-CODE                             07152012
+              PERFORM C999-USER-ABEND                                   07152112
+           END-IF.                                                      07152212
+                                                                        07152312
+00320                                                                   07152412
+00315                                                                   07152512
+00321 ***************************************************************** 07152612
+00322 *                                                               * 07152712
+00323 *                   0510-READ-CYCLE-FILE                        * 07152812
+00324 *                                                               * 07152912
+00325 ***************************************************************** 07153012
+00326                                                                   07153112
+00327  0510-READ-CYCLE-FILE.                                            07153212
+                                                                        07153312
+00234      READ IN-CYCL-FILE INTO WS-IN-CYCL-RECORD                     07153412
+00235         AT END                                                    07153512
+00236            MOVE 'Y' TO INPUT-CYCL-IND                             07153612
+           END-READ.                                                    07153712
+                                                                        07153812
+00320                                                                   07153912
+00315                                                                   07154012
+00321 ***************************************************************** 07154112
+00322 *                                                               * 07154212
+00323 *                   0520-MATCH-CYCLE                            * 07154312
+00324 *                                                               * 07154412
+00325 ***************************************************************** 07154512
+00326                                                                   07154612
+00327  0520-MATCH-CYCLE.                                                07154712
+                                                                        07154812
+00234      IF WS-IN-CYCL-NUMBER = WS-HOLD-HDR-CYCLE                     07154912
+              MOVE 'Y'           TO CYCLE-MATCH-IND                     07155012
+              MOVE WS-IN-CYCL-MM TO WS-HOLD-CYCLE-DATE-MM               07155112
+              MOVE WS-IN-CYCL-DD TO WS-HOLD-CYCLE-DATE-DD               07155212
+              MOVE WS-IN-CYCL-YY TO WS-HOLD-CYCLE-DATE-YY               07155312
+              DISPLAY 'CYCLE MATCH FOUND'                                       
+              DISPLAY 'CYCLE NUMBER = ' WS-IN-CYCL-NUMBER                       
+              DISPLAY 'CYCLE DATE   = ' WS-HOLD-CYCLE-DATE                      
+           ELSE                                                         07155412
+              PERFORM 0510-READ-CYCLE-FILE                              07155512
+           END-IF.                                                      07155612
+00315                                                                           
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0600-FORMAT-AND-WRITE-AUDIT                 *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0600-FORMAT-AND-WRITE-AUDIT.                                             
+                                                                                
+           INITIALIZE WS-OUT-USAUD-RECORD                                       
+                      WS-OUT-FDAUD-RECORD.                                      
+                                                                                
+           MOVE WS-HOLD-CYCLE-DATE   TO WS-FILE-NAME-DATE.                      
+           MOVE PD-SITE-CODE         TO WS-FILE-NAME-SITE.                      
+           MOVE 'USOC'               TO WS-FILE-NAME-TYPE.                      
+           MOVE WS-FILE-NAME         TO OUTUS-FILE-NAME.                        
+           MOVE 'FIDS'               TO WS-FILE-NAME-TYPE.                      
+           MOVE WS-FILE-NAME         TO OUTFD-FILE-NAME.                        
+                                                                                
+           MOVE WS-OUTPUT-USOC-COUNT TO OUTUS-RECORD-COUNT.                     
+           MOVE WS-OUTPUT-FID-COUNT  TO OUTFD-RECORD-COUNT.                     
+                                                                                
+           WRITE OUT-USAUD-RECORD  FROM WS-OUT-USAUD-RECORD.                    
+           WRITE OUT-FDAUD-RECORD  FROM WS-OUT-FDAUD-RECORD.                    
+                                                                                
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0700-FORMAT-AND-WRITE-PARM                  *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0700-FORMAT-AND-WRITE-PARM.                                              
+                                                                                
+           MOVE WS-HOLD-CYCLE-DATE TO WS-OUT-PARM-RECORD6-DATE                  
+                                      WS-OUT-PARM-RECORD11-DATE.                
+                                                                                
+           MOVE PD-SITE-CODE       TO WS-OUT-PARM-RECORD5-SITE                  
+                                      WS-OUT-PARM-RECORD6-SITE                  
+                                      WS-OUT-PARM-RECORD10-SITE                 
+                                      WS-OUT-PARM-RECORD11-SITE.                
+                                                                                
+           MOVE 'USOC'             TO WS-OUT-PARM-RECORD5-TYPE                  
+                                      WS-OUT-PARM-RECORD6-TYPE                  
+                                      WS-OUT-PARM-RECORD10-TYPE                 
+                                      WS-OUT-PARM-RECORD11-TYPE.                
+                                                                                
+           WRITE OUT-PARM-RECORD FROM WS-OUT-PARM-RECORD1.                      
+           WRITE OUT-PARM-RECORD FROM WS-OUT-PARM-RECORD2.                      
+           WRITE OUT-PARM-RECORD FROM WS-OUT-PARM-RECORD3.                      
+           WRITE OUT-PARM-RECORD FROM WS-OUT-PARM-RECORD4.                      
+           WRITE OUT-PARM-RECORD FROM WS-OUT-PARM-RECORD5.                      
+           WRITE OUT-PARM-RECORD FROM WS-OUT-PARM-RECORD6.                      
+           WRITE OUT-PARM-RECORD FROM WS-OUT-PARM-RECORD10.                     
+           WRITE OUT-PARM-RECORD FROM WS-OUT-PARM-RECORD11.                     
+                                                                                
+           MOVE 'FIDS'             TO WS-OUT-PARM-RECORD5-TYPE                  
+                                      WS-OUT-PARM-RECORD6-TYPE                  
+                                      WS-OUT-PARM-RECORD10-TYPE                 
+                                      WS-OUT-PARM-RECORD11-TYPE.                
+                                                                                
+           WRITE OUT-PARM-RECORD FROM WS-OUT-PARM-RECORD2.                      
+           WRITE OUT-PARM-RECORD FROM WS-OUT-PARM-RECORD3.                      
+           WRITE OUT-PARM-RECORD FROM WS-OUT-PARM-RECORD4.                      
+           WRITE OUT-PARM-RECORD FROM WS-OUT-PARM-RECORD5.                      
+           WRITE OUT-PARM-RECORD FROM WS-OUT-PARM-RECORD6.                      
+           WRITE OUT-PARM-RECORD FROM WS-OUT-PARM-RECORD10.                     
+           WRITE OUT-PARM-RECORD FROM WS-OUT-PARM-RECORD11.                     
+           WRITE OUT-PARM-RECORD FROM WS-OUT-PARM-RECORD12.                     
+                                                                                
+00320  EJECT                                                                    
+                                                                                
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   C999-USER-ABEND                             *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  C999-USER-ABEND.                                                         
+00352                                                                           
+00229      CLOSE IN-DIST-FILE                                                   
+00230            IN-CYCL-FILE                                                   
+00230            IN-FID-FILE                                                    
+00230            OUT-US-FILE                                                    
+00230            OUT-FD-FILE                                                    
+00230            OUT-USAUD-FILE                                                 
+00230            OUT-FDAUD-FILE                                                 
+00230            OUT-PARM-FILE                                                  
+00230            OUT-RPT-FILE.                                                  
+00280                                                                           
+00281      MOVE USER-ABEND-CODE TO RETURN-CODE.                                 
+00280                                                                           
+00281      CALL SN01AAB USING USER-ABEND-CODE.                                  
+

@@ -1,0 +1,105 @@
+//* ********************************************************************        
+//* *  DC08CXX                VERSION 1.0                    09/24/98  *        
+//* ********************************************************************        
+//* *                                                                  *        
+//* *               STRATEGIC INFORMATION WAREHOUSE                    *        
+//* *                      SAANACCT PROCESSING                         *        
+//* *                                                                  *        
+//* *  PURPOSE:   DELETE STATUS 'R' RECORDS FROM SAANACCT FILE         *        
+//* *                                                                  *        
+//* *  STEP 010:  IEFBR14 DELETE TEMPORARY FILE FROM LAST RUN          *        
+//* *  STEP 020:  SYNCSORT COPY OF BACKUP FILE OMITTING STAUTS R RECS  *        
+//* *  STEP 030:  IDCAMS DELETE AND REDEFINE OF SAANACCT FILE          *        
+//* *  STEP 040:  IDCAMS REPRO OF STEP 010 FILE INTO VSAM FILE         *        
+//* *                                                                  *        
+//* *  CHANGES:                                                USERID  *        
+//* *  04/23/96  ORIGINAL CODE                                 PZKQRCQ *        
+//* *  09/24/98  INCREASE LRECL OF SORTOUT FOR Y2K             PZKQRCQ *        
+//* *                                                                  *        
+//* ********************************************************************        
+//DC08CXX PROC CLASSA='A',              /* PRT CLASS OF A           */          
+//             CLASSD='D,HOLD=YES',     /* PRT CLASS OF D           */          
+//             GDG0='0',                /* CURRENT MONTH            */          
+//             LPL=LP,                  /* PROD LIB NODE            */          
+//             RMTHOST='?',             /* REMOTE HOST NODE         */          
+//             RMTLIB='',               /* REMOTE LOAD LIB          */          
+//             UNITT=CTAPE,             /* DEFAULT UNIT FOR TAPE    */          
+//             DATACLAS='DCTPILRG',     /* DEFAULT TAPE DATA CLASS  */          
+//             TRETPD=30                /* DEFAULT RETENTION PERIOD */          
+//*                                                                             
+//*===================================================================+         
+//* S010 : DELETE TEMPSAAN FILE FROM LAST RUN                         +         
+//*===================================================================+         
+//S010   EXEC PGM=IEFBR14                                                       
+//SYSPRINT DD  SYSOUT=A                                                         
+//SYSUT1   DD  DSN=DC08&RMTHOST..PFCXX.TEMPSAAN,                                
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             SPACE=(TRK,(1,1)),                                               
+//             UNIT=SYSDA                                                       
+//*                                                                             
+//*===================================================================+         
+//* S020 : DELETE STATUS 'R' RECORDS FROM SAANACCT BACK-UP FILE       +         
+//*===================================================================+         
+//S020     EXEC PGM=SORT                                                        
+//SORTIN   DD  DSN=DC08&RMTHOST..BU1.PFCX7.SAANACCT.VSAM(&GDG0),                
+//             DISP=(OLD,KEEP,KEEP)                                             
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFCXX.TEMPSAAN,                                
+//             DISP=(,CATLG,DELETE),                                            
+//             UNIT=&UNITT,                                                     
+//             DCB=(RECFM=FB,LRECL=47,BLKSIZE=0,DSORG=PS),                      
+//             DATACLAS=&DATACLAS,                                              
+//             VOL=(,,,20),                                                     
+//             RETPD=&TRETPD                                                    
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CXXA),                        
+//             DISP=SHR                                                         
+//*------ DC08CXXA INPUT SHOWN BELOW ------------------                         
+//*  SORT FIELDS=COPY                                                           
+//*  OMIT COND=(31,1,CH,EQ,C'R')                                                
+//*----------------------------------------------------                         
+//*                                                                             
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSUDUMP DD  SYSOUT=&CLASSD                                                   
+//*                                                                             
+//*===================================================================+         
+//* S030 : DELETE AND REDEFINE SAANACCT FILE                          +         
+//*===================================================================+         
+//S030   EXEC PGM=IDCAMS                                                        
+//SYSPRINT DD  SYSOUT=&CLASSA                                                   
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CXXB),                        
+//             DISP=SHR                                                         
+//*------ DC08CXXB INPUT SHOWN BELOW ------------------                         
+//*  DELETE DC08D.PFCX7.SAANACCT.VSAM.CLUSTER                                   
+//*                                                                             
+//*  DEFINE CLUSTER (                                   -                       
+//*            NAME(DC08D.PFCX7.SAANACCT.VSAM.CLUSTER)  -                       
+//*            CYLINDERS(300 150)                       -                       
+//*            CONTROLINTERVALSIZE(4096)                -                       
+//*            FREESPACE(0 0)                           -                       
+//*            KEYS(21 0)                               -                       
+//*            REUSE                                    -                       
+//*            RECORDSIZE(47 47)                      ) -                       
+//*         DATA    (                                   -                       
+//*            NAME(DC08D.PFCX7.SAANACCT.VSAM.DATA)     -                       
+//*            VOLUMES(* * * * * * * * * *)           ) -                       
+//*         INDEX   (                                   -                       
+//*            NAME(DC08D.PFCX7.SAANACCT.VSAM.INDEX)    -                       
+//*               VOLUMES(* * * * * * * * * *)            )                     
+//*                                                                             
+//*----------------------------------------------------                         
+//*===================================================================+         
+//* S040 : REPRO SAANACCT VSAM FILE FROM STEP 020 OUTPUT              +         
+//*===================================================================+         
+//S040   EXEC PGM=IDCAMS                                                        
+//SYSPRINT DD  SYSOUT=&CLASSA                                                   
+//SAANBKUP DD  DSN=DC08&RMTHOST..PFCXX.TEMPSAAN,                                
+//             DISP=OLD                                                         
+//SAANACCT DD  DSN=DC08&RMTHOST..PFCX7.SAANACCT.VSAM.CLUSTER,                   
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08CXXC),                        
+//             DISP=SHR                                                         
+//*------ DC08CXXC INPUT SHOWN BELOW ------------------                         
+//*  REPRO INFILE(SAANBKUP)  OUTFILE(SAANACCT)                                  
+//*----------------------------------------------------                         
+//*                                                                             
+  

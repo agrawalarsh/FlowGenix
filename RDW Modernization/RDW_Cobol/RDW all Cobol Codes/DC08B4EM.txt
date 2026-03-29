@@ -1,0 +1,468 @@
+                                                                        08/04/05
+                                                                        DC08B4EM
+                                                                           LV070
+00001  IDENTIFICATION DIVISION.                                         08/04/05
+00002  PROGRAM-ID.    DC08B4EM.                                         DC08B4EM
+00003  AUTHOR.        CHRIS MAGEE.                                         LV070
+00004  INSTALLATION.  BELLSOUTH SERVICES.                               DC08B4EM
+00005  DATE-WRITTEN.  OCT 31, 2001.                                     DC08B4EM
+00006  DATE-COMPILED. DATE-WILL-BE-SUPPLIED-BY-OS.                      DC08B4EM
+00007 *-----------------------------------------------------------      DC08B4EM
+00008 *   NOT FOR DISCLOSURE OUTSIDE THE BELLSOUTH COMPANIES            DC08B4EM
+00009 *-----------------------------------------------------------      DC08B4EM
+00010 *                                                                 DC08B4EM
+00011 *  OBJECTIVE: READ INPUT FILE, DETERMINE IF RECORD IS A BDT OR    DC08B4EM
+00012 *             CSR FILE.  DETERMINE IF DAILY FILE IS VERSION       DC08B4EM
+00013 *             350, 'OLD' OR A 360, 'NEW' FORMAT.                  DC08B4EM
+00014 *             IF DAILY FILE IS A 350 FORMAT, CONVERT ALL          DC08B4EM
+00015 *             FORMAT: 40151000 RECORDS TO THE 360 FORMAT.         DC08B4EM
+00016 *             IF DAILY FILE IS A 360 FORMAT, WRITE ALL RECORDS    DC08B4EM
+00017 *             JUST AS THEY ARE READ.                              DC08B4EM
+00018 *                                                                 DC08B4EM
+00019 *  INPUT:      INFILE  - MP07PUD OLD OR NEW FORMAT                DC08B4EM
+00020 *  OUTPUT      OUTFILE - MP07PUD NEW FORMAT                       DC08B4EM
+00021 *                                                                 DC08B4EM
+00022 *  CALLED PROGRAMS:                                               DC08B4EM
+00023 *         SN01AAB - STANDARD ABEND ROUTINE                        DC08B4EM
+00024 *                                                                 DC08B4EM
+00025 *-----------------------------------------------------------      DC08B4EM
+00026 *  USER ABEND CODES:                                              DC08B4EM
+00027 *-----------------------------------------------------------      DC08B4EM
+00028 *       3501 - INVALID DATA FORMAT                                DC08B4EM
+00029 *-----------------------------------------------------------      DC08B4EM
+00030 *                  HISTORY OF PROGRAM                             DC08B4EM
+00031 *  DATE      ID      CHANGES                                      DC08B4EM
+00032 *  10/31/01  CMAGEE  INITIAL DESIGN                               DC08B4EM
+00033 *   7/28/05  CMAGEE  BLANKING OUT CHARACTERS 4 AND 5 FOR EVERY    DC08B4EM
+00034 *                    RECORD - MAKING THE ACNA A 3-CHARACTER       DC08B4EM
+00035 *                    RECORD.                                      DC08B4EM
+00036 *-----------------------------------------------------------      DC08B4EM
+00037  ENVIRONMENT DIVISION.                                            DC08B4EM
+00038  CONFIGURATION SECTION.                                           DC08B4EM
+00039  SOURCE-COMPUTER. IBM-370.                                        DC08B4EM
+00040  OBJECT-COMPUTER. IBM-370.                                        DC08B4EM
+00041  SPECIAL-NAMES.                                                   DC08B4EM
+00042      C01 IS TOP-OF-PAGE.                                          DC08B4EM
+00043                                                                   DC08B4EM
+00044  INPUT-OUTPUT SECTION.                                            DC08B4EM
+00045  FILE-CONTROL.                                                    DC08B4EM
+00046      SELECT INFILE ASSIGN TO INFILE                               DC08B4EM
+00047             FILE STATUS IS FILE-STATUS.                           DC08B4EM
+00048      SELECT OUTFILE ASSIGN TO OUTFILE                             DC08B4EM
+00049             FILE STATUS IS FILE-STATUS.                           DC08B4EM
+00050                                                                   DC08B4EM
+00051  DATA DIVISION.                                                   DC08B4EM
+00052  FILE SECTION.                                                    DC08B4EM
+00053  FD  INFILE  LABEL RECORDS ARE STANDARD                           DC08B4EM
+00054              RECORDING MODE F                                     DC08B4EM
+00055              RECORD CONTAINS 225 CHARACTERS                       DC08B4EM
+00056              BLOCK  CONTAINS 0 CHARACTERS                         DC08B4EM
+00057              DATA RECORD IS INREC.                                DC08B4EM
+00058  01  INREC   PIC X(225).                                          DC08B4EM
+00059                                                                   DC08B4EM
+00060  FD  OUTFILE LABEL RECORDS ARE STANDARD                           DC08B4EM
+00061              RECORDING MODE F                                     DC08B4EM
+00062              RECORD CONTAINS 225 CHARACTERS                       DC08B4EM
+00063              BLOCK  CONTAINS 0 CHARACTERS                         DC08B4EM
+00064              DATA RECORD IS OUTREC.                               DC08B4EM
+00065  01  OUTREC  PIC X(225).                                          DC08B4EM
+00066                                                                   DC08B4EM
+00067  WORKING-STORAGE SECTION.                                         DC08B4EM
+00068  01  CONSTANTS.                                                   DC08B4EM
+00069      05  N              PIC X     VALUE 'N'.                      DC08B4EM
+00070      05  Y              PIC X     VALUE 'Y'.                      DC08B4EM
+00071                                                                   DC08B4EM
+00072  01  COUNTERS.                                                    DC08B4EM
+00073      05  HDR-CTR        PIC 9(4)  VALUE 0.                        DC08B4EM
+00074      05  BAT-CTR        PIC 9(8)  VALUE 0.                        DC08B4EM
+00075          88  SECOND-REC           VALUE 2.                        DC08B4EM
+00076      05  IN-CTR         PIC 9(8)  VALUE 0.                        DC08B4EM
+00077      05  350-CTR        PIC 9(4)  VALUE 0.                        DC08B4EM
+00078      05  360-CTR        PIC 9(4)  VALUE 0.                        DC08B4EM
+00079      05  OUT-CTR        PIC 9(8)  VALUE 0.                        DC08B4EM
+00080      05  CONVERTED      PIC 9(8)  VALUE 0.                        DC08B4EM
+00081      05  BLANK-CTR      PIC 9(8)  VALUE 0.                        DC08B4EM
+00082      05  R1             PIC 999   VALUE 0.                        DC08B4EM
+00083      05  R1END          PIC 999   VALUE 0.                        DC08B4EM
+00084                                                                   DC08B4EM
+00085  01  RECS.                                                        DC08B4EM
+00086      05  RECSINFO    OCCURS 500 TIMES.                            DC08B4EM
+00087          10  RECTYPES       PIC X(8).                             DC08B4EM
+00088          10  RECCOUNTS      PIC 9(8).                             DC08B4EM
+00089          10  BLANKCOUNTS    PIC 9(8).                             DC08B4EM
+00090                                                                   DC08B4EM
+00091  01  INDICATORS.                                                  DC08B4EM
+00092      05  INFILE-STAT        PIC X     VALUE 'N'.                  DC08B4EM
+00093          88  INFILE-EOF               VALUE 'Y'.                  DC08B4EM
+00094          88  NOT-EOF                  VALUE 'N'.                  DC08B4EM
+00095      05  V350-SW            PIC X     VALUE 'N'.                  DC08B4EM
+00096          88  V350                     VALUE 'Y'.                  DC08B4EM
+00097      05  OUTREC1-SW         PIC X     VALUE 'N'.                  DC08B4EM
+00098          88  OUTREC1-ON               VALUE 'Y'.                  DC08B4EM
+00099      05  SCAN-SW            PIC X     VALUE 'N'.                  DC08B4EM
+00100          88  END-SCAN                 VALUE 'Y'.                  DC08B4EM
+00101                                                                   DC08B4EM
+00102  01  FILE-STATUS.                                                 DC08B4EM
+00103        05  IND-FILE-STATUS.                                       DC08B4EM
+00104            10  IND-FILE-STATUS-POS1   PIC X.                      DC08B4EM
+00105                88  IND-STATUS-OK      VALUES ARE '0' THRU '1'.    DC08B4EM
+00106                88  IND-STATUS-BAD     VALUES ARE '2' THRU '9'.    DC08B4EM
+00107            10  IND-FILE-STATUS-POS2   PIC X.                      DC08B4EM
+00108                                                                   DC08B4EM
+00109  01  DISPLAY-MSGS.                                                DC08B4EM
+00110      05  HD1.                                                     DC08B4EM
+00111          10  FILLER PIC X  VALUE ' '.                             DC08B4EM
+00112          10  FILLER PIC X(30) VALUE ' '.                          DC08B4EM
+00113          10  FILLER PIC X(22) VALUE 'MONTHLY REFORMAT'.           DC08B4EM
+00114      05  AST.                                                     DC08B4EM
+00115          10  AST1   PIC X     VALUE '1'.                          DC08B4EM
+00116          10  FILLER PIC X(20) VALUE '********************'.       DC08B4EM
+00117          10  FILLER PIC X(20) VALUE '********************'.       DC08B4EM
+00118          10  FILLER PIC X(20) VALUE '********************'.       DC08B4EM
+00119          10  FILLER PIC X(18) VALUE '******************'.         DC08B4EM
+00120      05  HD2.                                                     DC08B4EM
+00121          10  FILLER PIC X     VALUE ' '.                          DC08B4EM
+00122          10  FILLER PIC X(30) VALUE ' '.                          DC08B4EM
+00123          10  FILLER PIC X(18) VALUE 'DC08B4EM COMPLETED'.         DC08B4EM
+00124      05  PL1.                                                     DC08B4EM
+00125          10  FILLER PIC X(3)  VALUE ' '.                          DC08B4EM
+00126          10  FILLER PIC X(7)  VALUE 'BATCH: '.                    DC08B4EM
+00127          10  PL1A   PIC Z,ZZZBBB.                                 DC08B4EM
+00128          10  FILLER PIC X(13) VALUE '2ND-RECTYPE: '.              DC08B4EM
+00129          10  PL1B   PIC X(8)BBB.                                  DC08B4EM
+00130          10  FILLER PIC X(9)  VALUE 'VERSION: '.                  DC08B4EM
+00131          10  PL1C   PIC X(3)BBB.                                  DC08B4EM
+00132          10  FILLER PIC X(7)  VALUE 'COUNT: '.                    DC08B4EM
+00133          10  PCOUNT PIC ZZ,ZZZ,ZZ9.                               DC08B4EM
+00134      05  PL2.                                                     DC08B4EM
+00135          10  FILLER  PIC X(44) VALUE ' '.                         DC08B4EM
+00136          10  PL2A    PIC X(18)BB.                                 DC08B4EM
+00137          10  PCOUNT2 PIC ZZ,ZZZ,ZZ9.                              DC08B4EM
+00138                                                                   DC08B4EM
+00139  01  WREC.                                                        DC08B4EM
+00140      05  WREC1                 PIC X(225).                        DC08B4EM
+00141      05  WRECD                 REDEFINES WREC1.                   DC08B4EM
+00142          10  WRECD1            PIC X(75).                         DC08B4EM
+00143          10  WRECD2            PIC X(75).                         DC08B4EM
+00144          10  WRECD3            PIC X(75).                         DC08B4EM
+00145                                                                   DC08B4EM
+00146      05  WREC2                 REDEFINES WREC1.                   DC08B4EM
+00147          10  WREC2A            PIC X(08).                         DC08B4EM
+00148              88  R40151000         VALUE '40151000'.              DC08B4EM
+00149          10  WREC2A-RE         REDEFINES WREC2A.                  DC08B4EM
+00150              15  WHEAD         PIC X(03).                         DC08B4EM
+00151                  88  HEADER-REC    VALUE '000'.                   DC08B4EM
+00152              15  FILLER        PIC X(05).                         DC08B4EM
+00153          10  WREC2B-RE         REDEFINES WREC2A.                  DC08B4EM
+00154              15  WTYPE         PIC X(06).                         DC08B4EM
+00155                  88  TRAILER-REC   VALUE '999999'.                DC08B4EM
+00156                  88  BDT           VALUE '100101'.                DC08B4EM
+00157                  88  CSR           VALUE '400101'.                DC08B4EM
+00158              15  FILLER        PIC X(02).                         DC08B4EM
+00159          10  FILLER            PIC X(74).                         DC08B4EM
+00160          10  WVERSION          PIC X(03).                         DC08B4EM
+00161              88  VER350            VALUE '350'.                   DC08B4EM
+00162              88  VER360            VALUE '360'.                   DC08B4EM
+00163          10  FILLER            PIC X(140).                        DC08B4EM
+00164                                                                   DC08B4EM
+00165      05  WREC3                 REDEFINES WREC1.                   DC08B4EM
+00166          10  WREC3A.                                              DC08B4EM
+00167              15  REC-IDENT-CSRUSOC.                               DC08B4EM
+00168                  20  REC-CATG-CSRUSOC           PIC XX.           DC08B4EM
+00169                  20  REC-GROUP-CSRUSOC          PIC XX.           DC08B4EM
+00170                  20  REC-TYPE-CSRUSOC           PIC XX.           DC08B4EM
+00171              15  RECORD-ID-SUFFIX-CSRUSOC       PIC 99.           DC08B4EM
+00172              15  SUFFIX-REC-IND-CSRUSOC         PIC 9.            DC08B4EM
+00173              15  CUST-IDENT-CSRUSOC.                              DC08B4EM
+00174                  20  CUST-IDENT-CSRUSOC1        PIC X(3).         DC08B4EM
+00175                  20  CUST-IDENT-CSRUSOC2        PIC X(2).         DC08B4EM
+00176              15  BILL-DATE-W-CC-CSRUSOC.                          DC08B4EM
+00177                  20  BILL-CC-CSRUSOC            PIC XX.           DC08B4EM
+00178                  20  BILL-DATE-CSRUSOC.                           DC08B4EM
+00179                      25  BILL-YY-CSRUSOC        PIC XX.           DC08B4EM
+00180                      25  BILL-MM-CSRUSOC        PIC XX.           DC08B4EM
+00181                      25  BILL-DD-CSRUSOC        PIC XX.           DC08B4EM
+00182              15  BILLING-NUM-CSRUSOC            PIC X(10).        DC08B4EM
+00183              15  CUST-CODE-CSRUSOC              PIC XXX.          DC08B4EM
+00184              15  PACK-SEQ-NUM-CSRUSOC           PIC 9(4).         DC08B4EM
+00185              15  RECORD-SEQ-NUM-CSRUSOC         PIC 9(9).         DC08B4EM
+00186              15  BOC-RATCHET-IND-CSRUSOC        PIC X.            DC08B4EM
+00187              15  SPP-IND-CSRUSOC                PIC X.            DC08B4EM
+00188              15  FILLER                         PIC X(11).        DC08B4EM
+00189              15  SED-DATE-W-CC-CSRUSOC.                           DC08B4EM
+00190                  20  SED-DATE-CC-CSRUSOC        PIC XX.           DC08B4EM
+00191                  20  SED-DATE-CSRUSOC.                            DC08B4EM
+00192                      25  SED-DATE-YY-CSRUSOC    PIC XX.           DC08B4EM
+00193                      25  SED-DATE-MM-CSRUSOC    PIC XX.           DC08B4EM
+00194                      25  SED-DATE-DD-CSRUSOC    PIC XX.           DC08B4EM
+00195          10  USOC-QUANTITY-CSRUSOC              PIC 9(5).         DC08B4EM
+00196                                                                   DC08B4EM
+00197          10  WREC3B.                                              DC08B4EM
+00198              15  USOC-CSRUSOC                   PIC X(5).         DC08B4EM
+00199              15  FID-DATA-CSRUSOC.                                DC08B4EM
+00200                  20  FID-DATA1-CSRUSOC          PIC X(30).        DC08B4EM
+00201                  20  FID-DATA2-CSRUSOC          PIC X(30).        DC08B4EM
+00202                  20  FID-DATA3-CSRUSOC          PIC X(30).        DC08B4EM
+00203                  20  FID-DATA4-CSRUSOC          PIC X(30).        DC08B4EM
+00204              15  FID-CONT-IND-CSRUSOC           PIC X.            DC08B4EM
+00205          10  TAX-FILLER.                                          DC08B4EM
+00206              15  TAX-CODES-CSRUSOC.                               DC08B4EM
+00207                  20  TAX-CODE-FED-CSRUSOC       PIC X.            DC08B4EM
+00208                  20  TAX-CODE-STATE-CSRUSOC     PIC X.            DC08B4EM
+00209                  20  TAX-CODE-CITY-CSRUSOC      PIC X.            DC08B4EM
+00210                  20  TAX-CODE-CNTY-CSRUSOC      PIC X.            DC08B4EM
+00211                  20  TAX-CODE-ST-SALES-CSRUSOC  PIC X.            DC08B4EM
+00212                  20  TAX-CODE-LOC-SALES-CSRUSOC PIC X.            DC08B4EM
+00213                  20  TAX-CODE-SURCHARGE-CSRUSOC PIC X.            DC08B4EM
+00214                  20  TAX-CODE-FRANCHISE-CSRUSOC PIC X.            DC08B4EM
+00215                  20  TAX-CODE-OTHER-CSRUSOC     PIC X.            DC08B4EM
+00216                                                                   DC08B4EM
+00217          10  WREC3C.                                              DC08B4EM
+00218              15  CLASS-OF-SERVICE-USOC-IND      PIC X.            DC08B4EM
+00219              15  STATE-IND-CSRUSOC              PIC XX.           DC08B4EM
+00220              15  STATE-LVL-CO-CODE-CSRUSOC      PIC X(4).         DC08B4EM
+00221 ***          15  USOC-TAX-CONT-IND-CSRUSOC      PIC X.            DC08B4EM
+00222              15  ACT-DATE-W-CC-CSRUSOC.                           DC08B4EM
+00223                  20  ACT-CC-CSRUSOC             PIC XX.           DC08B4EM
+00224                  20  ACT-DATE-CSRUSOC.                            DC08B4EM
+00225                      25  ACT-YY-CSRUSOC         PIC XX.           DC08B4EM
+00226                      25  ACT-MM-CSRUSOC         PIC XX.           DC08B4EM
+00227                      25  ACT-DD-CSRUSOC         PIC XX.           DC08B4EM
+00228              15  ACTIVITY-IND-CSRUSOC           PIC X.            DC08B4EM
+00229                                                                   DC08B4EM
+00230  01  OUTREC1.                                                     DC08B4EM
+00231      05  OUTREC1A                       PIC X(69).                DC08B4EM
+00232 *    05  REC-IDENT-CSRUSOC.                                       DC08B4EM
+00233 *        10  REC-CATG-CSRUSOC           PIC XX.                   DC08B4EM
+00234 *        10  REC-GROUP-CSRUSOC          PIC XX.                   DC08B4EM
+00235 *        10  REC-TYPE-CSRUSOC           PIC XX.                   DC08B4EM
+00236 *    05  RECORD-ID-SUFFIX-CSRUSOC       PIC 99.                   DC08B4EM
+00237 *    05  SUFFIX-REC-IND-CSRUSOC         PIC 9.                    DC08B4EM
+00238 *    05  CUST-IDENT-CSRUSOC             PIC X(5).                 DC08B4EM
+00239 *    05  BILL-DATE-W-CC-CSRUSOC.                                  DC08B4EM
+00240 *        10  BILL-CC-CSRUSOC            PIC XX.                   DC08B4EM
+00241 *        10  BILL-DATE-CSRUSOC.                                   DC08B4EM
+00242 *            15  BILL-YY-CSRUSOC        PIC XX.                   DC08B4EM
+00243 *            15  BILL-MM-CSRUSOC        PIC XX.                   DC08B4EM
+00244 *            15  BILL-DD-CSRUSOC        PIC XX.                   DC08B4EM
+00245 *    05  BILLING-NUM-CSRUSOC            PIC X(10).                DC08B4EM
+00246 *    05  CUST-CODE-CSRUSOC              PIC XXX.                  DC08B4EM
+00247 *    05  PACK-SEQ-NUM-CSRUSOC           PIC 9(4).                 DC08B4EM
+00248 *    05  RECORD-SEQ-NUM-CSRUSOC         PIC 9(9).                 DC08B4EM
+00249 *    05  BOC-RATCHET-IND-CSRUSOC        PIC X.                    DC08B4EM
+00250 *    05  SPP-IND-CSRUSOC                PIC X.                    DC08B4EM
+00251 *    05  FILLER                         PIC X(11).                DC08B4EM
+00252 *    05  SED-DATE-W-CC-CSRUSOC.                                   DC08B4EM
+00253 *        10  SED-DATE-CC-CSRUSOC        PIC XX.                   DC08B4EM
+00254 *        10  SED-DATE-CSRUSOC.                                    DC08B4EM
+00255 *            15  SED-DATE-YY-CSRUSOC    PIC XX.                   DC08B4EM
+00256 *            15  SED-DATE-MM-CSRUSOC    PIC XX.                   DC08B4EM
+00257 *            15  SED-DATE-DD-CSRUSOC    PIC XX.                   DC08B4EM
+00258                                                                   DC08B4EM
+00259      05  USOC-QUANTITY-CSRUSOC-OUT      PIC 9(6).                 DC08B4EM
+00260      05  FILLER                         PIC XX  VALUE SPACES.     DC08B4EM
+00261                                                                   DC08B4EM
+00262      05  OUTREC1B                       PIC X(126).               DC08B4EM
+00263 *    05  USOC-CSRUSOC                   PIC X(5).                 DC08B4EM
+00264 *    05  FID-DATA-CSRUSOC.                                        DC08B4EM
+00265 *        10  FID-DATA1-CSRUSOC          PIC X(30).                DC08B4EM
+00266 *        10  FID-DATA2-CSRUSOC          PIC X(30).                DC08B4EM
+00267 *        10  FID-DATA3-CSRUSOC          PIC X(30).                DC08B4EM
+00268 *        10  FID-DATA4-CSRUSOC          PIC X(30).                DC08B4EM
+00269 *    05  FID-CONT-IND-CSRUSOC           PIC X.                    DC08B4EM
+00270      05  FILLER                         PIC X(6) VALUE SPACES.    DC08B4EM
+00271                                                                   DC08B4EM
+00272      05  OUTREC1C                       PIC X(16).                DC08B4EM
+00273 *    05  CLASS-OF-SERVICE-USOC-IND      PIC X.                    DC08B4EM
+00274 *    05  STATE-IND-CSRUSOC              PIC XX.                   DC08B4EM
+00275 *    05  STATE-LVL-CO-CODE-CSRUSOC      PIC X(4).                 DC08B4EM
+00276 ***  05  USOC-TAX-CONT-IND-CSRUSOC      PIC X.                    DC08B4EM
+00277 *    05  ACT-DATE-W-CC-CSRUSOC.                                   DC08B4EM
+00278 *        10  ACT-CC-CSRUSOC             PIC XX.                   DC08B4EM
+00279 *        10  ACT-DATE-CSRUSOC.                                    DC08B4EM
+00280 *            15  ACT-YY-CSRUSOC         PIC XX.                   DC08B4EM
+00281 *            15  ACT-MM-CSRUSOC         PIC XX.                   DC08B4EM
+00282 *            15  ACT-DD-CSRUSOC         PIC XX.                   DC08B4EM
+00283 *    05  ACTIVITY-IND-CSRUSOC           PIC X.                    DC08B4EM
+00284  01  ORECD             REDEFINES OUTREC1.                         DC08B4EM
+00285      05  ORECD1        PIC X(75).                                 DC08B4EM
+00286      05  ORECD2        PIC X(75).                                 DC08B4EM
+00287      05  ORECD3        PIC X(75).                                 DC08B4EM
+00288                                                                   DC08B4EM
+00289 *-----------------------------------------------------------      DC08B4EM
+00290 *  PROCEDURE DIVISION                                             DC08B4EM
+00291 *-----------------------------------------------------------      DC08B4EM
+00292  PROCEDURE DIVISION.                                              DC08B4EM
+00293  0000-MAIN.                                                       DC08B4EM
+00294                                                                   DC08B4EM
+00295      DISPLAY AST.                                                 DC08B4EM
+00296      MOVE ' ' TO AST1.                                            DC08B4EM
+00297      DISPLAY HD1.                                                 DC08B4EM
+00298      DISPLAY AST.                                                 DC08B4EM
+00299      OPEN INPUT  INFILE.                                          DC08B4EM
+00300      OPEN OUTPUT OUTFILE.                                         DC08B4EM
+00301                                                                   DC08B4EM
+00302      READ INFILE INTO WREC AT END MOVE Y TO INFILE-STAT.          DC08B4EM
+00303      IF NOT-EOF PERFORM 1000-PROCESS UNTIL INFILE-EOF.            DC08B4EM
+00304                                                                   DC08B4EM
+00305      PERFORM 9000-RESULTS.                                        DC08B4EM
+00306                                                                   DC08B4EM
+00307      GOBACK.                                                      DC08B4EM
+00308                                                                   DC08B4EM
+00309 *-----------------------------------------------------------      DC08B4EM
+00310 *  PROCESS DATA                                                   DC08B4EM
+00311 *-----------------------------------------------------------      DC08B4EM
+00312  1000-PROCESS.                                                    DC08B4EM
+00313      ADD 1 TO BAT-CTR.                                            DC08B4EM
+00314      MOVE N TO OUTREC1-SW.                                        DC08B4EM
+00315                                                                   DC08B4EM
+00316      IF (HEADER-REC OR TRAILER-REC)                               DC08B4EM
+00317          PERFORM 2000-HEADER-TRAILER                              DC08B4EM
+00318      ELSE                                                         DC08B4EM
+00319                                                                   DC08B4EM
+00320 *** CHECK THE 4TH AND 5TH CHARACTER OF THE GAC/ACNA.              DC08B4EM
+00321         PERFORM 1000-REC-CHECK                                    DC08B4EM
+00322         PERFORM 2000-CHECK-ACNA-4-5                               DC08B4EM
+00323 *** 7/28/05 - C.MAGEE                                             DC08B4EM
+00324                                                                   DC08B4EM
+00325         IF SECOND-REC                                             DC08B4EM
+00326              PERFORM 2000-CHECK-RECORD2                           DC08B4EM
+00327         ELSE IF V350                                              DC08B4EM
+00328              PERFORM 3000-CHECK-RECTYPE.                          DC08B4EM
+00329                                                                   DC08B4EM
+00330      IF OUTREC1-ON                                                DC08B4EM
+00331            WRITE OUTREC FROM OUTREC1                              DC08B4EM
+00332      ELSE  WRITE OUTREC FROM WREC1.                               DC08B4EM
+00333      ADD 1 TO OUT-CTR.                                            DC08B4EM
+00334                                                                   DC08B4EM
+00335      READ INFILE INTO WREC AT END MOVE Y TO INFILE-STAT.          DC08B4EM
+00336                                                                   DC08B4EM
+00337 *-----------------------------------------------------------      DC08B4EM
+00338 *  CHECK RECORD TYPE                                              DC08B4EM
+00339 *-----------------------------------------------------------      DC08B4EM
+00340  1000-REC-CHECK.                                                  DC08B4EM
+00341      MOVE 1 TO R1.                                                DC08B4EM
+00342      MOVE N TO SCAN-SW.                                           DC08B4EM
+00343      PERFORM 1000-SCAN UNTIL END-SCAN.                            DC08B4EM
+00344                                                                   DC08B4EM
+00345  1000-SCAN.                                                       DC08B4EM
+00346      IF R1 > R1END                                                DC08B4EM
+00347         MOVE WREC2A TO RECTYPES(R1)                               DC08B4EM
+00348         MOVE 1 TO RECCOUNTS(R1)                                   DC08B4EM
+00349         MOVE 0 TO BLANKCOUNTS(R1)                                 DC08B4EM
+00350         MOVE R1 TO R1END                                          DC08B4EM
+00351         MOVE Y TO SCAN-SW                                         DC08B4EM
+00352      ELSE                                                         DC08B4EM
+00353         IF WREC2A = RECTYPES(R1)                                  DC08B4EM
+00354            ADD 1 TO RECCOUNTS(R1)                                 DC08B4EM
+00355            MOVE Y TO SCAN-SW.                                     DC08B4EM
+00356      ADD 1 TO R1.                                                 DC08B4EM
+00357                                                                   DC08B4EM
+00358 *-----------------------------------------------------------      DC08B4EM
+00359 *  CHECK ACNA                                                     DC08B4EM
+00360 *-----------------------------------------------------------      DC08B4EM
+00361  2000-CHECK-ACNA-4-5.                                             DC08B4EM
+00362 *** 7/28/05 - C.MAGEE                                             DC08B4EM
+00363 *** IF NOT ALREADY = SPACES, BLANK OUT THE 4TH AND 5TH            DC08B4EM
+00364 *** CHARACTER OF THE GAC/ACNA.                                    DC08B4EM
+00365                                                                   DC08B4EM
+00366      IF CUST-IDENT-CSRUSOC2 NOT = SPACES                          DC08B4EM
+00367         ADD 1 TO BLANK-CTR                                        DC08B4EM
+00368         MOVE SPACES TO CUST-IDENT-CSRUSOC2                        DC08B4EM
+00369         PERFORM 2000-ADD-TO-COUNT.                                DC08B4EM
+00370                                                                   DC08B4EM
+00371 *-----------------------------------------------------------      DC08B4EM
+00372 *  CHECK ACNA-CHANGE RECORD TYPE                                  DC08B4EM
+00373 *-----------------------------------------------------------      DC08B4EM
+00374  2000-ADD-TO-COUNT.                                               DC08B4EM
+00375      MOVE 1 TO R1.                                                DC08B4EM
+00376      MOVE N TO SCAN-SW.                                           DC08B4EM
+00377      PERFORM 2000-SCAN UNTIL END-SCAN.                            DC08B4EM
+00378                                                                   DC08B4EM
+00379  2000-SCAN.                                                       DC08B4EM
+00380      IF WREC2A = RECTYPES(R1)                                     DC08B4EM
+00381         ADD 1 TO BLANKCOUNTS(R1)                                  DC08B4EM
+00382         MOVE Y TO SCAN-SW.                                        DC08B4EM
+00383      ADD 1 TO R1.                                                 DC08B4EM
+00384                                                                   DC08B4EM
+00385 *-----------------------------------------------------------      DC08B4EM
+00386 *  CHECK VERSION                                                  DC08B4EM
+00387 *-----------------------------------------------------------      DC08B4EM
+00388  2000-HEADER-TRAILER.                                             DC08B4EM
+00389                                                                   DC08B4EM
+00390      IF HEADER-REC                                                DC08B4EM
+00391         ADD 1 TO HDR-CTR                                          DC08B4EM
+00392         MOVE HDR-CTR TO PL1A                                      DC08B4EM
+00393      ELSE                                                         DC08B4EM
+00394         ADD  BAT-CTR TO IN-CTR                                    DC08B4EM
+00395         MOVE BAT-CTR TO PCOUNT                                    DC08B4EM
+00396         MOVE 0 TO BAT-CTR                                         DC08B4EM
+00397         DISPLAY PL1.                                              DC08B4EM
+00398                                                                   DC08B4EM
+00399 *-----------------------------------------------------------      DC08B4EM
+00400 *  2000-CHECK-RECORD2                                             DC08B4EM
+00401 *-----------------------------------------------------------      DC08B4EM
+00402  2000-CHECK-RECORD2.                                              DC08B4EM
+00403                                                                   DC08B4EM
+00404      MOVE WREC2A   TO PL1B.                                       DC08B4EM
+00405      MOVE WVERSION TO PL1C.                                       DC08B4EM
+00406      MOVE N        TO V350-SW.                                    DC08B4EM
+00407                                                                   DC08B4EM
+00408      IF CSR                                                       DC08B4EM
+00409         IF VER350  ADD 1 TO 350-CTR                               DC08B4EM
+00410                    MOVE Y TO V350-SW                              DC08B4EM
+00411         ELSE                                                      DC08B4EM
+00412         IF VER360  ADD 1 TO 360-CTR.                              DC08B4EM
+00413                                                                   DC08B4EM
+00414 *-----------------------------------------------------------      DC08B4EM
+00415 *  SET RECORD TYPE                                                DC08B4EM
+00416 *-----------------------------------------------------------      DC08B4EM
+00417  3000-CHECK-RECTYPE.                                              DC08B4EM
+00418                                                                   DC08B4EM
+00419      IF R40151000                                                 DC08B4EM
+00420         MOVE Y TO OUTREC1-SW                                      DC08B4EM
+00421         ADD 1 TO CONVERTED                                        DC08B4EM
+00422         MOVE WREC3A TO OUTREC1A                                   DC08B4EM
+00423         MULTIPLY USOC-QUANTITY-CSRUSOC BY 1                       DC08B4EM
+00424           GIVING USOC-QUANTITY-CSRUSOC-OUT                        DC08B4EM
+00425         MOVE WREC3B TO OUTREC1B                                   DC08B4EM
+00426         MOVE WREC3C TO OUTREC1C.                                  DC08B4EM
+00427                                                                   DC08B4EM
+00428 *-----------------------------------------------------------      DC08B4EM
+00429 *  RESULTS                                                        DC08B4EM
+00430 *-----------------------------------------------------------      DC08B4EM
+00431  9000-RESULTS.                                                    DC08B4EM
+00432                                                                   DC08B4EM
+00433      CLOSE INFILE OUTFILE.                                        DC08B4EM
+00434      DISPLAY ' '.                                                 DC08B4EM
+00435      DISPLAY '             TOTAL    BLANK'.                       DC08B4EM
+00436      DISPLAY 'RECORD-TYPE  COUNT    COUNT'.                       DC08B4EM
+00437      PERFORM 9000-SHOW VARYING R1 FROM 1 BY 1 UNTIL R1 > R1END.   DC08B4EM
+00438      DISPLAY ' '.                                                 DC08B4EM
+00439      MOVE '      RECORDS READ' TO PL2A.                           DC08B4EM
+00440      MOVE IN-CTR               TO PCOUNT2.                        DC08B4EM
+00441      DISPLAY PL2.                                                 DC08B4EM
+00442      MOVE '     BLANKED ACNAS' TO PL2A.                           DC08B4EM
+00443      MOVE BLANK-CTR            TO PCOUNT2.                        DC08B4EM
+00444      DISPLAY PL2.                                                 DC08B4EM
+00445      MOVE '   VER 350 BATCHES' TO PL2A.                           DC08B4EM
+00446      MOVE 350-CTR              TO PCOUNT2.                        DC08B4EM
+00447      DISPLAY PL2.                                                 DC08B4EM
+00448      MOVE '   VER 360 BATCHES' TO PL2A.                           DC08B4EM
+00449      MOVE 360-CTR              TO PCOUNT2.                        DC08B4EM
+00450      DISPLAY PL2.                                                 DC08B4EM
+00451      MOVE 'VER 350S CONVERTED' TO PL2A.                           DC08B4EM
+00452      MOVE CONVERTED            TO PCOUNT2.                        DC08B4EM
+00453      DISPLAY PL2.                                                 DC08B4EM
+00454      MOVE '   RECORDS WRITTEN' TO PL2A.                           DC08B4EM
+00455      MOVE OUT-CTR              TO PCOUNT2.                        DC08B4EM
+00456      DISPLAY PL2.                                                 DC08B4EM
+00457      DISPLAY ' '.                                                 DC08B4EM
+00458      DISPLAY HD2.                                                 DC08B4EM
+00459                                                                   DC08B4EM
+00460  9000-SHOW.                                                       DC08B4EM
+00461      DISPLAY '   ' RECTYPES(R1) '  ' RECCOUNTS(R1)                DC08B4EM
+00462              ' ' BLANKCOUNTS(R1).                                 DC08B4EM
+00463                                                                   DC08B4EM
+00464 ******************** END OF PROGRAM DC08B4EM ******************   DC08B4EM
+  

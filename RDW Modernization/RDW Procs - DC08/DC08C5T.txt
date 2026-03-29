@@ -1,0 +1,195 @@
+//** ********************************************************************       
+//** * DC08C5T                                               09/18/01  *        
+//** ********************************************************************       
+//** *                                                                 *        
+//** *              STRATEGIC INFORMATION WAREHOUSE                    *        
+//** *           PREPARE CURRENT MONTH'S FASTLOAD FILE                 *        
+//** *                                                                 *        
+//** * PURPOSE:   COMBINE CURRENT MONTH'S INSERT FILE WITH CURRENT     *        
+//** *            MONTH'S FAST LOAD FILE.                              *        
+//** *                                                                 *        
+//** *   DATE    CHANGES:                                      USERID  *        
+//** * 04/30/96  REPLACE MERGE WITH PROGRAM DC08C5T1           PZKQRCQ *        
+//** * 05/03/96  REPLACE CPNILIV W CPNIREC                     PZKQRCQ *        
+//** * 07/02/96  ADD SORT STEPS FROM DC08C5L                   PZKQRCQ *        
+//** * 04/15/97  INCREASE LRECL OF SORTOUT, BUSOCIM, AND       BLWSXXY *        
+//** *           SORTOUT FOR THE ADDITION OF ACCT-TYPE-CD              *        
+//** * 06/17/98  ADD ARCHIVE FILES AND PURGE ROUTINE           PZKQRCQ *        
+//** * 09/18/98  INCREASE LRECL OF SORTOUT, BUSOCIM FOR Y2K    PZKQRCQ *        
+//** *           DELETE SORT STEPS FROM DC08C5L                        *        
+//** * 04/23/99  INCREASE LRECL OF SORTOUT, BUSOCIM FOR LNP    PZKQRCQ *        
+//** * 10/08/99  REPLACE SORTIN PFC5B WITH PFC59               PZKQRCQ *        
+//** * 09/18/01  CHANGE ARCRP RETENTION PERIOD FROM 390 TO 180 PZKQRCQ *        
+//** ********************************************************************       
+//**                                                                            
+//DC08C5T PROC CLASSA='A',                                                      
+//*             CLASSA='A',              /* PRT CLASS OF A           */         
+//             COND020='(0,NE)',         /* COND 4 NOT RUNNING S020  */         
+//             COND999='(0,NE)',         /* COND 4 NOT RUNNING S999  */         
+//             DATACLAS='DCTPILRG',      /* TAPE DATA CLASS          */         
+//             GDG0='0',                 /* CURRENT MONTH            */         
+//             GDG2='+1',                /* PREVIOUS MONTH           */         
+//             LPL=LP,                   /* PROD LIB NODE            */         
+//             LTL=LP,                   /* TEST LIB NODE            */         
+//             PGM020=DC08C5T1,          /* DEFAULT FOR STEP 020     */         
+//             REG=40M,                  /* SORT REGION              */         
+//             RMTHOST='?',              /* REMOTE HOST NODE         */         
+//             RMTLIB='',                /* REMOTE HOST LIBRARY      */         
+//             UNITT=CTAPE,              /* DEFAULT UNIT FOR INSERTS */         
+//             TRETPD=120,               /* DEFAULT RETENTION PERIOD */         
+//             ARCRP=180                 /* RET PERIOD FOR ARC FILES */         
+//*CLEAN02 EXEC PGM=IEFBR14                                                     
+//*FILE01  DD  DSN=DC08&RMTHOST..PFC5T,                                         
+//*            DISP=(MOD,DELETE)                                                
+//**                                                                            
+//*************************************************************                 
+//* REPLACE BTEQ STEP BY INCREASING MONTH BY 1 WITH THE HELP OF                 
+//* SORT                                                                        
+//**----------------------------------------------------------*                 
+//S020BT  EXEC  PGM=SORT                                                        
+//**----------------------------------------------------------*                 
+//SYSOUT DD SYSOUT=*                                                            
+//SORTIN   DD DSN=DC08&RMTHOST..PFC5T.DATEFILE,DISP=SHR                         
+//SORTOUT DD  DSN=DC08&RMTHOST..PFC5T.DATEFILE,                                 
+//           DISP=(OLD,CATLG,DELETE),                                           
+//           UNIT=SYSDA,                                                        
+//           SPACE=(1084,(1,1),RLSE),                                           
+//           DCB=(LRECL=80,BLKSIZE=0,RECFM=FB,DSORG=PS)                         
+//SYSIN DD *                                                                    
+       SORT FIELDS=COPY                                                         
+       INREC IFTHEN=(WHEN=(6,2,CH,EQ,C'12'),                                    
+       OVERLAY=(02:2,4,ZD,ADD,+1,EDIT=(TTTT),6:C'01',8:C'01')),                 
+       IFTHEN=(WHEN=NONE,                                                       
+       OVERLAY=(6:6,2,ZD,ADD,+1,EDIT=(TT)))                                     
+/*                                                                              
+//S000    EXEC PGM=IEFBR14                                                      
+//BKPTDATA DD DSN=DC08&RMTHOST..IFC5T.BKPTDATA,                                 
+//            DISP=(NEW,CATLG,CATLG),                                           
+//            UNIT=SYSDA,                                                       
+//            SPACE=(1000,(100,100))                                            
+//**===================================================================+        
+//** S010 : SORT USOC INSERT RECORDS BY SAAN (A)                      +         
+//**===================================================================+        
+//S010    EXEC PGM=SORT,REGION=&REG,                                            
+//        PARM='MAXSORT,SORTSIZE=115000000,BKPTDSN=DC08.SORT.'                  
+//**                                                                            
+//SORTIN  DD  DSN=DC08&RMTHOST..PFC59.BUSOCIST(&GDG0),                          
+//            DISP=(OLD,KEEP,KEEP)                                              
+//SORTOUT DD  DSN=DC08&RMTHOST..IFC5T.BUSOCIMT,                                 
+//            DISP=(,CATLG,DELETE),                                             
+//            UNIT=&UNITT,                                                      
+//            RECFM=FB,                                                         
+//            LRECL=150,                                                        
+//            BLKSIZE=0,                                                        
+//            DSORG=PS,                                                         
+//            VOL=(,,,20),                                                      
+//            DATACLAS=&DATACLAS,                                               
+//            RETPD=5                                                           
+//SORTBKPT DD DSN=DC08&RMTHOST..IFC5T.BKPTDATA,                                 
+//            DISP=(OLD,KEEP)                                                   
+//SORTOU00 DD DSN=DC08&RMTHOST..IFC5T.SORTOU00,                                 
+//            DISP=(NEW,KEEP),                                                  
+//            RETPD=5,                                                          
+//            DATACLAS=&DATACLAS,                                               
+//            UNIT=(CTAPE,,DEFER),                                              
+//            VOL=(,,,20)                                                       
+//SORTOU01 DD DSN=DC08&RMTHOST..IFC5T.SORTOU01,                                 
+//            DISP=(NEW,KEEP),                                                  
+//            RETPD=5,                                                          
+//            DATACLAS=&DATACLAS,                                               
+//            UNIT=(CTAPE,,DEFER),                                              
+//            VOL=(,,,20)                                                       
+//SORTOU02 DD DSN=DC08&RMTHOST..IFC5T.SORTOU02,                                 
+//            DISP=(NEW,KEEP),                                                  
+//            RETPD=5,                                                          
+//            DATACLAS=&DATACLAS,                                               
+//            UNIT=(CTAPE,,DEFER),                                              
+//            VOL=(,,,20)                                                       
+//SORTOU03 DD DSN=DC08&RMTHOST..IFC5T.SORTOU03,                                 
+//            DISP=(NEW,KEEP),                                                  
+//            RETPD=5,                                                          
+//            DATACLAS=&DATACLAS,                                               
+//            UNIT=(CTAPE,,DEFER),                                              
+//            VOL=(,,,20)                                                       
+//SYSIN   DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08C5T1),                         
+//            DISP=SHR                                                          
+//$ORTPARM DD DSN=D000&RMTLIB..&LPL..PARMLIB(DC08C5TD),                         
+//            DISP=SHR                                                          
+//STATOUT DD  SYSOUT=&CLASSA                                                    
+//SYSOUT  DD  SYSOUT=&CLASSA                                                    
+//**                                                                            
+//**===================================================================+        
+//** S020 : MERGE USOC INSERT RECORDS WITH FAST LOAD FILE             +         
+//**===================================================================+        
+//S020    EXEC PGM=&PGM020,COND=&COND020                                        
+//STEPLIB DD  DSN=D000&RMTLIB..&LTL..LOADLIB,                                   
+//            DISP=SHR                                                          
+//        DD  DSN=D000&RMTLIB..&LPL..LOADLIB,                                   
+//            DISP=SHR                                                          
+//**                                                                            
+//BUSOCIMT DD DSN=DC08&RMTHOST..IFC5T.BUSOCIMT,                                 
+//            DISP=(OLD,KEEP,KEEP)                                              
+//BUSOCFL DD  DSN=DC08&RMTHOST..PFC5D.BUSOCFL(&GDG0),                           
+//            DISP=(OLD,KEEP,KEEP),                                             
+//            BUFNO=20                                                          
+//BCPNILST DD DSN=DC08&RMTHOST..PFC7B.BCPNILST(&GDG0),                          
+//            DISP=SHR                                                          
+//DATEFILE DD DSN=DC08&RMTHOST..PFC5T.DATEFILE,                                 
+//            DISP=SHR                                                          
+//BUSOCIM DD  DSN=DC08&RMTHOST..PFC5T.BUSOCIM(&GDG2),                           
+//            DISP=(,CATLG,DELETE),                                             
+//            UNIT=&UNITT,                                                      
+//            BUFNO=20,                                                         
+//            VOL=(,,,50),                                                      
+//            RECFM=FB,                                                         
+//            LRECL=150,                                                        
+//            BLKSIZE=0,                                                        
+//            DSORG=PS,                                                         
+//            RETPD=&TRETPD,                                                    
+//            DATACLAS=&DATACLAS                                                
+//OBSOUTH DD  DSN=DC08&RMTHOST..PFC5T.BSOUTH.USOCDATA(&GDG2),                   
+//            DISP=(,CATLG,DELETE),                                             
+//            UNIT=&UNITT,                                                      
+//            BUFNO=20,                                                         
+//            VOL=(,,,50),                                                      
+//            RECFM=FB,                                                         
+//            LRECL=150,                                                        
+//            BLKSIZE=0,                                                        
+//            DSORG=PS,                                                         
+//            RETPD=&ARCRP,                                                     
+//            DATACLAS=&DATACLAS                                                
+//OCLEC   DD  DSN=DC08&RMTHOST..PFC5T.CLEC.USOCDATA(&GDG2),                     
+//            DISP=(,CATLG,DELETE),                                             
+//            UNIT=SYSDA,                                                       
+//            AVGREC=K,                                                         
+//            SPACE=(150,(50,50),RLSE),                                         
+//            RECFM=FB,                                                         
+//            LRECL=150,                                                        
+//            BLKSIZE=0,                                                        
+//            DSORG=PS                                                          
+//OCLECMAS DD DSN=DC08&RMTHOST..PFC5T.CLECMAST.USOCDATA(&GDG2),                 
+//            DISP=(,CATLG,DELETE),                                             
+//            UNIT=SYSDA,                                                       
+//            AVGREC=K,                                                         
+//            SPACE=(150,(50,50),RLSE),                                         
+//            RECFM=FB,                                                         
+//            LRECL=150,                                                        
+//            BLKSIZE=0,                                                        
+//            DSORG=PS                                                          
+//SYSOUT  DD  SYSOUT=&CLASSA                                                    
+//SYSOUC  DD  SYSOUT=&CLASSA                                                    
+//**===================================================================+        
+//** S999 : CLEANUP TEMPORARY FILES FROM THIS RUN                     +         
+//**===================================================================+        
+//S999    EXEC PGM=IEFBR14,                                                     
+//        COND=&COND999                                                         
+//SYSUT1  DD  DSN=DC08&RMTHOST..IFC5T.BUSOCIMT,                                 
+//            DISP=(MOD,DELETE,DELETE),                                         
+//            UNIT=SYSDA,                                                       
+//            SPACE=(TRK,(1,1))                                                 
+//SYSUT2  DD  DSN=DC08&RMTHOST..IFC5T.BKPTDATA,                                 
+//            DISP=(MOD,DELETE,DELETE),                                         
+//            UNIT=SYSDA,                                                       
+//            SPACE=(TRK,(1,1))                                                 
+//*************** END OF PROCEDURE DC08C5T  ***************************         
+

@@ -1,0 +1,1733 @@
+                                                                        10/16/08
+                                                                        DC08Q811
+                                                                           LV126
+000100 IDENTIFICATION DIVISION.                                                 
+000200 PROGRAM-ID.    DC08Q811.                                                 
+000300 INSTALLATION.  BELLSOUTH.                                                
+000400 DATE-WRITTEN.  FEB 2007.                                                 
+000500 DATE-COMPILED.                                                           
+000600                                                                          
+000700********************* N O T I C E ********************************        
+000800**    NOT FOR DISCLOSURE OUTSIDE THE BELLSOUTH COMPANIES        **        
+000900******************************************************************        
+001000*                                                                *        
+001100* PURPOSE: CREATE OC&C CREDITS FOR SPREADSHEET PROMOTIONS        *        
+001200******************************************************************        
+001300*                                                                *        
+001400* PROGRAM FUNCTION:                                              *        
+001500*                                                                *        
+001600* READS A FILE OF MERGED CIRCUIT/USOC RECORDS FROM ACAD-C, ALONG *        
+001700* WITH A FILE OF EXPORTED 'ACTIVE' RECORDS FROM THE              *        
+001800* ICSMABSR.LIGHTGATE_MASTER TABLE. THE 2 FILES ARE MATCHED       *        
+001900* TO COMPUTE OCC CREDITS.                                        *        
+002000*                                                                *        
+002100* A SEPARATE FILE OF EXPORTED 'LIABILITY' RECORDS FROM TABLE     *        
+002200* ICSMABSR.LIGHTGATE_MASTER IS ALSO READ TO COMPUTE CREDITS.     *        
+002300* THE STATUS_IND FOR THESE RECORDS IS DYNAMICALLY CHANGED        *        
+002400* FROM 'L' TO 'I'.                                               *        
+002500*                                                                *        
+002600* EXPIRED MASTER RECORDS ARE CREATED FOR LATER USE IN THE        *        
+002700* PROCEDURE (EMAIL REPORTS).THE STATUS_IND FOR THESE RECORDS IS  *        
+002800* DYNAMICALLY CHANGED FROM 'A' TO 'I' ON TABLE                   *        
+002900* ICSMABSR.LIGHTGATE_MASTER.                                     *        
+003000*                                                                *        
+003100* UMMATCHED MASTER RECORDS ARE CREATED FOR LATER USE IN THE      *        
+003200* PROCEDURE (EMAIL REPORTS).THE STATUS_IND FOR THESE RECORDS IS  *        
+003300* DYNAMICALLY CHANGED FROM 'A' TO 'D' ON TABLE                   *        
+003400* ICSMABSR.LIGHTGATE_MASTER.                                     *        
+003500*                                                                *        
+003600* OCC CREDITS ARE CREATED FOR SUBSEQUENT INPUT TO CABS.          *        
+003700*                                                                *        
+003800* CREDIT SUMMARY RECORDS ARE CREATED FOR LATER USE IN THE        *        
+003900* PROCEDURE.  THIS FILE IS MODIFIED LATER TO POPULATE GAC AND IS *        
+004000* SORTED BEFORE BEING USED TO CREATE THE OC&C SUMMARY REPORTS.   *        
+004100*                                                                *        
+004200* AUDIT DETAIL RECORDS FOR CREDITS GENERATED ARE INSERTED        *        
+004300* DIRECTLY INTO TERADATA TABLE ICSMABS.PROMO_AUDIT_DETAIL.       *        
+004400*                                                                *        
+004500*    USER ABEND CODES FOLLOW:                                    *        
+004600*    3501 - TERADATA CALL ERROR                                  *        
+004700*    3502 - USCC BP TABLE OVERFLOW                               *        
+004800*                                                                *        
+004900* CALLS:                                                         *        
+005000*    SN01AAB  - STD. ABEND ROUTINE                               *        
+005100*    TERADATA                                                    *        
+005200*                                                                *        
+005300*                                                                *        
+005400* REVISIONS:                                                     *        
+005500*                                                                *        
+005600* 03/07 AW INITIAL ISSUANCE                                      *        
+005700* 03/07 AW BEGIN WRITING TO NEW USOC AUDIT FILE WHEN USOC        *        
+005800*          REVENUE IS ACCUMULATED.  THIS FILE WILL BE USED TO    *        
+005900*          LOAD TO THE PROMO_AUDIT_USOC TABLE.                   *        
+005901* 10/08 KD MODIFIED 1000-PROCESS-INPUT TO PROCESS THE EOF        *        
+005902*          CONDITION FOR INFILE1.                                *        
+006000******************************************************************        
+006100 EJECT                                                                    
+006200                                                                          
+006300 ENVIRONMENT DIVISION.                                                    
+006400                                                                          
+006500                                                                          
+006600 CONFIGURATION SECTION.                                                   
+006700                                                                          
+006800 SOURCE-COMPUTER.  IBM-370.                                               
+006900 OBJECT-COMPUTER.  IBM-370.                                               
+007000                                                                          
+007100                                                                          
+007200 INPUT-OUTPUT SECTION.                                                    
+007300                                                                          
+007400 FILE-CONTROL.                                                            
+007500                                                                          
+007600     SELECT IN-USOCCIRC-FILE  ASSIGN TO UT-S-INFILE1.                     
+007700     SELECT IN-ACTVMAST-FILE  ASSIGN TO UT-S-INFILE2.                     
+007800     SELECT IN-LIABMAST-FILE  ASSIGN TO UT-S-INFILE3.                     
+007900     SELECT OUT-EXPCIRC-FILE  ASSIGN TO UT-S-OUTFILE1.                    
+008000     SELECT OUT-NOMATCH-FILE  ASSIGN TO UT-S-OUTFILE2.                    
+008100     SELECT OUT-CREDITS-FILE  ASSIGN TO UT-S-OUTFILE3.                    
+008200     SELECT OUT-CREDSUM-FILE  ASSIGN TO UT-S-OUTFILE4.                    
+008300     SELECT OUT-USOCAUD-FILE  ASSIGN TO UT-S-OUTFILE5.            20070321
+008400 EJECT                                                                    
+008500                                                                          
+008600 DATA DIVISION.                                                           
+008700                                                                          
+008800                                                                          
+008900 FILE SECTION.                                                            
+009000                                                                          
+009100                                                                          
+009200 FD  IN-USOCCIRC-FILE                                                     
+009300     RECORDING MODE F                                                     
+009400     RECORD CONTAINS 114 CHARACTERS                                       
+009500     BLOCK CONTAINS 0 RECORDS                                             
+009600     LABEL RECORDS ARE STANDARD                                           
+009700     DATA RECORD IS IN-USOCCIRC-RECORD.                                   
+009800                                                                          
+009900 01  IN-USOCCIRC-RECORD       PIC X(114).                                 
+010000                                                                          
+010100                                                                          
+010200 FD  IN-ACTVMAST-FILE                                                     
+010300     RECORDING MODE F                                                     
+010400     RECORD CONTAINS 84 CHARACTERS                                        
+010500     BLOCK CONTAINS 0 RECORDS                                             
+010600     LABEL RECORDS ARE STANDARD                                           
+010700     DATA RECORD IS IN-ACTVMAST-RECORD.                                   
+010800                                                                          
+010900 01  IN-ACTVMAST-RECORD       PIC X(84).                                  
+011000                                                                          
+011100                                                                          
+011200 FD  IN-LIABMAST-FILE                                                     
+011300     RECORDING MODE F                                                     
+011400     RECORD CONTAINS 84 CHARACTERS                                        
+011500     BLOCK CONTAINS 0 RECORDS                                             
+011600     LABEL RECORDS ARE STANDARD                                           
+011700     DATA RECORD IS IN-LIABMAST-RECORD.                                   
+011800                                                                          
+011900 01  IN-LIABMAST-RECORD       PIC X(84).                                  
+012000                                                                          
+012100 EJECT                                                                    
+012200                                                                          
+012300 FD  OUT-EXPCIRC-FILE                                                     
+012400     RECORDING MODE F                                                     
+012500     RECORD CONTAINS 84 CHARACTERS                                        
+012600     BLOCK CONTAINS 0 RECORDS                                             
+012700     LABEL RECORDS ARE STANDARD                                           
+012800     DATA RECORD IS OUT-EXPCIRC-RECORD.                                   
+012900                                                                          
+013000 01  OUT-EXPCIRC-RECORD       PIC X(84).                                  
+013100                                                                          
+013200                                                                          
+013300 FD  OUT-NOMATCH-FILE                                                     
+013400     RECORDING MODE F                                                     
+013500     RECORD CONTAINS 84 CHARACTERS                                        
+013600     BLOCK CONTAINS 0 RECORDS                                             
+013700     LABEL RECORDS ARE STANDARD                                           
+013800     DATA RECORD IS OUT-NOMATCH-RECORD.                                   
+013900                                                                          
+014000 01  OUT-NOMATCH-RECORD       PIC X(84).                                  
+014100                                                                          
+014200                                                                          
+014300 FD  OUT-CREDITS-FILE                                                     
+014400     RECORDING MODE F                                                     
+014500     RECORD CONTAINS 253 CHARACTERS                                       
+014600     BLOCK CONTAINS 0 RECORDS                                             
+014700     LABEL RECORDS ARE STANDARD                                           
+014800     DATA RECORD IS OUT-CREDITS-RECORD.                                   
+014900                                                                          
+015000 01  OUT-CREDITS-RECORD       PIC X(253).                                 
+015100                                                                          
+015200                                                                          
+015300 FD  OUT-CREDSUM-FILE                                                     
+015400     RECORDING MODE F                                                     
+015500     RECORD CONTAINS 80 CHARACTERS                                        
+015600     BLOCK CONTAINS 0 RECORDS                                             
+015700     LABEL RECORDS ARE STANDARD                                           
+015800     DATA RECORD IS OUT-CREDSUM-RECORD.                                   
+015900                                                                          
+016000 01  OUT-CREDSUM-RECORD       PIC X(80).                                  
+016100                                                                          
+016200                                                                          
+016300 FD  OUT-USOCAUD-FILE                                             20070321
+016400     RECORDING MODE F                                             20070321
+016500     RECORD CONTAINS 80 CHARACTERS                                20070321
+016600     BLOCK CONTAINS 0 RECORDS                                     20070321
+016700     LABEL RECORDS ARE STANDARD                                   20070321
+016800     DATA RECORD IS OUT-USOCAUD-RECORD.                           20070321
+016900                                                                  20070321
+017000 01  OUT-USOCAUD-RECORD       PIC X(80).                          20070321
+017100                                                                          
+017200 EJECT                                                                    
+017300                                                                          
+017400 WORKING-STORAGE SECTION.                                                 
+017500                                                                          
+017600*****************************************************************         
+017700*                        WORK AREAS                             *         
+017800*****************************************************************         
+017900                                                                          
+018000 01  FILLER                             PIC X(40) VALUE                   
+018100     'WORKING STORAGE FOR DC08Q811 BEGINS HERE'.                          
+018200                                                                          
+018300 01  SN01AAB                            PIC X(8)  VALUE                   
+018400                                                  'SN01AAB '.             
+018500                                                                          
+018600 01  USER-ABEND-CODE                    PIC S9(9) VALUE ZERO              
+018700                                                  COMP SYNC.              
+018800                                                                          
+018900 01  PPRTEXT                            PIC X(7)  VALUE                   
+019000                                                  'PPRTEXT'.              
+019100 01  LOGON-STRING.                                                        
+019200     49  FILLER                         PIC S9(4) COMP                    
+019300                                                  VALUE +0007.            
+019400     49  FILLER                         PIC X(7)  VALUE 'ICSLOAD'.        
+019500                                                                          
+019600 01  ERROR-MSG.                                                           
+019700     49  FILLER                         PIC S9(4) COMP                    
+019800                                                  VALUE ZERO.             
+019900     49  ERROR-TXT                      PIC X(255)                        
+020000                                                  VALUE SPACES.           
+020100                                                                          
+020200 01  ERROR-CODE                         PIC S9(9) COMP                    
+020300                                                  VALUE ZERO.             
+020400 01  MAX-LENGTH                         PIC S9(4) COMP                    
+020500                                                  VALUE +255.             
+020600 01  OUT-CODE                           PIC -(15)9.                       
+020700 01  REQUEST-TYPE                       PIC X(16) VALUE SPACES.           
+020800 EJECT                                                                    
+020900                                                                          
+021000 01  INPUT-FILE1-IND                    PIC X     VALUE 'N'.              
+021100     88  END-INPUT-FILE1                          VALUE 'Y'.              
+021200                                                                          
+021300 01  INPUT-FILE2-IND                    PIC X     VALUE 'N'.              
+021400     88  END-INPUT-FILE2                          VALUE 'Y'.              
+021500                                                                          
+021600 01  INPUT-FILE3-IND                    PIC X     VALUE 'N'.              
+021700     88  END-INPUT-FILE3                          VALUE 'Y'.              
+021800                                                                          
+021900 01  MA-MATCH-IND                       PIC X     VALUE 'N'.              
+022000     88  MA-MATCH-FOUND                           VALUE 'Y'.              
+022100                                                                          
+022200 01  END-AUDIT-DETAILS-IND              PIC X     VALUE 'N'.              
+022300     88  END-AUDIT-DETAILS                        VALUE 'Y'.              
+022400                                                                          
+022500 01  FILES-CLOSED-IND                   PIC X     VALUE 'N'.              
+022600     88  FILES-ARE-CLOSED                         VALUE 'Y'.              
+022700     88  FILES-ARE-OPEN                           VALUE 'N'.              
+022800                                                                          
+022900 01  VALID-PROMOTION-IND                PIC X     VALUE 'N'.              
+023000     88  VALID-PROMOTION                          VALUE 'Y'.              
+023100     88  INVALID-PROMOTION                        VALUE 'N'.              
+023200                                                                          
+023300 01  VALID-USOC-IND                     PIC X     VALUE 'N'.              
+023400     88  VALID-USOC                               VALUE 'Y'.              
+023500     88  INVALID-USOC                             VALUE 'N'.              
+023600                                                                          
+023700 01  LIAB-AUDIT-INS-IND                 PIC X     VALUE 'N'.              
+023800     88  LIAB-AUDIT-INSERTED                      VALUE 'Y'.              
+023900     88  LIAB-AUDIT-NOT-INSERTED                  VALUE 'N'.              
+024000                                                                          
+024100 01  WS-INPUT-RECORD-COUNT              PIC 9(9)  VALUE ZERO.             
+024200 01  WS-INPUT-LIAB-RECORD-COUNT         PIC 9(9)  VALUE ZERO.             
+024300 01  WS-OCC-RECORD-COUNT                PIC 9(9)  VALUE ZERO.             
+024400 01  WS-EXPIRED-CIRC-RECORD-COUNT       PIC 9(9)  VALUE ZERO.             
+024500 01  WS-NOMATCH-RECORD-COUNT            PIC 9(9)  VALUE ZERO.             
+024600 01  WS-DISPLAY-COUNTS.                                                   
+024700     05  WS-DISPLAY-IN-COUNT            PIC ZZZ,ZZZ,ZZ9.                  
+024800     05  WS-DISPLAY-IN-LIAB-COUNT       PIC ZZZ,ZZZ,ZZ9.                  
+024900     05  WS-DISPLAY-OCC-COUNT           PIC ZZZ,ZZZ,ZZ9.                  
+025000     05  WS-DISPLAY-EXP-COUNT           PIC ZZZ,ZZZ,ZZ9.                  
+025100     05  WS-DISPLAY-NOM-COUNT           PIC ZZZ,ZZZ,ZZ9.                  
+025200     05  WS-DISP-SQL-CODE               PIC ------9.                      
+025300                                                                          
+025400 01  WS-LOCATION-COUNTS.                                                  
+025500     05  WS-LOC-A-COUNT                 PIC 9(2)  VALUE ZERO.             
+025600     05  WS-LOC-F-COUNT                 PIC 9(2)  VALUE ZERO.             
+025700     05  WS-LOC-M-COUNT                 PIC 9(2)  VALUE ZERO.             
+025800     05  WS-LOC-P-COUNT                 PIC 9(2)  VALUE ZERO.             
+025900     05  WS-LOC-Z-COUNT                 PIC 9(2)  VALUE ZERO.             
+026000     05  WS-LOC-ALL-COUNT               PIC 9(2)  VALUE ZERO.             
+026100                                                                          
+026200 01  WS-FETCH-ACCUM-CREDIT              PIC S9(9)V99 VALUE ZERO.          
+026300                                                                          
+026400 01  WS-SAVE-UC-RAO                     PIC X(03) VALUE SPACES.           
+026500 01  WS-SAVE-UC-STATE                   PIC X(02) VALUE SPACES.           
+026600 01  WS-SAVE-UC-BILL-DATE               PIC X(08) VALUE SPACES.           
+026700 01  WS-STATUS-INDICATORS.                                                
+026800     05  WS-STATUS-IND-D                PIC X     VALUE 'D'.              
+026900     05  WS-STATUS-IND-I                PIC X     VALUE 'I'.              
+027000     05  WS-NEW-STATUS                  PIC X.                            
+027100                                                                          
+027200 01  WS-USCC-BP-TABLE.                                                    
+027300     05  WS-USCC-BP-TBL-ENTRIES         OCCURS 10 TIMES                   
+027400                                        INDEXED BY BP-IDX,                
+027500                                                   BP-IDX2.               
+027600         10  WS-USCC-TBL-BP             PIC X(2).                         
+027700 EJECT                                                                    
+027800                                                                          
+027900*****************************************************************         
+028000***  ACCUMULATOR FOR CONTRACT TERM REVENUE                    ***         
+028100*****************************************************************         
+028200 01  WS-ACCUM-UC-REVENUE                PIC S9(9)V99 VALUE ZERO.          
+028300                                                                          
+028400 01  WS-COMPUTED-AMOUNTS.                                                 
+028500     05 WS-CREDIT-AMT                   PIC S9(9)V99 COMP-3.              
+028600                                                                          
+028700*****************************************************************         
+028800*    WORKING STORAGE FOR ICSMABS.PROMO_DEFINITION               *         
+028900*****************************************************************         
+029000 01  WS-PROMO-TBL-FIELDS.                                                 
+029100     05  WS-PR-TBL-IND                  PIC X(01)  VALUE SPACE.           
+029200     05  WS-PR-TBL-OPTION               PIC X(01)  VALUE SPACE.           
+029300     05  WS-PR-TBL-USOC-OPTION          PIC X(01)  VALUE SPACE.           
+029400     05  WS-PR-TBL-NAR1                 PIC X(45)  VALUE SPACES.          
+029500     05  WS-PR-TBL-NAR2                 PIC X(45)  VALUE SPACES.          
+029600     05  WS-PR-TBL-NAR3                 PIC X(45)  VALUE SPACES.          
+029700     05  WS-PR-TBL-NAR4                 PIC X(45)  VALUE SPACES.          
+029800     05  WS-PR-TBL-PC                   PIC X(03)  VALUE SPACES.          
+029900     05  WS-PR-TBL-AC-INTER             PIC X(03)  VALUE SPACES.          
+030000     05  WS-PR-TBL-AC-INTRA             PIC X(03)  VALUE SPACES.          
+030100     05  WS-PR-TBL-LIAB-PC              PIC X(03)  VALUE SPACES.          
+030200     05  WS-PR-TBL-LIAB-AC-INTER        PIC X(03)  VALUE SPACES.          
+030300     05  WS-PR-TBL-LIAB-AC-INTRA        PIC X(03)  VALUE SPACES.          
+030400     05  WS-PR-TBL-PCT                  PIC S9V99  VALUE ZEROES           
+030500                                                   COMP-3.                
+030600     05  WS-PR-TBL-DESC                 PIC X(21)  VALUE SPACES.          
+030700     05  WS-PR-TBL-TERM-METHOD          PIC X(02)  VALUE SPACES.          
+030800     05  WS-PR-TBL-TERM-MIN             PIC S9(03) VALUE ZEROES           
+030900                                                   COMP-3.                
+031000     05  WS-PR-TBL-TERM-MAX             PIC S9(03) VALUE ZEROES           
+031100                                                   COMP-3.                
+031200     05  WS-PR-TBL-RELIEF-IND           PIC X(01)  VALUE SPACE.           
+031300     05  WS-PR-TBL-USOC-LOC             PIC X(05)  VALUE SPACES.          
+031400     05  WS-PR-TBL-CONTRACT-TYPE        PIC X(01)  VALUE SPACE.           
+031500         88 TBL-CONTRACT-TPP-ONLY                 VALUE 'T'.              
+031600         88 TBL-CONTRACT-CSPP-ONLY                VALUE 'V'.              
+031700         88 TBL-CONTRACT-ALL-REV                  VALUES SPACE            
+031800                                                         '*'.             
+031900                                                                          
+032000*****************************************************************         
+032100*    WORKING STORAGE FOR ICSMABS.PROMO_USOC                     *         
+032200*****************************************************************         
+032300 01  WS-USOC-TBL-FIELDS.                                                  
+032400     05  WS-US-TBL-IND                  PIC X(01)  VALUE SPACE.           
+032500     05  WS-US-TBL-OPTION               PIC X(01)  VALUE SPACE.           
+032600     05  WS-US-TBL-USOC                 PIC X(05)  VALUE SPACES.          
+032700                                                                          
+032800 01  HOLD-UC-KEY.                                                         
+032900     05  HOLD-UC-ACNA-BAN               PIC X(13) VALUE SPACES.           
+033000     05  HOLD-UC-CIRCUIT                PIC X(45) VALUE SPACES.           
+033100                                                                          
+033200 01  HOLD-MA-KEY.                                                         
+033300     05  HOLD-MA-ACNA-BAN               PIC X(13) VALUE SPACES.           
+033400     05  HOLD-MA-CIRCUIT                PIC X(45) VALUE SPACES.           
+033500                                                                          
+033600 01  HOLD-MA-BAN.                                                         
+033700     05  HOLD-MA-BAN-NPA                PIC X(3)  VALUE SPACES.           
+033800     05  FILLER                         PIC X(1)  VALUE SPACES.           
+033900     05  HOLD-MA-BAN-DD                 PIC X(2)  VALUE SPACES.           
+034000     05  FILLER                         PIC X(4)  VALUE SPACES.           
+034100 EJECT                                                                    
+034200                                                                          
+034300 01  CUR-TIME.                                                            
+034400     05  CUR-HOUR                       PIC 99    VALUE ZERO.             
+034500     05  CUR-MINUTE                     PIC 99    VALUE ZERO.             
+034600     05  CUR-SECOND                     PIC 99    VALUE ZERO.             
+034700     05  CUR-HUNDRED                    PIC 99    VALUE ZERO.             
+034800                                                                          
+034900 01  FORMAT-TIME.                                                         
+035000     05  CUR-HOUR                       PIC 99    VALUE ZERO.             
+035100     05  FILLER                         PIC X     VALUE ':'.              
+035200     05  CUR-MINUTE                     PIC 99    VALUE ZERO.             
+035300     05  FILLER                         PIC X     VALUE ':'.              
+035400     05  CUR-SECOND                     PIC 99    VALUE ZERO.             
+035500     05  FILLER                         PIC X     VALUE ':'.              
+035600     05  CUR-HUNDRED                    PIC 99    VALUE ZERO.             
+035700                                                                          
+035800 01  RUN-TIME.                                                            
+035900     05  IN-TIME-HH                     PIC 99    VALUE ZERO.             
+036000     05  IN-TIME-MM                     PIC 99    VALUE ZERO.             
+036100     05  IN-TIME-SS                     PIC 99    VALUE ZERO.             
+036200                                                                          
+036300 01  RUN-DATE.                                                            
+036400     05  IN-YEAR                        PIC 99    VALUE ZERO.             
+036500     05  IN-MONTH                       PIC 99    VALUE ZERO.             
+036600     05  IN-DAY                         PIC 99    VALUE ZERO.             
+036700                                                                          
+036800 01  PROCESS-DATE.                                                        
+036900     05  PROCESS-YEAR-CENTURY           PIC 99    VALUE 20.               
+037000     05  REFORMAT-RUN-DATE.                                               
+037100         10  PROCESS-DATE-YY            PIC 9(2)  VALUE ZERO.             
+037200         10  PROCESS-DATE-MM            PIC 9(2)  VALUE ZERO.             
+037300         10  PROCESS-DATE-DD            PIC 9(2)  VALUE ZERO.             
+037400 EJECT                                                                    
+037500                                                                          
+037600*****************************************************************         
+037700*    INPUT USOCCIRC RECORD LAYOUT                               *         
+037800*****************************************************************         
+037900 01  WS-UC-RECORD.                                                        
+038000     05  WS-UC-ACNA-BAN.                                                  
+038100         10  WS-UC-ACNA                 PIC X(03)  VALUE SPACES.          
+038200         10  WS-UC-BAN.                                                   
+038300             15  FILLER                 PIC X(04)  VALUE SPACES.          
+038400             15  WS-UC-BAN-BP           PIC X(02)  VALUE SPACES.          
+038500             15  FILLER                 PIC X(04)  VALUE SPACES.          
+038600     05  FILLER                         PIC X(03)  VALUE SPACES.          
+038700     05  WS-UC-COS                      PIC X(05)  VALUE SPACES.          
+038800     05  WS-UC-USOC                     PIC X(05)  VALUE SPACES.          
+038900     05  WS-UC-TERM                     PIC 9(03)  VALUE ZERO.            
+039000     05  WS-UC-REV                      PIC S9(9)V99                      
+039100                                                   VALUE ZERO.            
+039200     05  WS-UC-BP                       PIC X(08)  VALUE SPACES.          
+039300     05  WS-UC-RAO                      PIC X(03)  VALUE SPACES.          
+039400     05  WS-UC-STATE                    PIC X(02)  VALUE SPACES.          
+039500     05  WS-UC-LATA                     PIC X(03)  VALUE SPACES.          
+039600     05  WS-UC-NR-IND                   PIC X(01)  VALUE SPACES.          
+039700     05  WS-UC-CIRCUIT                  PIC X(45)  VALUE SPACES.          
+039800     05  WS-UC-CONTRACT-TYPE            PIC X(01)  VALUE SPACES.          
+039900         88  WS-UC-CONTRACT-TPP                    VALUE 'T'.             
+040000         88  WS-UC-CONTRACT-CSPP                   VALUE 'V'.             
+040100     05  WS-UC-RELIEF-IND               PIC X(01)  VALUE SPACES.          
+040200         88  WS-UC-CONTRACT-IS-RELIEF              VALUES 'Y'             
+040300                                                          'M'.            
+040400     05  WS-UC-LOCATION                 PIC X(1)   VALUE SPACES.          
+040500         88  WS-UC-LOCATION-A                      VALUE 'A'.             
+040600         88  WS-UC-LOCATION-F                      VALUE 'F'.             
+040700         88  WS-UC-LOCATION-M                      VALUE 'M'.             
+040800         88  WS-UC-LOCATION-P                      VALUE 'P'.             
+040900         88  WS-UC-LOCATION-Z                      VALUE 'Z'.             
+041000     05  FILLER                         PIC X(9)   VALUE SPACES.          
+041100 EJECT                                                                    
+041200                                                                          
+041300*****************************************************************         
+041400*    INPUT ACTVMAST & LIABMAST RECORD LAYOUT                              
+041500*****************************************************************         
+041600 01  WS-MA-RECORD.                                                        
+041700     05  WS-MA-ACNA-BAN.                                                  
+041800         10  WS-MA-ACNA                 PIC X(03)  VALUE SPACES.          
+041900         10  WS-MA-BAN                  PIC X(10)  VALUE SPACES.          
+042000     05  WS-MA-CIRCUIT                  PIC X(45)  VALUE SPACES.          
+042100     05  WS-MA-STATUS-IND               PIC X(01)  VALUE SPACES.          
+042200     05  WS-MA-CUID                     PIC X(07)  VALUE SPACES.          
+042300     05  WS-MA-DATE-UPLOADED            PIC X(08)  VALUE SPACES.          
+042400     05  WS-MA-EXPIRATION-DATE          PIC X(08)  VALUE SPACES.          
+042500     05  WS-MA-OPTION-IND               PIC X(01)  VALUE SPACES.          
+042600     05  WS-MA-PROMOTION-IND            PIC X(01)  VALUE SPACE.           
+042700 EJECT                                                                    
+042800                                                                          
+042900*****************************************************************         
+043000*    OUTPUT OCC RECORD LAYOUT                                   *         
+043100*****************************************************************         
+043200 01  WS-OCC-RECORD.                                                       
+043300     03  WS-OCC-RECORD-DETAIL.                                            
+043400         COPY MQ20N50.                                                    
+043500     03  WS-OCC-RECORD-RAO              PIC X(03)  VALUE SPACES.          
+043600 EJECT                                                                    
+043700                                                                          
+043800*****************************************************************         
+043900*    OUTPUT CREDIT SUMMARY RECORD LAYOUT                        *         
+044000*****************************************************************         
+044100 01  WS-CREDSUM-REC.                                                      
+044200     05  WS-CREDSUM-PROMO-IND           PIC X(01)  VALUE SPACE.           
+044300     05  WS-CREDSUM-BILL-DATE           PIC X(08)  VALUE SPACES.          
+044400     05  WS-CREDSUM-ACNA                PIC X(03)  VALUE SPACES.          
+044500     05  WS-CREDSUM-BAN                 PIC X(10)  VALUE SPACES.          
+044600     05  WS-CREDSUM-CIRCUIT             PIC X(45)  VALUE SPACES.          
+044700     05  WS-CREDSUM-TPP-REVENUE-AMT     PIC S9(9)V99 VALUE ZERO           
+044800                                                     COMP-3.              
+044900     05  WS-CREDSUM-CREDIT-AMT          PIC S9(9)V99 VALUE ZERO           
+045000                                                     COMP-3.              
+045100     05  WS-CREDSUM-OPTION-IND          PIC X(01)  VALUE SPACES.          
+045200 EJECT                                                                    
+045300                                                                          
+045400*****************************************************************         
+045500*    OUTPUT AUDIT DETAIL RECORD LAYOUT (TERADATA TABLE)         *         
+045600*****************************************************************         
+045700 01  WS-AUDIT-RECORD.                                                     
+045800     05  WS-AUDIT-BILL-DATE             PIC X(08)  VALUE SPACES.          
+045900     05  WS-AUDIT-ACNA                  PIC X(03)  VALUE SPACES.          
+046000     05  WS-AUDIT-BAN                   PIC X(10)  VALUE SPACES.          
+046100     05  WS-AUDIT-CIRCUIT               PIC X(45)  VALUE SPACES.          
+046200     05  WS-AUDIT-OPTION-IND            PIC X(01)  VALUE SPACES.          
+046300     05  WS-AUDIT-STATE-CD              PIC X(02)  VALUE SPACES.          
+046400     05  WS-AUDIT-RAO                   PIC X(03)  VALUE SPACES.          
+046500     05  WS-AUDIT-TPP-REVENUE-AMT       PIC S9(9)V99 VALUE ZERO           
+046600                                                     COMP-3.              
+046700     05  WS-AUDIT-CREDIT-AMT            PIC S9(9)V99 VALUE ZERO           
+046800                                                     COMP-3.              
+046900     05  WS-AUDIT-LIABILITY-AMT         PIC S9(9)V99 VALUE ZERO           
+047000                                                     COMP-3.              
+047100     05  WS-AUDIT-PROMOTION-IND         PIC X(01)  VALUE SPACE.           
+047200 EJECT                                                                    
+047300                                                                          
+047400***************************************************************** 20070321
+047500*    OUTPUT AUDIT USOC RECORD LAYOUT                            * 20070321
+047600***************************************************************** 20070321
+047700 01  WS-USOCAUD-RECORD.                                           20070321
+047800     05  WS-USOCAUD-BILL-DATE           PIC X(08)  VALUE SPACES.  20070321
+047900     05  WS-USOCAUD-ACNA                PIC X(03)  VALUE SPACES.  20070321
+048000     05  WS-USOCAUD-BAN                 PIC X(10)  VALUE SPACES.  20070321
+048100     05  WS-USOCAUD-USOC                PIC X(05)  VALUE SPACES.  20070321
+048200     05  WS-USOCAUD-CIRCUIT             PIC X(45)  VALUE SPACES.  20070321
+048300     05  WS-USOCAUD-REVENUE             PIC S9(9)V99 VALUE ZERO   20070321
+048400                                                     COMP-3.      20070321
+048500     05  WS-USOCAUD-CONTRACT-TYPE       PIC X(01)  VALUE SPACES.  20070321
+048600     05  WS-USOCAUD-RELIEF-IND          PIC X(01)  VALUE SPACES.  20070321
+048700     05  WS-USOCAUD-USOC-LOC            PIC X(01)  VALUE SPACES.  20070321
+048800 EJECT                                                                    
+048900                                                                          
+049000*****************************************************************         
+049100*   TABLE HOST VARIABLES                                        *         
+049200*****************************************************************         
+049300 01  AUDIT-TABLE-FIELDS.                                                  
+049400     05  AUDIT-TABLE-BILL-DATE          PIC X(08)  VALUE SPACES.          
+049500     05  AUDIT-TABLE-ACNA               PIC X(03)  VALUE SPACES.          
+049600     05  AUDIT-TABLE-BAN                PIC X(10)  VALUE SPACES.          
+049700     05  AUDIT-TABLE-CIRCUIT            PIC X(45)  VALUE SPACES.          
+049800     05  AUDIT-TABLE-OPTION-IND         PIC X(01)  VALUE SPACES.          
+049900     05  AUDIT-TABLE-STATE-CD           PIC X(02)  VALUE SPACES.          
+050000     05  AUDIT-TABLE-RAO                PIC X(03)  VALUE SPACES.          
+050100     05  AUDIT-TABLE-TPP-REVENUE-AMT    PIC S9(9)V99 VALUE ZERO           
+050200                                                     COMP-3.              
+050300     05  AUDIT-TABLE-CREDIT-AMT         PIC S9(9)V99 VALUE ZERO           
+050400                                                     COMP-3.              
+050500     05  AUDIT-TABLE-LIABILITY-AMT      PIC S9(9)V99 VALUE ZERO           
+050600                                                     COMP-3.              
+050700     05  AUDIT-TABLE-PROMOTION-IND      PIC X(01)  VALUE SPACE.           
+050800                                                                          
+050900                                                                          
+051000*****************************************************************         
+051100*   TERADATA SQL                                                *         
+051200*****************************************************************         
+051300     EXEC SQL                                                             
+051400        INCLUDE SQLCA                                                     
+051500     END-EXEC                                                             
+051600                                                                          
+051700*****************************************************************         
+051800*   DECLARE CURSOR                                              *         
+051900*****************************************************************         
+052000      EXEC SQL                                                            
+052100        DECLARE AUDCSR CURSOR FOR                                         
+052200           SELECT BILL_DATE,                                              
+052300                  ACNA,                                                   
+052400                  BAN,                                                    
+052500                  CIRCUIT,                                                
+052600                  OPTION_IND,                                             
+052700                  STATE_CD,                                               
+052800                  RAO,                                                    
+052900                  TPP_REVENUE,                                            
+053000                  CREDIT,                                                 
+053100                  LIABILITY,                                              
+053200                  PROMOTION                                               
+053300           FROM ICSMABS.PROMO_AUDIT_DETAIL                                
+053400           WHERE ACNA            = :WS-MA-ACNA                            
+053500             AND BAN             = :WS-MA-BAN                             
+053600             AND CIRCUIT         = :WS-MA-CIRCUIT                         
+053700             AND PROMOTION       = :WS-MA-PROMOTION-IND                   
+053800      END-EXEC.                                                           
+053900 EJECT                                                                    
+054000                                                                          
+054100 PROCEDURE DIVISION.                                                      
+054200                                                                          
+054300                                                                          
+054400*****************************************************************         
+054500*                                                               *         
+054600*                     0000-MAINLINE                             *         
+054700*                                                               *         
+054800*****************************************************************         
+054900 0000-MAINLINE.                                                           
+055000     ACCEPT RUN-DATE FROM DATE                                            
+055100     ACCEPT RUN-TIME FROM TIME                                            
+055200                                                                          
+055300     MOVE RUN-DATE TO REFORMAT-RUN-DATE                                   
+055400                                                                          
+055500     INITIALIZE WS-USCC-BP-TABLE                                          
+055600                                                                          
+055700     OPEN INPUT  IN-USOCCIRC-FILE                                         
+055800                 IN-ACTVMAST-FILE                                         
+055900                 IN-LIABMAST-FILE                                         
+056000          OUTPUT OUT-EXPCIRC-FILE                                         
+056100                 OUT-NOMATCH-FILE                                         
+056200                 OUT-CREDITS-FILE                                         
+056300                 OUT-CREDSUM-FILE                                         
+056400                 OUT-USOCAUD-FILE                                 20070321
+056500                                                                          
+056600     PERFORM 0100-TERADATA-LOGON                                          
+056700                                                                          
+056800***  PROCESS ACTIVE MASTER RECORDS  *****************************         
+056900                                                                          
+057000     READ IN-USOCCIRC-FILE INTO WS-UC-RECORD                              
+057100        AT END                                                            
+057200           MOVE 'Y' TO INPUT-FILE1-IND                                    
+057300     END-READ                                                             
+057400                                                                          
+057500     READ IN-ACTVMAST-FILE INTO WS-MA-RECORD                              
+057600        AT END                                                            
+057700           MOVE 'Y' TO INPUT-FILE2-IND                                    
+057800     END-READ                                                             
+057900                                                                          
+058000     IF END-INPUT-FILE1                                                   
+058100        DISPLAY 'INPUT FILE OF USOCCIRC INFO RECS EMPTY'                  
+058200     ELSE                                                                 
+058300        MOVE WS-UC-ACNA-BAN TO HOLD-UC-ACNA-BAN                           
+058400        MOVE WS-UC-CIRCUIT  TO HOLD-UC-CIRCUIT                            
+058500                                                                          
+058600        SET BP-IDX TO 1                                                   
+058700        MOVE WS-UC-BAN-BP TO WS-USCC-TBL-BP (BP-IDX)                      
+058800                                                                          
+058900        IF END-INPUT-FILE2                                                
+059000           DISPLAY 'INPUT FILE OF MASTER RECS EMPTY'                      
+059100        ELSE                                                              
+059200           ADD 1                TO WS-INPUT-RECORD-COUNT                  
+059300           MOVE WS-MA-ACNA-BAN  TO HOLD-MA-ACNA-BAN                       
+059400           MOVE WS-MA-CIRCUIT   TO HOLD-MA-CIRCUIT                        
+059500           PERFORM 2210-SELECT-PROMO-TBL                                  
+059600                                                                          
+059700           PERFORM 1000-PROCESS-INPUT                                     
+059800              UNTIL END-INPUT-FILE2                                       
+059900        END-IF                                                            
+060000     END-IF                                                               
+060100                                                                          
+060200*****************************************************************         
+060300 EJECT                                                                    
+060400                                                                          
+060500***  PROCESS LIABILITY MASTER RECORDS  **************************         
+060600                                                                          
+060700     READ IN-LIABMAST-FILE INTO WS-MA-RECORD                              
+060800        AT END                                                            
+060900           MOVE 'Y' TO INPUT-FILE3-IND                                    
+061000     END-READ                                                             
+061100                                                                          
+061200     PERFORM 6000-PROCESS-LIABILITY                                       
+061300        UNTIL END-INPUT-FILE3                                             
+061400                                                                          
+061500*****************************************************************         
+061600 EJECT                                                                    
+061700                                                                          
+061800     PERFORM 0300-CLOSE-FILES                                             
+061900                                                                          
+062000     PERFORM 0200-JOB-DISPLAYS                                            
+062100                                                                          
+062200     PERFORM 0400-TERADATA-LOGOFF                                         
+062300                                                                          
+062400     GOBACK.                                                              
+062500 EJECT                                                                    
+062600*****************************************************************         
+062700*                                                               *         
+062800*                   0100-TERADATA-LOGON                         *         
+062900*                                                               *         
+063000*****************************************************************         
+063100 0100-TERADATA-LOGON.                                                     
+063200     DISPLAY 'LOGON - ' LOGON-STRING                                      
+063300                                                                          
+063400     MOVE 'LOGON' TO REQUEST-TYPE                                         
+063500                                                                          
+063600     EXEC SQL                                                             
+063700          LOGON :LOGON-STRING                                             
+063800     END-EXEC                                                             
+063900                                                                          
+064000     EVALUATE SQLCODE                                                     
+064100        WHEN ZERO                                                         
+064200           CONTINUE                                                       
+064300        WHEN OTHER                                                        
+064400           PERFORM 9700-TERADATA-ERROR                                    
+064500           GOBACK                                                         
+064600     END-EVALUATE                                                         
+064700                                                                          
+064800     PERFORM 9100-FORMAT-CUR-TIME                                         
+064900     DISPLAY FORMAT-TIME, ' LOGON TERADATA'.                              
+065000 EJECT                                                                    
+065100                                                                          
+065200*****************************************************************         
+065300*                                                               *         
+065400*                   0200-JOB-DISPLAYS                           *         
+065500*                                                               *         
+065600*****************************************************************         
+065700 0200-JOB-DISPLAYS.                                                       
+065800     MOVE WS-INPUT-RECORD-COUNT        TO WS-DISPLAY-IN-COUNT             
+065900     MOVE WS-INPUT-LIAB-RECORD-COUNT   TO WS-DISPLAY-IN-LIAB-COUNT        
+066000     MOVE WS-OCC-RECORD-COUNT          TO WS-DISPLAY-OCC-COUNT            
+066100     MOVE WS-EXPIRED-CIRC-RECORD-COUNT TO WS-DISPLAY-EXP-COUNT            
+066200     MOVE WS-NOMATCH-RECORD-COUNT      TO WS-DISPLAY-NOM-COUNT            
+066300                                                                          
+066400     DISPLAY '***************************************************'        
+066500     DISPLAY '********  RECORD COUNTS FROM PROCESSING:  *********'        
+066600     DISPLAY '***************************************************'        
+066700     DISPLAY '     INPUT ACTIVE MASTER RECORD COUNT = ',                  
+066800             WS-DISPLAY-IN-COUNT                                          
+066900     DISPLAY '  INPUT LIABILITY MASTER RECORD COUNT = ',                  
+067000             WS-DISPLAY-IN-LIAB-COUNT                                     
+067100     DISPLAY '***************************************************'        
+067200     DISPLAY '         EXPIRED CIRCUIT RECORD COUNT = ',                  
+067300             WS-DISPLAY-EXP-COUNT                                         
+067400     DISPLAY '        UNMATCHED MASTER RECORD COUNT = ',                  
+067500             WS-DISPLAY-NOM-COUNT                                         
+067600     DISPLAY '             OCC OUTPUT RECORD COUNT  = ',                  
+067700             WS-DISPLAY-OCC-COUNT                                         
+067800     DISPLAY '***************************************************'        
+067900     DISPLAY '***************************************************'        
+068000                                                                          
+068100     DISPLAY 'BP TABLE  1 = ' WS-USCC-TBL-BP (1)                          
+068200     DISPLAY 'BP TABLE  2 = ' WS-USCC-TBL-BP (2)                          
+068300     DISPLAY 'BP TABLE  3 = ' WS-USCC-TBL-BP (3)                          
+068400     DISPLAY 'BP TABLE  4 = ' WS-USCC-TBL-BP (4)                          
+068500     DISPLAY 'BP TABLE  5 = ' WS-USCC-TBL-BP (5)                          
+068600     DISPLAY 'BP TABLE  6 = ' WS-USCC-TBL-BP (6)                          
+068700     DISPLAY 'BP TABLE  7 = ' WS-USCC-TBL-BP (7)                          
+068800     DISPLAY 'BP TABLE  8 = ' WS-USCC-TBL-BP (8)                          
+068900     DISPLAY 'BP TABLE  9 = ' WS-USCC-TBL-BP (9)                          
+069000     DISPLAY 'BP TABLE 10 = ' WS-USCC-TBL-BP (10).                        
+069100                                                                          
+069200*****************************************************************         
+069300*                                                               *         
+069400*                   0300-CLOSE-FILES                            *         
+069500*                                                               *         
+069600*****************************************************************         
+069700 0300-CLOSE-FILES.                                                        
+069800     CLOSE IN-USOCCIRC-FILE                                               
+069900           IN-ACTVMAST-FILE                                               
+070000           IN-LIABMAST-FILE                                               
+070100           OUT-EXPCIRC-FILE                                               
+070200           OUT-NOMATCH-FILE                                               
+070300           OUT-CREDITS-FILE                                               
+070400           OUT-CREDSUM-FILE                                               
+070500           OUT-USOCAUD-FILE                                       20070321
+070600                                                                          
+070700     SET FILES-ARE-CLOSED TO TRUE.                                        
+070800 EJECT                                                                    
+070900                                                                          
+071000*****************************************************************         
+071100*                                                               *         
+071200*                   0400-TERADATA-LOGOFF                        *         
+071300*                                                               *         
+071400*****************************************************************         
+071500 0400-TERADATA-LOGOFF.                                                    
+071600     MOVE 'LOGOFF' TO REQUEST-TYPE                                        
+071700                                                                          
+071800     EXEC SQL                                                             
+071900          LOGOFF                                                          
+072000     END-EXEC                                                             
+072100                                                                          
+072200     EVALUATE SQLCODE                                                     
+072300        WHEN ZERO                                                         
+072400           CONTINUE                                                       
+072500        WHEN OTHER                                                        
+072600           PERFORM 9700-TERADATA-ERROR                                    
+072700           GOBACK                                                         
+072800     END-EVALUATE                                                         
+072900                                                                          
+073000     PERFORM 9100-FORMAT-CUR-TIME                                         
+073100     DISPLAY FORMAT-TIME, ' LOGOFF TERADATA'.                             
+073200 EJECT                                                                    
+073300                                                                          
+073400*****************************************************************         
+073500*                                                               *         
+073600*                   1000-PROCESS-INPUT                          *         
+073700*                                                               *         
+073800*****************************************************************         
+073900 1000-PROCESS-INPUT.                                                      
+074000     IF WS-MA-EXPIRATION-DATE > PROCESS-DATE                              
+074100        EVALUATE TRUE                                                     
+074200          WHEN HOLD-MA-KEY = HOLD-UC-KEY                                  
+074300            MOVE 'Y' TO MA-MATCH-IND                                      
+074400            PERFORM 1100-CHK-CONTRACT-TYPE                                
+074500            PERFORM 2100-READ-USOCCIRC                                    
+074600                                                                          
+074700          WHEN HOLD-MA-KEY > HOLD-UC-KEY                                  
+074800            IF INPUT-FILE1-IND = 'Y'                                      
+074900              PERFORM 4000-SEARCH-BP-TABLE                                
+075000              PERFORM 2200-READ-MASTER                                    
+075100            ELSE                                                          
+075200             PERFORM 2100-READ-USOCCIRC                                   
+075201            END-IF                                                        
+075202                                                                          
+075203          WHEN HOLD-MA-KEY < HOLD-UC-KEY                                  
+075204            IF MA-MATCH-FOUND                                             
+075205               PERFORM 3000-GENERATE-CREDIT                               
+075300               MOVE ZERO TO WS-ACCUM-UC-REVENUE                           
+075400               INITIALIZE WS-COMPUTED-AMOUNTS                             
+075500               MOVE 'N'       TO MA-MATCH-IND                             
+075600            ELSE                                                          
+075700               PERFORM 4000-SEARCH-BP-TABLE                               
+075800            END-IF                                                        
+075900            PERFORM 2200-READ-MASTER                                      
+076000        END-EVALUATE                                                      
+076100     ELSE                                                                 
+076200        IF VALID-PROMOTION                                                
+076300           WRITE OUT-EXPCIRC-RECORD FROM WS-MA-RECORD                     
+076400           ADD 1 TO WS-EXPIRED-CIRC-RECORD-COUNT                          
+076500           MOVE WS-STATUS-IND-I TO WS-NEW-STATUS                          
+076600           PERFORM 4100-UPDATE-STATUS-IND                                 
+076700        END-IF                                                            
+076800                                                                          
+076900        PERFORM 2200-READ-MASTER                                          
+077000     END-IF.                                                              
+077100 EJECT                                                                    
+077200                                                                          
+077300******************************************************************        
+077400*                                                                *        
+077500*                   1100-CHK-CONTRACT-TYPE                       *        
+077600*                                                                *        
+077700*  THE CONTRACT TYPE INDICATOR ON THE PROMO_DEFINITION TABLE IS  *        
+077800*  CHECKED TO DETERMINE IF ONLY CERTAIN REVENUE TYPES SHOULD BE  *        
+077900*  INCLUDED OR ALL REVENUE SHOULD BE INCLUDED.                   *        
+078000******************************************************************        
+078100 1100-CHK-CONTRACT-TYPE.                                                  
+078200     EVALUATE TRUE                                                        
+078300        WHEN TBL-CONTRACT-TPP-ONLY                                        
+078400           IF WS-UC-CONTRACT-TPP                                          
+078500              PERFORM 1200-CHK-USOC                                       
+078600           END-IF                                                         
+078700        WHEN TBL-CONTRACT-CSPP-ONLY                                       
+078800           IF WS-UC-CONTRACT-CSPP                                         
+078900              PERFORM 1200-CHK-USOC                                       
+079000           END-IF                                                         
+079100        WHEN TBL-CONTRACT-ALL-REV                                         
+079200           PERFORM 1200-CHK-USOC                                          
+079300     END-EVALUATE.                                                        
+079400 EJECT                                                                    
+079500                                                                          
+079600******************************************************************        
+079700*                                                                *        
+079800*                    1200-CHK-USOC                               *        
+079900*                                                                *        
+080000*  IF THE PROMOTION INDICATOR IS VALID, THE WS-UC-USOC IS        *        
+080100*  CHECKED IN PARAGRAPH 1210-SELECT-USOC-TBL TO DETERMINE IF     *        
+080200*  IT IS A VALID USOC FOR THE PROMOTION.                         *        
+080300******************************************************************        
+080400 1200-CHK-USOC.                                                           
+080500     MOVE WS-UC-BP       TO WS-SAVE-UC-BILL-DATE                          
+080600     MOVE WS-UC-RAO      TO WS-SAVE-UC-RAO                                
+080700     MOVE WS-UC-STATE TO WS-SAVE-UC-STATE                                 
+080800                                                                          
+080900     IF VALID-PROMOTION                                                   
+081000        PERFORM 1210-SELECT-USOC-TBL                                      
+081100        IF VALID-USOC                                                     
+081200           PERFORM 1300-CHK-RELIEF-IND                                    
+081300        END-IF                                                            
+081400     END-IF.                                                              
+081500                                                                          
+081600******************************************************************        
+081700*                                                                *        
+081800*                   1210-SELECT-USOC-TBL                         *        
+081900*                                                                *        
+082000*  IT IS IMPORTANT TO NOTE THAT THE PROMO-USOC-OPTION FROM THE   *        
+082100*  PROMO_DEFINITION TABLE IS USED AS PART OF THE KEY TO MATCH ON *        
+082200*  THE PROMO_USOC TABLE.  THIS ALLOWS MULTIPLE PROMOTION OPTIONS *        
+082300*  (1-9) TO USE THE SAME USOC LIST WITHOUT HAVING TO ENTER       *        
+082400*  REDUNDANT INFORMATION ON THE PROMO_USOC TABLE.                *        
+082500*  ALSO, SEPARATE PROMOTION OPTIONS CAN HAVE DIFFERENT USOCS     *        
+082600*  TO BE CHECKED BEFORE THE REVENUE IS INCLUDED.                 *        
+082700******************************************************************        
+082800 1210-SELECT-USOC-TBL.                                                    
+082900     MOVE 'SELECT USOC' TO REQUEST-TYPE                                   
+083000                                                                          
+083100     EXEC SQL                                                             
+083200          SELECT  PROMO_IND,                                              
+083300                  PROMO_OPTION,                                           
+083400                  PROMO_USOC_VALUE                                        
+083500            INTO  :WS-US-TBL-IND                                          
+083600                 ,:WS-US-TBL-OPTION                                       
+083700                 ,:WS-US-TBL-USOC                                         
+083800           FROM ICSMABS.PROMO_USOC                                        
+083900           WHERE PROMO_IND        = :WS-MA-PROMOTION-IND                  
+084000             AND PROMO_OPTION     = :WS-PR-TBL-USOC-OPTION                
+084100             AND PROMO_USOC_VALUE = :WS-UC-USOC                           
+084200     END-EXEC                                                             
+084300                                                                          
+084400     EVALUATE SQLCODE                                                     
+084500        WHEN ZERO                                                         
+084600           SET VALID-USOC     TO TRUE                                     
+084700        WHEN +100                                                         
+084800           SET INVALID-USOC   TO TRUE                                     
+084900        WHEN OTHER                                                        
+085000           PERFORM 9700-TERADATA-ERROR                                    
+085100           GOBACK                                                         
+085200     END-EVALUATE.                                                        
+085300                                                                          
+085400******************************************************************        
+085500*                                                                *        
+085600*                 1300-CHK-RELIEF-IND                            *        
+085700*                                                                *        
+085800*  THE RELIEF INDICATOR ON THE PROMO_DEFINITION TABLE IS         *        
+085900*  CHECKED TO SEE IF ONLY RECORDS MARKED RELIEF SHOULD BE        *        
+086000*  INCLUDED.                                                     *        
+086100******************************************************************        
+086200 1300-CHK-RELIEF-IND.                                                     
+086300     IF WS-PR-TBL-RELIEF-IND = 'Y'                                        
+086400        IF WS-UC-CONTRACT-IS-RELIEF                                       
+086500           PERFORM 1400-CHK-LOCATION                                      
+086600        END-IF                                                            
+086700     ELSE                                                                 
+086800        PERFORM 1400-CHK-LOCATION                                         
+086900     END-IF.                                                              
+087000                                                                          
+087100******************************************************************        
+087200*                                                                *        
+087300*                 1400-CHK-LOCATION                              *        
+087400*                                                                *        
+087500*  THE USOC LOCATION IND ON THE PROMO_DEFINITION TABLE IS        *        
+087600*  CHECKED TO SEE WHICH USOC LOCATIONS SHOULD BE INCLUDED IN     *        
+087700*  THE REVENUE USED TO COMPUTE THE CREDIT.                       *        
+087800******************************************************************        
+087900 1400-CHK-LOCATION.                                                       
+088000     INITIALIZE WS-LOCATION-COUNTS                                        
+088100                                                                          
+088200     INSPECT WS-PR-TBL-USOC-LOC                                           
+088300        TALLYING WS-LOC-A-COUNT FOR ALL 'A'                               
+088400                                                                          
+088500     INSPECT WS-PR-TBL-USOC-LOC                                           
+088600        TALLYING WS-LOC-F-COUNT FOR ALL 'F'                               
+088700                                                                          
+088800     INSPECT WS-PR-TBL-USOC-LOC                                           
+088900        TALLYING WS-LOC-M-COUNT FOR ALL 'M'                               
+089000                                                                          
+089100     INSPECT WS-PR-TBL-USOC-LOC                                           
+089200        TALLYING WS-LOC-P-COUNT FOR ALL 'P'                               
+089300                                                                          
+089400     INSPECT WS-PR-TBL-USOC-LOC                                           
+089500        TALLYING WS-LOC-Z-COUNT FOR ALL 'Z'                               
+089600                                                                          
+089700     INSPECT WS-PR-TBL-USOC-LOC                                           
+089800        TALLYING WS-LOC-ALL-COUNT FOR ALL '*'                             
+089900                                                                          
+090000     IF WS-LOC-A-COUNT > 0                                                
+090100        IF WS-UC-LOCATION-A                                               
+090200           PERFORM 1500-CHK-TERM-METHOD                                   
+090300        END-IF                                                            
+090400     END-IF                                                               
+090500                                                                          
+090600     IF WS-LOC-F-COUNT > 0                                                
+090700        IF WS-UC-LOCATION-F                                               
+090800           PERFORM 1500-CHK-TERM-METHOD                                   
+090900        END-IF                                                            
+091000     END-IF                                                               
+091100                                                                          
+091200     IF WS-LOC-M-COUNT > 0                                                
+091300        IF WS-UC-LOCATION-M                                               
+091400           PERFORM 1500-CHK-TERM-METHOD                                   
+091500        END-IF                                                            
+091600     END-IF                                                               
+091700                                                                          
+091800     IF WS-LOC-P-COUNT > 0                                                
+091900        IF WS-UC-LOCATION-P                                               
+092000           PERFORM 1500-CHK-TERM-METHOD                                   
+092100        END-IF                                                            
+092200     END-IF                                                               
+092300                                                                          
+092400     IF WS-LOC-Z-COUNT > 0                                                
+092500        IF WS-UC-LOCATION-Z                                               
+092600           PERFORM 1500-CHK-TERM-METHOD                                   
+092700        END-IF                                                            
+092800     END-IF                                                               
+092900                                                                          
+093000     IF WS-LOC-ALL-COUNT > 0                                              
+093100        PERFORM 1500-CHK-TERM-METHOD                                      
+093200     END-IF.                                                              
+093300                                                                          
+093400******************************************************************        
+093500*                                                                *        
+093600*                 1500-CHK-TERM-METHOD                           *        
+093700*                                                                *        
+093800*  THE TERM METHOD ON THE PROMO_DEFINITION TABLE IS CHECKED TO   *        
+093900*  DETERMINE HOW TO COMPARE THE TERM-MIN/TERM-MAX.  TERMS THAT   *        
+094000*  ARE EQUAL, LESS THAN, GREATER THAN OR BETWEEN ARE CHECKED.    *        
+094100*  BETWEEN TERMS ARE INCLUSIVE OF THE MINIMUM & MAXIMUM VALUES.  *        
+094200******************************************************************        
+094300 1500-CHK-TERM-METHOD.                                                    
+094400     EVALUATE TRUE                                                        
+094500        WHEN WS-PR-TBL-TERM-METHOD = 'EQ'                                 
+094600           IF WS-UC-TERM = WS-PR-TBL-TERM-MIN                             
+094700                ADD WS-UC-REV TO WS-ACCUM-UC-REVENUE                      
+094800                PERFORM 3300-WRITE-USOC-AUDIT                     20070321
+094900           END-IF                                                         
+095000        WHEN WS-PR-TBL-TERM-METHOD = 'LT'                                 
+095100           IF WS-UC-TERM < WS-PR-TBL-TERM-MIN                             
+095200                ADD WS-UC-REV TO WS-ACCUM-UC-REVENUE                      
+095300                PERFORM 3300-WRITE-USOC-AUDIT                     20070321
+095400           END-IF                                                         
+095500        WHEN WS-PR-TBL-TERM-METHOD = 'GT'                                 
+095600           IF WS-UC-TERM > WS-PR-TBL-TERM-MIN                             
+095700                ADD WS-UC-REV TO WS-ACCUM-UC-REVENUE                      
+095800                PERFORM 3300-WRITE-USOC-AUDIT                     20070321
+095900           END-IF                                                         
+096000        WHEN WS-PR-TBL-TERM-METHOD = 'BT'                                 
+096100           IF (WS-UC-TERM > WS-PR-TBL-TERM-MIN OR                         
+096200               WS-UC-TERM = WS-PR-TBL-TERM-MIN) AND                       
+096300              (WS-UC-TERM < WS-PR-TBL-TERM-MAX OR                         
+096400               WS-UC-TERM = WS-PR-TBL-TERM-MAX)                           
+096500                ADD WS-UC-REV TO WS-ACCUM-UC-REVENUE                      
+096600                PERFORM 3300-WRITE-USOC-AUDIT                     20070321
+096700           END-IF                                                         
+096800     END-EVALUATE.                                                        
+096900                                                                          
+097000*****************************************************************         
+097100*                                                               *         
+097200*                   2100-READ-USOCCIRC                          *         
+097300*                                                               *         
+097400*****************************************************************         
+097500 2100-READ-USOCCIRC.                                                      
+097600     READ IN-USOCCIRC-FILE INTO WS-UC-RECORD                              
+097700        AT END                                                            
+097800           MOVE 'Y' TO INPUT-FILE1-IND                                    
+097900     END-READ                                                             
+098000                                                                          
+098100     IF END-INPUT-FILE1                                                   
+098200        CONTINUE                                                          
+098300     ELSE                                                                 
+098400        MOVE WS-UC-ACNA-BAN TO HOLD-UC-ACNA-BAN                           
+098500        MOVE WS-UC-CIRCUIT  TO HOLD-UC-CIRCUIT                            
+098600                                                                          
+098700        PERFORM 2110-POPULATE-BP-TABLE                                    
+098800     END-IF.                                                              
+098900                                                                          
+099000*****************************************************************         
+099100*                                                               *         
+099200*                   2110-POPULATE-BP-TABLE                      *         
+099300*                                                               *         
+099400*****************************************************************         
+099500 2110-POPULATE-BP-TABLE.                                                  
+099600     SET BP-IDX2 TO 1                                                     
+099700                                                                          
+099800     SEARCH WS-USCC-BP-TBL-ENTRIES                                        
+099900        VARYING BP-IDX2                                                   
+100000        AT END                                                            
+100100             SET BP-IDX UP BY 1                                           
+100200             IF BP-IDX < 11                                               
+100300                MOVE WS-UC-BAN-BP TO WS-USCC-TBL-BP (BP-IDX)              
+100400             ELSE                                                         
+100500                DISPLAY 'BP TABLE OVERFLOW ERROR'                         
+100600                MOVE +3502 TO USER-ABEND-CODE                             
+100700                PERFORM 9999-USER-ABEND                                   
+100800             END-IF                                                       
+100900        WHEN WS-USCC-TBL-BP (BP-IDX2) = WS-UC-BAN-BP                      
+101000             CONTINUE                                                     
+101100     END-SEARCH.                                                          
+101200 EJECT                                                                    
+101300                                                                          
+101400*****************************************************************         
+101500*                                                               *         
+101600*                   2200-READ-MASTER                            *         
+101700*                                                               *         
+101800*****************************************************************         
+101900 2200-READ-MASTER.                                                        
+102000     READ IN-ACTVMAST-FILE INTO WS-MA-RECORD                              
+102100        AT END                                                            
+102200           MOVE 'Y' TO INPUT-FILE2-IND                                    
+102300     END-READ                                                             
+102400                                                                          
+102500     IF END-INPUT-FILE2                                                   
+102600        CONTINUE                                                          
+102700     ELSE                                                                 
+102800        ADD 1 TO WS-INPUT-RECORD-COUNT                                    
+102900        MOVE WS-MA-ACNA-BAN TO HOLD-MA-ACNA-BAN                           
+103000        MOVE WS-MA-CIRCUIT  TO HOLD-MA-CIRCUIT                            
+103100                                                                          
+103200        PERFORM 2210-SELECT-PROMO-TBL                                     
+103300     END-IF.                                                              
+103400 EJECT                                                                    
+103500                                                                          
+103600*****************************************************************         
+103700*                                                               *         
+103800*                   2210-SELECT-PROMO-TBL                       *         
+103900*                                                               *         
+104000*****************************************************************         
+104100 2210-SELECT-PROMO-TBL.                                                   
+104200     MOVE 'SELECT PROMO' TO REQUEST-TYPE                                  
+104300                                                                          
+104400     EXEC SQL                                                             
+104500          SELECT  PROMO_USOC_OPTION,                                      
+104600                  PROMO_NAR1,                                             
+104700                  PROMO_NAR2,                                             
+104800                  PROMO_NAR3,                                             
+104900                  PROMO_NAR4,                                             
+105000                  PROMO_PC,                                               
+105100                  PROMO_AC_INTER,                                         
+105200                  PROMO_AC_INTRA,                                         
+105300                  PROMO_LIAB_PC,                                          
+105400                  PROMO_LIAB_AC_INTER,                                    
+105500                  PROMO_LIAB_AC_INTRA,                                    
+105600                  PROMO_PCT,                                              
+105700                  PROMO_DESC,                                             
+105800                  PROMO_TERM_METHOD,                                      
+105900                  PROMO_TERM_MIN,                                         
+106000                  PROMO_TERM_MAX,                                         
+106100                  PROMO_RELIEF_IND,                                       
+106200                  PROMO_USOC_LOC,                                         
+106300                  PROMO_CONTRACT_TYPE                                     
+106400            INTO  :WS-PR-TBL-USOC-OPTION                                  
+106500                 ,:WS-PR-TBL-NAR1                                         
+106600                 ,:WS-PR-TBL-NAR2                                         
+106700                 ,:WS-PR-TBL-NAR3                                         
+106800                 ,:WS-PR-TBL-NAR4                                         
+106900                 ,:WS-PR-TBL-PC                                           
+107000                 ,:WS-PR-TBL-AC-INTER                                     
+107100                 ,:WS-PR-TBL-AC-INTRA                                     
+107200                 ,:WS-PR-TBL-LIAB-PC                                      
+107300                 ,:WS-PR-TBL-LIAB-AC-INTER                                
+107400                 ,:WS-PR-TBL-LIAB-AC-INTRA                                
+107500                 ,:WS-PR-TBL-PCT                                          
+107600                 ,:WS-PR-TBL-DESC                                         
+107700                 ,:WS-PR-TBL-TERM-METHOD                                  
+107800                 ,:WS-PR-TBL-TERM-MIN                                     
+107900                 ,:WS-PR-TBL-TERM-MAX                                     
+108000                 ,:WS-PR-TBL-RELIEF-IND                                   
+108100                 ,:WS-PR-TBL-USOC-LOC                                     
+108200                 ,:WS-PR-TBL-CONTRACT-TYPE                                
+108300          FROM ICSMABS.PROMO_DEFINITION                                   
+108400           WHERE ICSMABS.PROMO_DEFINITION.PROMO_IND =                     
+108500                                   :WS-MA-PROMOTION-IND                   
+108600             AND ICSMABS.PROMO_DEFINITION.PROMO_OPTION =                  
+108700                                   :WS-MA-OPTION-IND                      
+108800     END-EXEC                                                             
+108900                                                                          
+109000     EVALUATE SQLCODE                                                     
+109100        WHEN ZERO                                                         
+109200           SET VALID-PROMOTION TO TRUE                                    
+109300        WHEN +100                                                         
+109400           SET INVALID-PROMOTION TO TRUE                                  
+109500        WHEN OTHER                                                        
+109600           DISPLAY '2210: WS-MA-PROMOTION-IND = ',                        
+109700                          WS-MA-PROMOTION-IND,                            
+109800                   '      WS-MA-OPTION-IND = ',                           
+109900                          WS-MA-OPTION-IND                                
+110000           PERFORM 9700-TERADATA-ERROR                                    
+110100           GOBACK                                                         
+110200     END-EVALUATE.                                                        
+110300                                                                          
+110400******************************************************************        
+110500*                                                                *        
+110600*                   3000-GENERATE-CREDIT                         *        
+110700*                                                                *        
+110800*  THE PROMO_DEFINITION TABLE PROVIDES THE CREDIT PERCENTAGE,    *        
+110900*  PHRASE CODE, INTER ACCOUNT CODE, INTRA ACCOUNT CODE AND       *        
+111000*  NARRATIVE 1/2/3/4 VALUES.  FOR NARRATIVE-1, IF 'CKT' IS       *        
+111100*  POPULATED, THE CIRCUIT IS USED INSTEAD OF THE TABLE VALUE.    *        
+111200******************************************************************        
+111300 3000-GENERATE-CREDIT.                                                    
+111400     COMPUTE WS-CREDIT-AMT ROUNDED =                                      
+111500             WS-ACCUM-UC-REVENUE * WS-PR-TBL-PCT                          
+111600                                                                          
+111700     INITIALIZE WS-OCC-RECORD                                             
+111800                                                                          
+111900     MOVE WS-MA-BAN            TO CRIS-CABS-ACCOUNT-NUMBER                
+112000     MOVE IN-MONTH             TO CRIS-CABS-MM                            
+112100     MOVE IN-DAY               TO CRIS-CABS-DD                            
+112200     MOVE IN-YEAR              TO CRIS-CABS-YY                            
+112300     MOVE WS-MA-ACNA           TO CRIS-CABS-ACNA                          
+112400     MOVE WS-PR-TBL-PC         TO CRIS-CABS-PHRASE-CODE                   
+112500     MOVE '0'                  TO CRIS-CABS-ICO-IND                       
+112600     MOVE ZERO                 TO CRIS-CABS-LATA                          
+112700                                  CRIS-CABS-RATE-INTRA                    
+112800                                                                          
+112900     MOVE WS-CREDIT-AMT        TO CRIS-CABS-RATE-INTER                    
+113000                                                                          
+113100     MOVE WS-PR-TBL-AC-INTER   TO CRIS-CABS-AC-CODE-INTER                 
+113200     MOVE WS-PR-TBL-AC-INTRA   TO CRIS-CABS-AC-CODE-INTRA                 
+113300                                                                          
+113400     MOVE SPACES               TO CRIS-CABS-PIU                           
+113500                                  CRIS-CABS-SPEC-RATE-IND                 
+113600                                  CRIS-CABS-PICC-APPL-IND                 
+113700                                                                          
+113800     PERFORM 3100-CHK-SAVE-UC-STATE                                       
+113900                                                                          
+114000     MOVE WS-MA-BAN            TO HOLD-MA-BAN                             
+114100     MOVE HOLD-MA-BAN-NPA      TO CRIS-CABS-STATE-NPA                     
+114200                                                                          
+114300     IF WS-PR-TBL-NAR1(1:3) = 'CKT'                                       
+114400        MOVE WS-MA-CIRCUIT     TO CRIS-CABS-NAR-REC-1                     
+114500     ELSE                                                                 
+114600        MOVE WS-PR-TBL-NAR1    TO CRIS-CABS-NAR-REC-1                     
+114700     END-IF                                                               
+114800                                                                          
+114900     MOVE WS-PR-TBL-NAR2       TO CRIS-CABS-NAR-REC-2                     
+115000     MOVE WS-PR-TBL-NAR3       TO CRIS-CABS-NAR-REC-3                     
+115100     MOVE WS-PR-TBL-NAR4       TO CRIS-CABS-NAR-REC-4                     
+115200                                                                          
+115300     MOVE '0'                  TO CRIS-CABS-PIU-APPL                      
+115400     MOVE '1'                  TO CRIS-CABS-INIT-PREV                     
+115500     MOVE WS-SAVE-UC-RAO       TO WS-OCC-RECORD-RAO                       
+115600                                                                          
+115700     IF CRIS-CABS-RATE-INTER = ZERO                                       
+115800        CONTINUE                                                          
+115900     ELSE                                                                 
+116000        WRITE OUT-CREDITS-RECORD FROM WS-OCC-RECORD                       
+116100        ADD 1 TO WS-OCC-RECORD-COUNT                                      
+116200        PERFORM 3200-GENERATE-AUDIT                                       
+116300     END-IF.                                                              
+116400 EJECT                                                                    
+116500                                                                          
+116600*****************************************************************         
+116700*                                                               *         
+116800*                   3100-CHK-SAVE-UC-STATE                      *         
+116900*                                                               *         
+117000*****************************************************************         
+117100 3100-CHK-SAVE-UC-STATE.                                                  
+117200     EVALUATE TRUE                                                        
+117300        WHEN WS-SAVE-UC-STATE = 'AL'                                      
+117400           MOVE '1' TO CRIS-CABS-STATE-ID                                 
+117500        WHEN WS-SAVE-UC-STATE = 'FL'                                      
+117600           MOVE '2' TO CRIS-CABS-STATE-ID                                 
+117700        WHEN WS-SAVE-UC-STATE = 'GA'                                      
+117800           MOVE '3' TO CRIS-CABS-STATE-ID                                 
+117900        WHEN WS-SAVE-UC-STATE = 'KY'                                      
+118000           MOVE '4' TO CRIS-CABS-STATE-ID                                 
+118100        WHEN WS-SAVE-UC-STATE = 'LA'                                      
+118200           MOVE '5' TO CRIS-CABS-STATE-ID                                 
+118300        WHEN WS-SAVE-UC-STATE = 'MS'                                      
+118400           MOVE '6' TO CRIS-CABS-STATE-ID                                 
+118500        WHEN WS-SAVE-UC-STATE = 'NC'                                      
+118600           MOVE '7' TO CRIS-CABS-STATE-ID                                 
+118700        WHEN WS-SAVE-UC-STATE = 'SC'                                      
+118800           MOVE '8' TO CRIS-CABS-STATE-ID                                 
+118900        WHEN WS-SAVE-UC-STATE = 'TN'                                      
+119000           MOVE '9' TO CRIS-CABS-STATE-ID                                 
+119100     END-EVALUATE.                                                        
+119200 EJECT                                                                    
+119300                                                                          
+119400******************************************************************        
+119500*                                                                *        
+119600*                   3200-GENERATE-AUDIT                          *        
+119700*                                                                *        
+119800*  FIELDS NEEDED FOR THE AUDIT TABLE ROW & THE CREDIT SUMMARY    *        
+119900*  RECORD ARE MOVED TO THEIR RESPECTIVE FIELDS.  WRITING OF THE  *        
+120000*  CREDIT SUMMARY RECORD OCCURS IN THIS PARAGRAPH AS WELL.       *        
+120100******************************************************************        
+120200 3200-GENERATE-AUDIT.                                                     
+120300     MOVE WS-SAVE-UC-BILL-DATE TO WS-AUDIT-BILL-DATE                      
+120400                                  WS-CREDSUM-BILL-DATE                    
+120500     MOVE WS-MA-ACNA           TO WS-AUDIT-ACNA                           
+120600                                  WS-CREDSUM-ACNA                         
+120700     MOVE WS-MA-BAN            TO WS-AUDIT-BAN                            
+120800                                  WS-CREDSUM-BAN                          
+120900     MOVE WS-MA-CIRCUIT        TO WS-AUDIT-CIRCUIT                        
+121000                                  WS-CREDSUM-CIRCUIT                      
+121100     MOVE WS-MA-OPTION-IND     TO WS-AUDIT-OPTION-IND                     
+121200                                  WS-CREDSUM-OPTION-IND                   
+121300     MOVE WS-SAVE-UC-STATE     TO WS-AUDIT-STATE-CD                       
+121400     MOVE WS-SAVE-UC-RAO       TO WS-AUDIT-RAO                            
+121500     MOVE ZERO                 TO WS-AUDIT-LIABILITY-AMT                  
+121600     MOVE WS-MA-PROMOTION-IND  TO WS-AUDIT-PROMOTION-IND                  
+121700                                  WS-CREDSUM-PROMO-IND                    
+121800     MOVE WS-CREDIT-AMT        TO WS-AUDIT-CREDIT-AMT                     
+121900                                  WS-CREDSUM-CREDIT-AMT                   
+122000                                                                          
+122100     MOVE WS-ACCUM-UC-REVENUE  TO WS-AUDIT-TPP-REVENUE-AMT                
+122200                                  WS-CREDSUM-TPP-REVENUE-AMT              
+122300                                                                          
+122400     WRITE OUT-CREDSUM-RECORD FROM WS-CREDSUM-REC                         
+122500                                                                          
+122600     PERFORM 3210-INSERT-AUDIT-DETAIL.                                    
+122700                                                                          
+122800*****************************************************************         
+122900*                                                               *         
+123000*                   3210-INSERT-AUDIT-DETAIL                    *         
+123100*                                                               *         
+123200*****************************************************************         
+123300 3210-INSERT-AUDIT-DETAIL.                                                
+123400     MOVE 'INSERT AUD ACTV' TO REQUEST-TYPE                               
+123500                                                                          
+123600     EXEC SQL                                                             
+123700          INSERT INTO ICSMABS.PROMO_AUDIT_DETAIL                          
+123800          VALUES                                                          
+123900            (:WS-AUDIT-BILL-DATE,                                         
+124000             :WS-AUDIT-ACNA,                                              
+124100             :WS-AUDIT-BAN,                                               
+124200             :WS-AUDIT-CIRCUIT,                                           
+124300             :WS-AUDIT-OPTION-IND,                                        
+124400             :WS-AUDIT-STATE-CD,                                          
+124500             :WS-AUDIT-RAO,                                               
+124600             :WS-AUDIT-TPP-REVENUE-AMT,                                   
+124700             :WS-AUDIT-CREDIT-AMT,                                        
+124800             :WS-AUDIT-LIABILITY-AMT,                                     
+124900             :WS-AUDIT-PROMOTION-IND)                                     
+125000     END-EXEC                                                             
+125100                                                                          
+125200     EVALUATE SQLCODE                                                     
+125300        WHEN ZERO                                                         
+125400           CONTINUE                                                       
+125500        WHEN -803                                                         
+125600        WHEN +2801                                                        
+125700        WHEN -2801                                                        
+125800           DISPLAY 'DUPLICATE AUDIT RECORD: ' WS-AUDIT-RECORD             
+125900           PERFORM 9700-TERADATA-ERROR                                    
+126000           GOBACK                                                         
+126100        WHEN OTHER                                                        
+126200           PERFORM 9700-TERADATA-ERROR                                    
+126300           GOBACK                                                         
+126400     END-EVALUATE.                                                        
+126500 EJECT                                                                    
+126600                                                                          
+126700******************************************************************20070321
+126800*                                                                *20070321
+126900*                   3300-WRITE-USOC-AUDIT                        *20070321
+127000*                                                                *20070321
+127100*  FIELDS NEEDED FOR THE USOC AUDIT FILE ARE MOVED AND THE       *20070321
+127200*  USOC AUDIT RECORD IS WRITTEN.  THIS IS PERFORMED WHEN A USOC  *20070321
+127300*  REVENUE RECORD HAS PASSED ALL REQUIREMENTS AND IS ACCUMULATED.*20070321
+127400******************************************************************20070321
+127500 3300-WRITE-USOC-AUDIT.                                           20070321
+127600     MOVE WS-UC-BP             TO WS-USOCAUD-BILL-DATE            20070321
+127700     MOVE WS-UC-ACNA           TO WS-USOCAUD-ACNA                 20070321
+127800     MOVE WS-UC-BAN            TO WS-USOCAUD-BAN                  20070321
+127900     MOVE WS-UC-USOC           TO WS-USOCAUD-USOC                 20070321
+128000     MOVE WS-UC-CIRCUIT        TO WS-USOCAUD-CIRCUIT              20070321
+128100     MOVE WS-UC-REV            TO WS-USOCAUD-REVENUE              20070321
+128200     MOVE WS-UC-CONTRACT-TYPE  TO WS-USOCAUD-CONTRACT-TYPE        20070321
+128300     MOVE WS-UC-RELIEF-IND     TO WS-USOCAUD-RELIEF-IND           20070321
+128400     MOVE WS-UC-LOCATION       TO WS-USOCAUD-USOC-LOC             20070321
+128500                                                                  20070321
+128600     WRITE OUT-USOCAUD-RECORD FROM WS-USOCAUD-RECORD.             20070321
+128700                                                                          
+128800*****************************************************************         
+128900*                                                               *         
+129000*                   4000-SEARCH-BP-TABLE                        *         
+129100*                                                               *         
+129200*****************************************************************         
+129300 4000-SEARCH-BP-TABLE.                                                    
+129400     MOVE WS-MA-BAN TO HOLD-MA-BAN                                        
+129500                                                                          
+129600     SET BP-IDX2 TO 1                                                     
+129700                                                                          
+129800     SEARCH WS-USCC-BP-TBL-ENTRIES                                        
+129900        VARYING BP-IDX2                                                   
+130000        WHEN WS-USCC-TBL-BP (BP-IDX2) = HOLD-MA-BAN-DD                    
+130100           IF VALID-PROMOTION                                             
+130200              WRITE OUT-NOMATCH-RECORD FROM WS-MA-RECORD                  
+130300              ADD 1 TO WS-NOMATCH-RECORD-COUNT                            
+130400              MOVE WS-STATUS-IND-D TO WS-NEW-STATUS                       
+130500              PERFORM 4100-UPDATE-STATUS-IND                              
+130600           END-IF                                                         
+130700     END-SEARCH.                                                          
+130800 EJECT                                                                    
+130900                                                                          
+131000*****************************************************************         
+131100*                                                               *         
+131200*                   4100-UPDATE-STATUS-IND                      *         
+131300*                                                               *         
+131400*****************************************************************         
+131500 4100-UPDATE-STATUS-IND.                                                  
+131600     MOVE 'UPDATE MASTER' TO REQUEST-TYPE                                 
+131700                                                                          
+131800     EXEC SQL                                                             
+131900          UPDATE ICSMABSR.LIGHTGATE_MASTER                                
+132000          SET STATUS_IND = :WS-NEW-STATUS                                 
+132100          WHERE ICSMABSR.LIGHTGATE_MASTER.CUID =                          
+132200                :WS-MA-CUID                                               
+132300          AND                                                             
+132400                ICSMABSR.LIGHTGATE_MASTER.DATE_UPLOADED =                 
+132500                :WS-MA-DATE-UPLOADED                                      
+132600          AND                                                             
+132700                ICSMABSR.LIGHTGATE_MASTER.ACNA =                          
+132800                :WS-MA-ACNA                                               
+132900          AND                                                             
+133000                ICSMABSR.LIGHTGATE_MASTER.BAN =                           
+133100                :WS-MA-BAN                                                
+133200          AND                                                             
+133300                ICSMABSR.LIGHTGATE_MASTER.CIRCUIT =                       
+133400                :WS-MA-CIRCUIT                                            
+133500          AND                                                             
+133600                ICSMABSR.LIGHTGATE_MASTER.EXPIRATION_DATE =               
+133700                :WS-MA-EXPIRATION-DATE                                    
+133800          AND                                                             
+133900                ICSMABSR.LIGHTGATE_MASTER.OPTION_IND =                    
+134000                :WS-MA-OPTION-IND                                         
+134100          AND                                                             
+134200                ICSMABSR.LIGHTGATE_MASTER.PROMOTION =                     
+134300                :WS-MA-PROMOTION-IND                                      
+134400     END-EXEC                                                             
+134500                                                                          
+134600     EVALUATE SQLCODE                                                     
+134700        WHEN ZERO                                                         
+134800           DISPLAY 'STATUS UPDATED TO -' WS-NEW-STATUS,                   
+134900                               '- FOR: ' WS-MA-RECORD                     
+135000        WHEN OTHER                                                        
+135100           PERFORM 9700-TERADATA-ERROR                                    
+135200           GOBACK                                                         
+135300     END-EVALUATE.                                                        
+135400 EJECT                                                                    
+135500                                                                          
+135600*****************************************************************         
+135700*                                                               *         
+135800*                   6000-PROCESS-LIABILITY                      *         
+135900*                                                               *         
+136000*****************************************************************         
+136100 6000-PROCESS-LIABILITY.                                                  
+136200     ADD 1 TO WS-INPUT-LIAB-RECORD-COUNT                                  
+136300                                                                          
+136400     PERFORM 2210-SELECT-PROMO-TBL                                        
+136500                                                                          
+136600     PERFORM 6100-FETCH-LIAB-HISTORY                                      
+136700                                                                          
+136800     PERFORM 6200-GENERATE-LIAB-CREDIT                                    
+136900                                                                          
+137000     PERFORM 6400-UPDATE-STATUS-IND                                       
+137100                                                                          
+137200     READ IN-LIABMAST-FILE INTO WS-MA-RECORD                              
+137300        AT END                                                            
+137400           MOVE 'Y' TO INPUT-FILE3-IND                                    
+137500     END-READ.                                                            
+137600 EJECT                                                                    
+137700                                                                          
+137800*****************************************************************         
+137900*                                                               *         
+138000*                   6100-FETCH-LIAB-HISTORY                     *         
+138100*                                                               *         
+138200*****************************************************************         
+138300 6100-FETCH-LIAB-HISTORY.                                                 
+138400     MOVE 'OPEN CURSOR' TO REQUEST-TYPE                                   
+138500                                                                          
+138600     EXEC SQL                                                             
+138700          OPEN AUDCSR                                                     
+138800     END-EXEC                                                             
+138900                                                                          
+139000     EVALUATE SQLCODE                                                     
+139100        WHEN ZERO                                                         
+139200           MOVE 'N' TO END-AUDIT-DETAILS-IND                              
+139300           MOVE ZERO TO WS-FETCH-ACCUM-CREDIT                             
+139400                                                                          
+139500           PERFORM 6110-FETCH-AUDIT-DETAILS                               
+139600              UNTIL END-AUDIT-DETAILS                                     
+139700        WHEN OTHER                                                        
+139800           PERFORM 9700-TERADATA-ERROR                                    
+139900           GOBACK                                                         
+140000     END-EVALUATE                                                         
+140100                                                                          
+140200     MOVE 'CLOSE CURSOR' TO REQUEST-TYPE                                  
+140300                                                                          
+140400     EXEC SQL                                                             
+140500          CLOSE AUDCSR                                                    
+140600     END-EXEC                                                             
+140700                                                                          
+140800     EVALUATE SQLCODE                                                     
+140900        WHEN ZERO                                                         
+141000           CONTINUE                                                       
+141100        WHEN OTHER                                                        
+141200           PERFORM 9700-TERADATA-ERROR                                    
+141300           GOBACK                                                         
+141400     END-EVALUATE.                                                        
+141500 EJECT                                                                    
+141600                                                                          
+141700*****************************************************************         
+141800*                                                               *         
+141900*                   6110-FETCH-AUDIT-DETAILS                    *         
+142000*                                                               *         
+142100*****************************************************************         
+142200 6110-FETCH-AUDIT-DETAILS.                                                
+142300     MOVE 'FETCH DETAILS' TO REQUEST-TYPE                                 
+142400                                                                          
+142500     EXEC SQL                                                             
+142600          FETCH AUDCSR                                                    
+142700          INTO :AUDIT-TABLE-BILL-DATE,                                    
+142800               :AUDIT-TABLE-ACNA,                                         
+142900               :AUDIT-TABLE-BAN,                                          
+143000               :AUDIT-TABLE-CIRCUIT,                                      
+143100               :AUDIT-TABLE-OPTION-IND,                                   
+143200               :AUDIT-TABLE-STATE-CD,                                     
+143300               :AUDIT-TABLE-RAO,                                          
+143400               :AUDIT-TABLE-TPP-REVENUE-AMT,                              
+143500               :AUDIT-TABLE-CREDIT-AMT,                                   
+143600               :AUDIT-TABLE-LIABILITY-AMT,                                
+143700               :AUDIT-TABLE-PROMOTION-IND                                 
+143800     END-EXEC                                                             
+143900                                                                          
+144000     EVALUATE SQLCODE                                                     
+144100        WHEN ZERO                                                         
+144200           ADD AUDIT-TABLE-CREDIT-AMT TO WS-FETCH-ACCUM-CREDIT            
+144300        WHEN +100                                                         
+144400        WHEN -100                                                         
+144500           MOVE 'Y' TO END-AUDIT-DETAILS-IND                              
+144600        WHEN OTHER                                                        
+144700           PERFORM 9700-TERADATA-ERROR                                    
+144800           GOBACK                                                         
+144900     END-EVALUATE.                                                        
+145000 EJECT                                                                    
+145100                                                                          
+145200******************************************************************        
+145300*                                                                *        
+145400*                   6200-GENERATE-LIAB-CREDIT                    *        
+145500*                                                                *        
+145600*  THE PROMO_DEFINITION TABLE PROVIDES THE PHRASE CODE,          *        
+145700*  LIABILITY INTER & INTRA ACCOUNT CODES AND THE NARRATIVE       *        
+145800*  1/2/3/4 VALUES.  FOR NARRATIVE-1, IF 'CKT' IS POPULATED,      *        
+145900*  THE CIRCUIT IS USED INSTEAD OF THE TABLE VALUE.               *        
+146000******************************************************************        
+146100 6200-GENERATE-LIAB-CREDIT.                                               
+146200     INITIALIZE WS-OCC-RECORD                                             
+146300                                                                          
+146400     MOVE WS-MA-BAN            TO CRIS-CABS-ACCOUNT-NUMBER                
+146500     MOVE IN-MONTH             TO CRIS-CABS-MM                            
+146600     MOVE IN-DAY               TO CRIS-CABS-DD                            
+146700     MOVE IN-YEAR              TO CRIS-CABS-YY                            
+146800     MOVE WS-MA-ACNA           TO CRIS-CABS-ACNA                          
+146900     MOVE WS-PR-TBL-LIAB-PC    TO CRIS-CABS-PHRASE-CODE                   
+147000     MOVE '0'                  TO CRIS-CABS-ICO-IND                       
+147100     MOVE ZERO                 TO CRIS-CABS-LATA                          
+147200                                  CRIS-CABS-RATE-INTRA                    
+147300     MOVE WS-FETCH-ACCUM-CREDIT                                           
+147400                               TO CRIS-CABS-RATE-INTER                    
+147500     MOVE SPACES               TO CRIS-CABS-PIU                           
+147600                                  CRIS-CABS-SPEC-RATE-IND                 
+147700                                  CRIS-CABS-PICC-APPL-IND                 
+147800                                                                          
+147900     MOVE WS-PR-TBL-LIAB-AC-INTER                                         
+148000                               TO CRIS-CABS-AC-CODE-INTER                 
+148100     MOVE WS-PR-TBL-LIAB-AC-INTRA                                         
+148200                               TO CRIS-CABS-AC-CODE-INTRA                 
+148300                                                                          
+148400     IF WS-PR-TBL-NAR1(1:3) = 'CKT'                                       
+148500        MOVE WS-MA-CIRCUIT     TO CRIS-CABS-NAR-REC-1                     
+148600     ELSE                                                                 
+148700        MOVE WS-PR-TBL-NAR1    TO CRIS-CABS-NAR-REC-1                     
+148800     END-IF                                                               
+148900                                                                          
+149000     MOVE WS-PR-TBL-NAR2       TO CRIS-CABS-NAR-REC-2                     
+149100     MOVE WS-PR-TBL-NAR3       TO CRIS-CABS-NAR-REC-3                     
+149200     MOVE WS-PR-TBL-NAR4       TO CRIS-CABS-NAR-REC-4                     
+149300                                                                          
+149400     EVALUATE TRUE                                                        
+149500        WHEN AUDIT-TABLE-STATE-CD = 'AL'                                  
+149600           MOVE '1' TO CRIS-CABS-STATE-ID                                 
+149700        WHEN AUDIT-TABLE-STATE-CD = 'FL'                                  
+149800           MOVE '2' TO CRIS-CABS-STATE-ID                                 
+149900        WHEN AUDIT-TABLE-STATE-CD = 'GA'                                  
+150000           MOVE '3' TO CRIS-CABS-STATE-ID                                 
+150100        WHEN AUDIT-TABLE-STATE-CD = 'KY'                                  
+150200           MOVE '4' TO CRIS-CABS-STATE-ID                                 
+150300        WHEN AUDIT-TABLE-STATE-CD = 'LA'                                  
+150400           MOVE '5' TO CRIS-CABS-STATE-ID                                 
+150500        WHEN AUDIT-TABLE-STATE-CD = 'MS'                                  
+150600           MOVE '6' TO CRIS-CABS-STATE-ID                                 
+150700        WHEN AUDIT-TABLE-STATE-CD = 'NC'                                  
+150800           MOVE '7' TO CRIS-CABS-STATE-ID                                 
+150900        WHEN AUDIT-TABLE-STATE-CD = 'SC'                                  
+151000           MOVE '8' TO CRIS-CABS-STATE-ID                                 
+151100        WHEN AUDIT-TABLE-STATE-CD = 'TN'                                  
+151200           MOVE '9' TO CRIS-CABS-STATE-ID                                 
+151300     END-EVALUATE                                                         
+151400                                                                          
+151500     MOVE WS-MA-BAN            TO HOLD-MA-BAN                             
+151600     MOVE HOLD-MA-BAN-NPA      TO CRIS-CABS-STATE-NPA                     
+151700     MOVE '0'                  TO CRIS-CABS-PIU-APPL                      
+151800     MOVE '1'                  TO CRIS-CABS-INIT-PREV                     
+151900     MOVE AUDIT-TABLE-RAO      TO WS-OCC-RECORD-RAO                       
+152000                                                                          
+152100     EVALUATE TRUE                                                        
+152200        WHEN CRIS-CABS-RATE-INTER = ZERO                                  
+152300          CONTINUE                                                        
+152400        WHEN VALID-PROMOTION                                              
+152500          ADD 1 TO WS-OCC-RECORD-COUNT                                    
+152600          WRITE OUT-CREDITS-RECORD FROM WS-OCC-RECORD                     
+152700          PERFORM 6300-GENERATE-LIAB-AUDIT                                
+152800     END-EVALUATE.                                                        
+152900 EJECT                                                                    
+153000                                                                          
+153100******************************************************************        
+153200*                                                                *        
+153300*                   6300-GENERATE-LIAB-AUDIT                     *        
+153400*                                                                *        
+153500*  FIELDS NEEDED FOR THE AUDIT TABLE ROW & THE CREDIT SUMMARY    *        
+153600*  RECORD ARE MOVED TO THEIR RESPECTIVE FIELDS.  WRITING OF THE  *        
+153700*  CREDIT SUMMARY RECORD OCCURS IN THIS PARAGRAPH AS WELL.       *        
+153800******************************************************************        
+153900 6300-GENERATE-LIAB-AUDIT.                                                
+154000     MOVE WS-MA-BAN            TO HOLD-MA-BAN                             
+154100     MOVE HOLD-MA-BAN-DD       TO PROCESS-DATE-DD                         
+154200     MOVE PROCESS-DATE         TO WS-AUDIT-BILL-DATE                      
+154300                                  WS-CREDSUM-BILL-DATE                    
+154400                                                                          
+154500     MOVE WS-MA-ACNA           TO WS-AUDIT-ACNA                           
+154600                                  WS-CREDSUM-ACNA                         
+154700     MOVE WS-MA-BAN            TO WS-AUDIT-BAN                            
+154800                                  WS-CREDSUM-BAN                          
+154900     MOVE WS-MA-CIRCUIT        TO WS-AUDIT-CIRCUIT                        
+155000                                  WS-CREDSUM-CIRCUIT                      
+155100     MOVE WS-MA-OPTION-IND     TO WS-AUDIT-OPTION-IND                     
+155200                                  WS-CREDSUM-OPTION-IND                   
+155300     MOVE AUDIT-TABLE-STATE-CD TO WS-AUDIT-STATE-CD                       
+155400     MOVE AUDIT-TABLE-RAO      TO WS-AUDIT-RAO                            
+155500     MOVE ZERO                 TO WS-AUDIT-TPP-REVENUE-AMT                
+155600                                  WS-CREDSUM-TPP-REVENUE-AMT              
+155700                                                                          
+155800     COMPUTE WS-AUDIT-CREDIT-AMT,                                         
+155900             WS-AUDIT-LIABILITY-AMT ROUNDED =                             
+156000             WS-FETCH-ACCUM-CREDIT * -1                                   
+156100                                                                          
+156200     MOVE WS-AUDIT-CREDIT-AMT  TO WS-CREDSUM-CREDIT-AMT                   
+156300     MOVE WS-MA-PROMOTION-IND  TO WS-AUDIT-PROMOTION-IND                  
+156400                                  WS-CREDSUM-PROMO-IND                    
+156500                                                                          
+156600     WRITE OUT-CREDSUM-RECORD FROM WS-CREDSUM-REC                         
+156700                                                                          
+156800     SET LIAB-AUDIT-NOT-INSERTED TO TRUE                                  
+156900                                                                          
+157000     PERFORM 6310-INSERT-AUDIT-DETAIL                                     
+157100        UNTIL LIAB-AUDIT-INSERTED.                                        
+157200 EJECT                                                                    
+157300                                                                          
+157400*****************************************************************         
+157500*                                                               *         
+157600*                   6310-INSERT-AUDIT-DETAIL                    *         
+157700*                                                               *         
+157800*****************************************************************         
+157900 6310-INSERT-AUDIT-DETAIL.                                                
+158000     MOVE 'INSERT AUD LIAB' TO REQUEST-TYPE                               
+158100                                                                          
+158200     EXEC SQL                                                             
+158300          INSERT INTO ICSMABS.PROMO_AUDIT_DETAIL                          
+158400          VALUES                                                          
+158500            (:WS-AUDIT-BILL-DATE,                                         
+158600             :WS-AUDIT-ACNA,                                              
+158700             :WS-AUDIT-BAN,                                               
+158800             :WS-AUDIT-CIRCUIT,                                           
+158900             :WS-AUDIT-OPTION-IND,                                        
+159000             :WS-AUDIT-STATE-CD,                                          
+159100             :WS-AUDIT-RAO,                                               
+159200             :WS-AUDIT-TPP-REVENUE-AMT,                                   
+159300             :WS-AUDIT-CREDIT-AMT,                                        
+159400             :WS-AUDIT-LIABILITY-AMT,                                     
+159500             :WS-AUDIT-PROMOTION-IND)                                     
+159600     END-EXEC                                                             
+159700                                                                          
+159800     EVALUATE SQLCODE                                                     
+159900        WHEN ZERO                                                         
+160000           SET LIAB-AUDIT-INSERTED TO TRUE                                
+160100        WHEN -803                                                         
+160200        WHEN +2801                                                        
+160300        WHEN -2801                                                        
+160400           DISPLAY 'DUPLICATE AUDIT RECORD: ' WS-AUDIT-RECORD             
+160500           PERFORM 6311-BUMP-DATE                                         
+160600        WHEN OTHER                                                        
+160700           PERFORM 9700-TERADATA-ERROR                                    
+160800           GOBACK                                                         
+160900     END-EVALUATE.                                                        
+161000 EJECT                                                                    
+161100                                                                          
+161200*****************************************************************         
+161300*                                                               *         
+161400*                   6311-BUMP-DATE                              *         
+161500*                                                               *         
+161600*****************************************************************         
+161700 6311-BUMP-DATE.                                                          
+161800     IF PROCESS-DATE-MM = 12                                              
+161900        MOVE 01 TO PROCESS-DATE-MM                                        
+162000        ADD  01 TO PROCESS-DATE-YY                                        
+162100     ELSE                                                                 
+162200        ADD  01 TO PROCESS-DATE-MM                                        
+162300     END-IF                                                               
+162400                                                                          
+162500     MOVE PROCESS-DATE TO WS-AUDIT-BILL-DATE.                             
+162600 EJECT                                                                    
+162700                                                                          
+162800*****************************************************************         
+162900*                                                               *         
+163000*                   6400-UPDATE-STATUS-IND                      *         
+163100*                                                               *         
+163200*****************************************************************         
+163300 6400-UPDATE-STATUS-IND.                                                  
+163400     MOVE 'UPDATE MASTER' TO REQUEST-TYPE                                 
+163500                                                                          
+163600     EXEC SQL                                                             
+163700          UPDATE ICSMABSR.LIGHTGATE_MASTER                                
+163800          SET STATUS_IND = :WS-STATUS-IND-I                               
+163900          WHERE ICSMABSR.LIGHTGATE_MASTER.CUID =                          
+164000                :WS-MA-CUID                                               
+164100          AND                                                             
+164200                ICSMABSR.LIGHTGATE_MASTER.DATE_UPLOADED =                 
+164300                :WS-MA-DATE-UPLOADED                                      
+164400          AND                                                             
+164500                ICSMABSR.LIGHTGATE_MASTER.ACNA =                          
+164600                :WS-MA-ACNA                                               
+164700          AND                                                             
+164800                ICSMABSR.LIGHTGATE_MASTER.BAN =                           
+164900                :WS-MA-BAN                                                
+165000          AND                                                             
+165100                ICSMABSR.LIGHTGATE_MASTER.CIRCUIT =                       
+165200                :WS-MA-CIRCUIT                                            
+165300          AND                                                             
+165400                ICSMABSR.LIGHTGATE_MASTER.EXPIRATION_DATE =               
+165500                :WS-MA-EXPIRATION-DATE                                    
+165600          AND                                                             
+165700                ICSMABSR.LIGHTGATE_MASTER.OPTION_IND =                    
+165800                :WS-MA-OPTION-IND                                         
+165900          AND                                                             
+166000                ICSMABSR.LIGHTGATE_MASTER.PROMOTION =                     
+166100                :WS-MA-PROMOTION-IND                                      
+166200     END-EXEC                                                             
+166300                                                                          
+166400     EVALUATE SQLCODE                                                     
+166500        WHEN ZERO                                                         
+166600           DISPLAY 'STATUS UPDATED TO -I- FOR: ' WS-MA-RECORD             
+166700        WHEN OTHER                                                        
+166800           PERFORM 9700-TERADATA-ERROR                                    
+166900           GOBACK                                                         
+167000     END-EVALUATE.                                                        
+167100 EJECT                                                                    
+167200                                                                          
+167300*****************************************************************         
+167400*                                                               *         
+167500*                   9100-FORMAT-CUR-TIME                        *         
+167600*                                                               *         
+167700*****************************************************************         
+167800 9100-FORMAT-CUR-TIME.                                                    
+167900     ACCEPT CUR-TIME FROM TIME                                            
+168000                                                                          
+168100     MOVE CORRESPONDING CUR-TIME TO FORMAT-TIME.                          
+168200 EJECT                                                                    
+168300                                                                          
+168400*****************************************************************         
+168500*                                                               *         
+168600*                   9700-TERADATA-ERROR                         *         
+168700*                                                               *         
+168800*****************************************************************         
+168900 9700-TERADATA-ERROR.                                                     
+169000     MOVE SPACES TO ERROR-TXT                                             
+169100     CALL PPRTEXT USING SQL-RDTRTCON,                                     
+169200                        ERROR-CODE,                                       
+169300                        ERROR-MSG,                                        
+169400                        MAX-LENGTH                                        
+169500                                                                          
+169600     MOVE SQLCODE    TO WS-DISP-SQL-CODE                                  
+169700     MOVE ERROR-CODE TO OUT-CODE                                          
+169800     DISPLAY ' '                                                          
+169900     DISPLAY 'ERROR/WARNING DETECTED IN ', REQUEST-TYPE                   
+170000     DISPLAY '   CODE: ', OUT-CODE                                        
+170100     DISPLAY '   MSG:  ', ERROR-TXT                                       
+170200     DISPLAY 'SQLCODE: ', WS-DISP-SQL-CODE                                
+170300                                                                          
+170400     MOVE +3501 TO RETURN-CODE                                            
+170500                                                                          
+170600     IF FILES-ARE-OPEN                                                    
+170700        PERFORM 0300-CLOSE-FILES                                          
+170800     END-IF.                                                              
+170900                                                                          
+171000*****************************************************************         
+171100*                                                               *         
+171200*                   9999-USER-ABEND                             *         
+171300*                                                               *         
+171400*****************************************************************         
+171500 9999-USER-ABEND.                                                         
+171600     IF FILES-ARE-OPEN                                                    
+171700        PERFORM 0300-CLOSE-FILES                                          
+171800     END-IF                                                               
+171900                                                                          
+172000     MOVE USER-ABEND-CODE TO RETURN-CODE                                  
+172100                                                                          
+172200     CALL SN01AAB USING USER-ABEND-CODE.                                  
+  

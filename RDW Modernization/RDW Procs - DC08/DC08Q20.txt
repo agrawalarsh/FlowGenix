@@ -1,0 +1,907 @@
+//DC08Q20 PROC                                                                  
+//*            DUMP='D,HOLD=YES',                                               
+//*           LNL=LP,                                                           
+//*           LPL=LP,                                                           
+//*           MSG='A',                                                          
+//*           SIWLPL=LP,                                                        
+//*           NIWLPL=LP,                                                        
+//*           NIWSITE=,                                                         
+//*           RMTHOST='D',                                                      
+//*           TLOGON='TDP0'           TDP0 FOR PROD; TDP9 FOR TEST              
+//**                                                                            
+//***********************************************************************       
+//S010     EXEC PGM=IDCAMS                                                      
+//SYSPRINT DD SYSOUT=*                                                          
+//SYSIN    DD *                                                                 
+   DELETE DC08D.PFQ20.GEOCODE.TEMP1                                             
+    SET MAXCC = 0                                                               
+//*                                                                             
+//***********************************************************************       
+//**                                                                            
+//** APPLICATION DC08Q - AT&T FEEDS                                             
+//**                                                                            
+//** THIS CATALOGED PROCEDURE ACCOMPLISHES THE EXTRACTION,                      
+//** TRANSFORMATION, AND TRANSMISSION OF IBS DATA TO AT&T.                      
+//** DATA IS PRIMARILY SOURCED FROM MABS.                                       
+//**                                                                            
+//** REVISION HISTORY:                                                          
+//** 10/06 MW - INITIAL CREATION                                                
+//** 04/07 MW - ADD GAC TO TYPE 1 DATA SELECTION AND OUTPUT RECORDS             
+//** 06/07 MW - ADD LATE PAYMENT CHARGES                                        
+//**                                                                            
+//***********************************************************************       
+//***********************************************************************       
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S001  DELETE OLD DATASET                                                   
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S001    EXEC  PGM=IEFBR14,COND=(0,NE)                                00024000
+//**                                                                    03267007
+//*SIWDATE DD  DSN=DC08&RMTHOST..PFQ20.SIWDATE,                                 
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S002  EXTRACT (EXPORT) MAX DATE FROM ICSMABS.PERIOD_CRIS (SIW)             
+//**       FOR SUBSEQUENT COMPARISON TO RUSS DATE (NIW)                         
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S002    EXEC  PGM=XPORT,COND=(0,NE)                                  00024000
+//**                                                                    03267007
+//*STEPLIB DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Q20K),                                
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//**                                                                    03267007
+//*SIWDATE DD  DSN=DC08&RMTHOST..PFQ20.SIWDATE,                                 
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=14,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//*            SPACE=(14,(5,1),RLSE),                                           
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S003  DROP/CREATE TEMP TABLE TO HOLD EXPORTED SIW DATE                     
+//**       RUSS.SIW_DATE_TEMP                                                   
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S003    EXEC  PGM=BTQMAIN,COND=(0,NE)                                00024000
+//**                                                                    03267007
+//*STEPLIB DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*NIWLOGON DD DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Q20L),                                
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S004  LOAD TEMP SIW DATE TABLE                                             
+//**       RUSS.SIW_DATE_TEMP                                                   
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S004    EXEC  PGM=MLOAD,COND=(0,NE)                                  00024000
+//**                                                                    03267007
+//*STEPLIB DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*NIWLOGON DD DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Q20M),                                
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*DATAIN  DD  DSN=DC08&RMTHOST..PFQ20.SIWDATE,                                 
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S005  CHECK BILL_DATE IN TABLE RUSS.CRIS_DATES_PROCESSED (NIW)             
+//**       AGAINST MAXIMUM 29TH BILL PERIOD EXPORTED FROM TABLE                 
+//**       ICSMABS.PERIOD_CRIS (SIW) TO SEE IF THIS JOB SHOULD                  
+//**       CONTINUE PROCESSING (GENERALLY 28TH BILL PERIOD FOR FEB).            
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S005    EXEC  PGM=BTQMAIN,COND=(0,NE)                                00024000
+//**                                                                    03267007
+//*STEPLIB DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*NIWLOGON DD DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SIWDATE DD  DSN=DC08&RMTHOST..PFQ20.SIWDATE,                                 
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Q20J),                                
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S010  DROP/CREATE/POPULATE TABLE ICSWORK.MAX_PERIOD_Q20                    
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S010    EXEC  PGM=BTQMAIN,COND=(0,NE)                                00024000
+//**                                                                    03267007
+//*STEPLIB DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Q20A),                                
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S015  DELETE OLD DATASET                                                   
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S015    EXEC  PGM=IEFBR14,COND=(0,NE)                                00024000
+//**                                                                    03267007
+//*EXPORT1 DD  DSN=DC08&RMTHOST..PFQ20.EXPORT1,                                 
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S020  EXTRACT (EXPORT) FIRST RESULT SET                                    
+//**       ADDRESS INFORMATION - SOURCED FROM ICSMABS.BNA_TABLE_CRIS            
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S020    EXEC  PGM=XPORT,COND=(0,NE)                                  00024000
+//**                                                                    03267007
+//*STEPLIB DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Q20B),                                
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//**                                                                    03267007
+//*EXPORT1 DD  DSN=DC08&RMTHOST..PFQ20.EXPORT1,                                 
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=191,BLKSIZE=0,RECFM=FB,DSORG=PS),       04/07         
+//*            SPACE=(191,(250,50),RLSE),                         04/07         
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                    03267007
+//**                                                                    03267007
+//**---------------------------------------------------------------------       
+//** S025  DELETE OLD DATASET                                                   
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S025    EXEC  PGM=IEFBR14,COND=(0,NE)                                00024000
+//**                                                                    03267007
+//*EXPORT2 DD  DSN=DC08&RMTHOST..PFQ20.EXPORT2,                                 
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S030  EXTRACT (EXPORT) SECOND RESULT SET                                   
+//**       RECURRING REVENUE - SOURCED FROM ICSMABS.USOC_DETAIL_CRIS            
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S030    EXEC  PGM=XPORT,COND=(0,NE)                                  00024000
+//**                                                                    03267007
+//*STEPLIB DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Q20F),                                
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//**                                                                    03267007
+//*EXPORT2 DD  DSN=DC08&RMTHOST..PFQ20.EXPORT2,                                 
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=70,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//*            SPACE=(70,(250,100),RLSE),                                       
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                      06/07 
+//**                                                                      06/07 
+//**--------------------------------------------------------------------- 06/07 
+//** S031  DELETE OLD DATASET                                             06/07 
+//**--------------------------------------------------------------------- 06/07 
+//**                                                                      06/07 
+//*S031    EXEC  PGM=IEFBR14,COND=(0,NE)                                  06/07 
+//**                                                                      06/07 
+//*EXPORT6 DD  DSN=DC08&RMTHOST..PFQ20.EXPORT6,                           06/07 
+//*            DISP=(MOD,DELETE,DELETE),                                  06/07 
+//*            UNIT=SYSDA,                                                06/07 
+//*            SPACE=(TRK,(1,1),RLSE)                                     06/07 
+//**                                                                      06/07 
+//**                                                                      06/07 
+//**--------------------------------------------------------------------- 06/07 
+//** S032  EXTRACT (EXPORT) SIXTH RESULT SET                              06/07 
+//**       LATE PAYMENT CHARGES - INTER ONLY                              06/07 
+//**       SOURCED FROM ICSMABS.BILL_SUMMARY_BAN_CRIS                     06/07 
+//**--------------------------------------------------------------------- 06/07 
+//**                                                                      06/07 
+//*S032    EXEC  PGM=XPORT,COND=(0,NE)                                    06/07 
+//**                                                                      06/07 
+//*STEPLIB DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                 06/07 
+//*            DISP=SHR                                                   06/07 
+//*        DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                  06/07 
+//*            DISP=SHR                                                   06/07 
+//**                                                                      06/07 
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Q20I),                          06/07 
+//*            DISP=SHR                                                   06/07 
+//**                                                                      06/07 
+//*SYSOUT  DD  SYSOUT=&MSG                                                06/07 
+//**                                                                      06/07 
+//*EXPORT6 DD  DSN=DC08&RMTHOST..PFQ20.EXPORT6,                           06/07 
+//*            DISP=(NEW,CATLG,DELETE),                                   06/07 
+//*            UNIT=SYSDA,                                                06/07 
+//*            DCB=(LRECL=70,BLKSIZE=0,RECFM=FB,DSORG=PS),                06/07 
+//*            SPACE=(70,(250,100),RLSE),                                 06/07 
+//*            AVGREC=K                                                   06/07 
+//**                                                                      06/07 
+//*SYSOUT  DD  SYSOUT=&MSG                                                06/07 
+//*SYSTERM DD  SYSOUT=&MSG                                                06/07 
+//*SYSPRINT DD SYSOUT=&MSG                                                06/07 
+//*SYSABEND DD SYSOUT=&DUMP                                               06/07 
+//**                                                                      06/07 
+//**                                                                      06/07 
+//**--------------------------------------------------------------------- 06/07 
+//** S033  DELETE OLD DATASET                                             06/07 
+//**--------------------------------------------------------------------- 06/07 
+//**                                                                      06/07 
+//*S033    EXEC  PGM=IEFBR14,COND=(0,NE)                                  06/07 
+//**                                                                      06/07 
+//*EXPORT7 DD  DSN=DC08&RMTHOST..PFQ20.EXPORT7,                           06/07 
+//*            DISP=(MOD,DELETE,DELETE),                                  06/07 
+//*            UNIT=SYSDA,                                                06/07 
+//*            SPACE=(TRK,(1,1),RLSE)                                     06/07 
+//**                                                                      06/07 
+//**                                                                      06/07 
+//**--------------------------------------------------------------------- 06/07 
+//** S034  EXTRACT (EXPORT) SEVENTH RESULT SET                            06/07 
+//**       LATE PAYMENT CHARGES - INTRA ONLY                              06/07 
+//**       SOURCED FROM ICSMABS.BILL_SUMMARY_BAN_CRIS                     06/07 
+//**--------------------------------------------------------------------- 06/07 
+//**                                                                      06/07 
+//*S034    EXEC  PGM=XPORT,COND=(0,NE)                                    06/07 
+//**                                                                      06/07 
+//*STEPLIB DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                 06/07 
+//*            DISP=SHR                                                   06/07 
+//*        DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                  06/07 
+//*            DISP=SHR                                                   06/07 
+//**                                                                      06/07 
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Q20N),                          06/07 
+//*            DISP=SHR                                                   06/07 
+//**                                                                      06/07 
+//*SYSOUT  DD  SYSOUT=&MSG                                                06/07 
+//**                                                                      06/07 
+//*EXPORT7 DD  DSN=DC08&RMTHOST..PFQ20.EXPORT7,                           06/07 
+//*            DISP=(NEW,CATLG,DELETE),                                   06/07 
+//*            UNIT=SYSDA,                                                06/07 
+//*            DCB=(LRECL=70,BLKSIZE=0,RECFM=FB,DSORG=PS),                06/07 
+//*            SPACE=(70,(250,100),RLSE),                                 06/07 
+//*            AVGREC=K                                                   06/07 
+//**                                                                      06/07 
+//*SYSOUT  DD  SYSOUT=&MSG                                                06/07 
+//*SYSTERM DD  SYSOUT=&MSG                                                06/07 
+//*SYSPRINT DD SYSOUT=&MSG                                                06/07 
+//*SYSABEND DD SYSOUT=&DUMP                                               06/07 
+//**                                                                      06/07 
+//**                                                                      06/07 
+//**---------------------------------------------------------------------       
+//** S035  DELETE OLD DATASET                                                   
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S035    EXEC  PGM=IEFBR14,COND=(0,NE)                                00024000
+//**                                                                    03267007
+//*EXPORT3 DD  DSN=DC08&RMTHOST..PFQ20.EXPORT3,                                 
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S040  EXTRACT (EXPORT) THIRD RESULT SET                                    
+//**       NON-RECURRING REVENUE SOURCED FROM ICSMABS.MISC_BILL_CRIS            
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S040    EXEC  PGM=XPORT,COND=(0,NE)                                  00024000
+//**                                                                    03267007
+//*STEPLIB DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Q20G),                                
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//**                                                                    03267007
+//*EXPORT3 DD  DSN=DC08&RMTHOST..PFQ20.EXPORT3,                                 
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=70,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//*            SPACE=(70,(250,100),RLSE),                                       
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                      06/07 
+//**                                                                      06/07 
+//**--------------------------------------------------------------------- 06/07 
+//** S041  DELETE OLD DATASET                                             06/07 
+//**--------------------------------------------------------------------- 06/07 
+//**                                                                      06/07 
+//*S041    EXEC  PGM=IEFBR14,COND=(0,NE)                                  06/07 
+//**                                                                      06/07 
+//*EXPORT8 DD  DSN=DC08&RMTHOST..PFQ20.EXPORT8,                           06/07 
+//*            DISP=(MOD,DELETE,DELETE),                                  06/07 
+//*            UNIT=SYSDA,                                                06/07 
+//*            SPACE=(TRK,(1,1),RLSE)                                     06/07 
+//**                                                                      06/07 
+//**                                                                      06/07 
+//**--------------------------------------------------------------------- 06/07 
+//** S042  EXTRACT (EXPORT) EIGHTH RESULT SET                             06/07 
+//**       LATE PAYMENT CHARGES - LOCAL & NONDIST ONLY                    06/07 
+//**       SOURCED FROM ICSMABS.BILL_SUMMARY_BAN_CRIS                     06/07 
+//**--------------------------------------------------------------------- 06/07 
+//**                                                                      06/07 
+//*S042    EXEC  PGM=XPORT,COND=(0,NE)                                    06/07 
+//**                                                                      06/07 
+//*STEPLIB DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                 06/07 
+//*            DISP=SHR                                                   06/07 
+//*        DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                  06/07 
+//*            DISP=SHR                                                   06/07 
+//**                                                                      06/07 
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Q20O),                          06/07 
+//*            DISP=SHR                                                   06/07 
+//**                                                                      06/07 
+//*SYSOUT  DD  SYSOUT=&MSG                                                06/07 
+//**                                                                      06/07 
+//*EXPORT8 DD  DSN=DC08&RMTHOST..PFQ20.EXPORT8,                           06/07 
+//*            DISP=(NEW,CATLG,DELETE),                                   06/07 
+//*            UNIT=SYSDA,                                                06/07 
+//*            DCB=(LRECL=70,BLKSIZE=0,RECFM=FB,DSORG=PS),                06/07 
+//*            SPACE=(70,(250,100),RLSE),                                 06/07 
+//*            AVGREC=K                                                   06/07 
+//**                                                                      06/07 
+//*SYSOUT  DD  SYSOUT=&MSG                                                06/07 
+//*SYSTERM DD  SYSOUT=&MSG                                                06/07 
+//*SYSPRINT DD SYSOUT=&MSG                                                06/07 
+//*SYSABEND DD SYSOUT=&DUMP                                               06/07 
+//**                                                                      06/07 
+//**                                                                      06/07 
+//**---------------------------------------------------------------------       
+//** S045  DELETE OLD DATASET                                                   
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S045    EXEC  PGM=IEFBR14,COND=(0,NE)                                00024000
+//**                                                                    03267007
+//*EXPORT4 DD  DSN=DC08&RMTHOST..PFQ20.EXPORT4,                                 
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S050  EXTRACT (EXPORT) FOURTH RESULT SET                                   
+//**       USAGE REVENUE - SOURCED FROM ICSMABS.USAGE_DETAIL_CRIS               
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S050    EXEC  PGM=XPORT,COND=(0,NE)                                  00024000
+//**                                                                    03267007
+//*STEPLIB DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Q20H),                                
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//**                                                                    03267007
+//*EXPORT4 DD  DSN=DC08&RMTHOST..PFQ20.EXPORT4,                                 
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=70,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//*            SPACE=(70,(250,100),RLSE),                                       
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                    03267007
+//**                                                                    03267007
+//**---------------------------------------------------------------------       
+//** S055  DELETE OLD DATASET                                                   
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S055    EXEC  PGM=IEFBR14,COND=(0,NE)                                00024000
+//**                                                                    03267007
+//*SORTREV DD  DSN=DC08&RMTHOST..PFQ20.SORTREV,                                 
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S060  SORT/SUM 6 REVENUE EXTRACTS RESULT SETS TOGETHER               06/07 
+//**       BY BAN, USOC, CLASS_OF_SERVICE, PRODUCT_CODE,                        
+//**       ADJUSTMENT INDICATOR, AND JURISDICTION INDICATOR.                    
+//**       ELIMINATE RECORDS WHERE ALL REVENUE AMOUNTS ARE ZERO.                
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S060    EXEC  PGM=SYNCSORT,REGION=40M,COND=(0,NE)                    00024000
+//**                                                                    03267007
+//*SORTIN  DD  DSN=DC08&RMTHOST..PFQ20.EXPORT2,                                 
+//*            DISP=SHR                                                         
+//*        DD  DSN=DC08&RMTHOST..PFQ20.EXPORT3,                                 
+//*            DISP=SHR                                                         
+//*        DD  DSN=DC08&RMTHOST..PFQ20.EXPORT4,                                 
+//*            DISP=SHR                                                         
+//*        DD  DSN=DC08&RMTHOST..PFQ20.EXPORT6,                           06/07 
+//*            DISP=SHR                                                   06/07 
+//*        DD  DSN=DC08&RMTHOST..PFQ20.EXPORT7,                           06/07 
+//*            DISP=SHR                                                   06/07 
+//*        DD  DSN=DC08&RMTHOST..PFQ20.EXPORT8,                           06/07 
+//*            DISP=SHR                                                   06/07 
+//**                                                                    03267007
+//*SORTOUT DD  DSN=DC08&RMTHOST..PFQ20.SORTREV,                                 
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=70,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//*            SPACE=(70,(250,100),RLSE),                                       
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Q20S),                                
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*$ORTPARM DD DSN=D000.&LPL..PARMLIB($ORTPRM3),                                
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSOUC  DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSUDUMP DD SYSOUT=&DUMP                                                     
+//**                                                                    03267007
+//**                                                                    03267007
+//**---------------------------------------------------------------------       
+//** S065  DELETE OLD DATASET                                                   
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S065    EXEC  PGM=IEFBR14,COND=(0,NE)                                00024000
+//**                                                                    03267007
+//*EXPORT5 DD  DSN=DC08&RMTHOST..PFQ20.EXPORT5,                                 
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S070  EXTRACT (EXPORT) FIFTH RESULT SET                                    
+//**       MAX BILL PERIOD - SOURCED FROM ICSMABS.PERIOD_CRIS                   
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S070    EXEC  PGM=XPORT,COND=(0,NE)                                  00024000
+//**                                                                    03267007
+//*STEPLIB DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Q20D),                                
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//**                                                                    03267007
+//*EXPORT5 DD  DSN=DC08&RMTHOST..PFQ20.EXPORT5,                                 
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=8,BLKSIZE=0,RECFM=FB,DSORG=PS),                       
+//*            SPACE=(8,(1,1),RLSE),                                            
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                    03267007
+//**                                                                    03267007
+//**---------------------------------------------------------------------       
+//** S075  DELETE OLD DATASETS                                                  
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S075    EXEC  PGM=IEFBR14,COND=(0,NE)                                00024000
+//**                                                                    03267007
+//*OUTT1MIS DD DSN=DC08&RMTHOST..PFQ20.OUTT1MIS,                                
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                    03267007
+//*OUTT2MIS DD DSN=DC08&RMTHOST..PFQ20.OUTT2MIS,                                
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                    03267007
+//*OUTHDR  DD  DSN=DC08&RMTHOST..PFQ20.OUTHDR,                                  
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                    03267007
+//*OUTTYPE1 DD DSN=DC08&RMTHOST..PFQ20.OUTTYPE1,                                
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                    03267007
+//*OUTTYPE2 DD DSN=DC08&RMTHOST..PFQ20.OUTTYPE2,                                
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                    03267007
+//*OUTTRL  DD  DSN=DC08&RMTHOST..PFQ20.OUTTRL,                                  
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                    03267007
+//*OUTIBS  DD  DSN=DC08&RMTHOST..PFQ20.OUTIBS,                                  
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S080  PROGRAM DC08Q200                                                     
+//**       - FORMAT AND WRITE IBS FILE FOR TRANSMISSION                         
+//**       - FORMAT AND WRITE LOAD FILES FOR 4 RECORD TYPES                     
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S080    EXEC  PGM=DC08Q200,COND=(0,NE),REGION=40M,PARM='&TLOGON'     00024000
+//**                                                                    03267007
+//*STEPLIB DD  DSN=D000.&LNL..LOADLIB,                                          
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&LPL..LOADLIB,                                          
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*INFILE1 DD  DSN=DC08&RMTHOST..PFQ20.EXPORT1,                                 
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*INFILE2 DD  DSN=DC08&RMTHOST..PFQ20.SORTREV,                                 
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*INDATE  DD  DSN=DC08&RMTHOST..PFQ20.EXPORT5,                                 
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*OUTHDR  DD  DSN=DC08&RMTHOST..PFQ20.OUTHDR,                                  
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=42,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//*            SPACE=(42,(5,1),RLSE),                                           
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*OUTTYPE1 DD DSN=DC08&RMTHOST..PFQ20.OUTTYPE1,                                
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=570,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//*            SPACE=(570,(250,50),RLSE),                                       
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*OUTTYPE2 DD DSN=DC08&RMTHOST..PFQ20.OUTTYPE2,                                
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=124,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//*            SPACE=(124,(250,50),RLSE),                                       
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*OUTTRL  DD  DSN=DC08&RMTHOST..PFQ20.OUTTRL,                                  
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=104,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//*            SPACE=(104,(5,1),RLSE),                                          
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*OUTIBS  DD  DSN=DC08&RMTHOST..PFQ20.OUTIBS,                                  
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=574,BLKSIZE=0,RECFM=VB,DSORG=PS),                     
+//*            SPACE=(574,(250,50),RLSE),                                       
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*OUTT1MIS DD DSN=DC08&RMTHOST..PFQ20.OUTT1MIS,                                
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=186,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//*            SPACE=(186,(100,50),RLSE),                                       
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*OUTT2MIS DD DSN=DC08&RMTHOST..PFQ20.OUTT2MIS,                                
+//*            DISP=(NEW,CATLG,CATLG),                                          
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=70,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//*            SPACE=(70,(100,50),RLSE),                                        
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S090  LOAD IBS HEADER RECORD TABLE; COLLECT STATS                          
+//**       RUSS.IBS_HEADER_RECORD                                               
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S090    EXEC  PGM=MLOAD,COND=(0,NE)                                  00024000
+//**                                                                    03267007
+//*STEPLIB DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*NIWLOGON DD DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Q20W),                                
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*DATAIN  DD  DSN=DC08&RMTHOST..PFQ20.OUTHDR,                                  
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S100  LOAD IBS TYPE 1 RECORD TABLE; COLLECT STATS                          
+//**       RUSS.IBS_TYPE1_RECORD                                                
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S100    EXEC  PGM=MLOAD,COND=(0,NE)                                  00024000
+//**                                                                    03267007
+//*STEPLIB DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*NIWLOGON DD DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Q20X),                                
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*DATAIN  DD  DSN=DC08&RMTHOST..PFQ20.OUTTYPE1,                                
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S110  LOAD IBS TYPE 2 RECORD TABLE; COLLECT STATS                          
+//**       RUSS.IBS_TYPE2_RECORD                                                
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S110    EXEC  PGM=MLOAD,COND=(0,NE)                                  00024000
+//**                                                                    03267007
+//*STEPLIB DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*NIWLOGON DD DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Q20Y),                                
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*DATAIN  DD  DSN=DC08&RMTHOST..PFQ20.OUTTYPE2,                                
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S120  LOAD IBS TRAILER RECORD TABLE; COLLECT STATS                         
+//**       RUSS.IBS_TRAILER_RECORD                                              
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S120    EXEC  PGM=MLOAD,COND=(0,NE)                                  00024000
+//**                                                                    03267007
+//*STEPLIB DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*NIWLOGON DD DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Q20Z),                                
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*DATAIN  DD  DSN=DC08&RMTHOST..PFQ20.OUTTRL,                                  
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S130  UPDATE TABLE WITH NEW MONTH                                          
+//**       RUSS.CRIS_DATES_PROCESSED                                            
+//**                                                                            
+//**       UPDATE LOAD STATUS TABLE FOR IBS RECORD TABLES                       
+//**       RUSS.TABLE_LOAD_STATUS                                               
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S130    EXEC  PGM=BTQMAIN,COND=(0,NE)                                00024000
+//**                                                                    03267007
+//*STEPLIB DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*NIWLOGON DD DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Q20C),                                
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S135  DELETE OLD DATASET                                                   
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S135    EXEC  PGM=IEFBR14,COND=(0,NE)                                00024000
+//**                                                                    03267007
+//*EMAIL   DD  DSN=DC08&RMTHOST..PFQ20.EMAIL,                                   
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S140  CREATE JOB COMPLETION STATUS REPORT                                  
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S140    EXEC  PGM=BTQMAIN,COND=(0,NE)                                00024000
+//**                                                                    03267007
+//*STEPLIB DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*NIWLOGON DD DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Q20E),                                
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*EMAIL   DD  DSN=DC08&RMTHOST..PFQ20.EMAIL,                                   
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=80,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//*            SPACE=(80,(10,5),RLSE),                                          
+//*            AVGREC=K                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S150  EMAIL JOB COMPLETION REPORT                                          
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S150    EXEC PGM=SN07OM3,COND=(0,NE),                                        
+//*            PARM=('CUID=DD:CUIDFILE',                                        
+//*            'F=MW8638@ATT.COM',                                              
+//*            'DSN=DC08&RMTHOST..PFQ20.EMAIL',                                 
+//*            'S=JOB DC08Q20D COMPLETION REPORT')                              
+//**                                                                            
+//*CUIDFILE DD DSN=D000.&LPL..PARMLIB(DC08QEM1),                                
+//*            DISP=SHR                                                         
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S160  BACK UP IBS OUTPUT FILE                                              
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*S160    EXEC PGM=IEBGENER,COND=(0,NE)                                        
+//**                                                                            
+//*SYSPRINT DD SYSOUT=*                                                         
+//*SYSIN   DD  DUMMY                                                            
+//**                                                                            
+//*SYSUT1  DD  DSN=DC08&RMTHOST..PFQ20.OUTIBS,                                  
+//*            DISP=SHR                                                         
+//**                                                                            
+//*SYSUT2  DD  DSN=DC08&RMTHOST..BU1.PFQ20.IBSBKUP(+1),                         
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            DCB=(SYS2.GDG,RECFM=VB,LRECL=574,BLKSIZE=0,DSORG=PS),            
+//*            SPACE=(574,(250,100),RLSE),                                      
+//*            UNIT=SYSDA,                                                      
+//*            AVGREC=K                                                         
+//**                                                                            
+//**                                                                            
+//**---------------------------------------------------------------------       
+//**       END OF CATALOGED PROCEDURE DC08Q20                                   
+//**---------------------------------------------------------------------       
+

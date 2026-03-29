@@ -1,0 +1,453 @@
+//**********************************************************************        
+//**                                                                            
+//**  DC08Z20 - CABS SE DATA EXTRACT FOR GCP/SCV                                
+//**                                                                            
+//**  2012/06 CS6266 PID 237460B                                                
+//**                                                                            
+//**  CABS SE DATA EXTRACT FOR GCP/SCV (GCP=?,SCV=SINGLE CUSTOMER VIEW)         
+//**  EXTRACT ACCOUNT, PRODUCT, BILLING DATA FROM ACAD FOR                      
+//**  NDM BANS SENT FROM GCP EACH FRIDAY VIA C:D.                               
+//**  THIS JOB RUNS WEEKLY ON SUNDAY AFTER DC08K19D ACAD LOAD                   
+//**  AND EXTRACTS DATA FOR BILL DATES FROM PREVIOUS WEEK.                      
+//**                                                                            
+//**  THE GCP CONTACT AT IMPLEMENTATION IS PETER AHERN (PA1414).                
+//**                                                                            
+//**  201206-INITIAL IMPLEMENTATION                                             
+//**  201302-PID 247949 - ADD DATA ELEMENTS TO PRODUCT AND ACCOUNT              
+//**     EXTRACTS (CS6266), CHANGE LRECL OF OUTPUT FILES.                       
+//**                                                                            
+//**                                                                            
+//**********************************************************************        
+//*                                                                             
+//DC08Z20 PROC SITE='D',                                                        
+//*         HOLD=YES',                                                          
+//          PARMLIB=LP,                                                         
+//*         CDLIB='D000.LP', FOR CD SCRIPT IN PARM DC08Z20Z,CHG FOR TST         
+//*         CDTEST=,         CAN USE DURING C:D TEST TO CALL TEST PARM          
+//*         NIWLIB=LP,       TDATA LIBS                                         
+//          GDG0=0                                                              
+//*         GDG1='+1'                                                           
+//*         NIWSITE=,                                                           
+//*         MSGCLS='*',                                                         
+//*          DUMP='D',                                                          
+//*         SKIPLOAD=0,      SET TO 1 TO SKIP BAN LOAD STEPS                    
+//*         SKIPDATE=0       SET TO 1 TO SKIP GET BILL DATES STEP               
+//*                                                                             
+//****************************************************************              
+//*  DUMMY STEP NEEDED FOR &SKIPLOAD IF SET TO 1 TO SKIP NEXT STEP              
+//****************************************************************              
+//S000DUM1 EXEC  PGM=IEFBR14,COND=(0,NE)                                00024000
+//DD1      DD  DSN=DC08&SITE..PFZ20.DUMMY,                                      
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//**********************************************************************        
+//*  PREP FOR LOADING NDM BAN FILE FROM GCP.                                    
+//*  -CREATE TEMP STAGING TABLE FOR BANS                                        
+//*  -CREATE TEMP TABLE FOR TRAILER/RECORD COUNTS                               
+//*  -RELEASE THE MLOAD/LOG FILE                                                
+//*                                                                             
+//*  IF NOT LOADING BANS SKIP THIS STEP                                         
+//**********************************************************************        
+//*S010REL  EXEC PGM=BTQMAIN,COND=(&SKIPLOAD,NE)                                
+//*STEPLIB  DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08Z20A),                           
+//*            DISP=SHR                                                         
+//*--------PARM CONTAINING THE NIW LOGON                                        
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//**********************************************************************        
+//* LOAD NDM BAN FILE FROM GCP/SCV                                              
+//* INTO A TEMP STAGING TABLE THAT ALLOWS DUPLICATE RECS.                       
+//* ALSO LOAD TRAILER REC INTO A DIFFERENT TABLE.                               
+//*                                                                             
+//* IF NOT LOADING BANS SKIP THIS STEP                                          
+//*                                                                             
+//* RESTART INSTRUCTIONS: IF THIS STEP FAILS, RESTART IN PREVIOUS               
+//*  STEP S010REL, NO BACKOUTS REQUIRED.                                        
+//**********************************************************************        
+//*                                                                             
+//*S015LOAD EXEC PGM=MLOAD,COND=(&SKIPLOAD,NE)                                  
+//*STEPLIB  DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08Z20B),                           
+//*            DISP=SHR                                                         
+//*                                                                             
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSOUT   DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*-------- LOAD DATASET                                                        
+//*INFILE   DD  DSN=DC08.XF.PFZ20.NDMBANS(&GDG0),                               
+//*            DISP=SHR                                                         
+//*                                                                             
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*                                                                             
+//**********************************************************************        
+//*  VERIFY BAN FILE LOADED IN PREVIOUS STEP.                                   
+//*  CHECK FOR 0 RECS; BAD TRAILER; REC COUNT <> TRAILER COUNT                  
+//*  IF GOOD, MOVE BANS FROM STAGING TO CTRL TABLE (ELIMINATE DUPS)             
+//*                                                                             
+//*  IF NOT LOADING BANS SKIP THIS STEP                                         
+//*                                                                             
+//*  RESTART INSTRUCTIONS:  CONTACT APPLICATION SUPPORT BEFORE RESTART          
+//**********************************************************************        
+//*S020CHKB EXEC PGM=BTQMAIN,COND=(&SKIPLOAD,NE)                                
+//*STEPLIB  DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08Z20C),                           
+//*            DISP=SHR                                                         
+//*--------PARM CONTAINING THE NIW LOGON                                        
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//**********************************************************************        
+//*  INSERT BILL DATES TO PROCESS INTO TMP CTRL TABLE.                          
+//*  SELECT DATES FROM ACAD THAT ARE > MAX DATE PROCESSED.                      
+//*  IF NO BILL DATES TO PROCESS INSERT A DUMMY REC FOR AUDIT PURPOSES          
+//*  AND TO POPULATE TABLES NEEDED TO EXPORT HEADER/TRAILER RECS.               
+//*                                                                             
+//*  IF DATES WERE INSERTED MANUALLY THEN SKIP THIS STEP.                       
+//*                                                                             
+//**********************************************************************        
+//*S030DATE EXEC PGM=BTQMAIN,COND=(&SKIPDATE,NE)                                
+//*STEPLIB  DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08Z20D),                           
+//*            DISP=SHR                                                         
+//*--------PARM CONTAINING THE NIW LOGON                                        
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//**********************************************************************        
+//*  PRODUCT: CREATE/POPULATE TMP TABLE                                         
+//**********************************************************************        
+//*S040PRD1 EXEC PGM=BTQMAIN,COND=(0,NE)                                        
+//*STEPLIB  DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08Z20E),                           
+//*            DISP=SHR                                                         
+//*--------PARM CONTAINING THE NIW LOGON                                        
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//**********************************************************************        
+//*   PRODUCT: EXPORT FROM TEMP TABLE                                           
+//**********************************************************************        
+//*                                                                             
+//*S050PRDX EXEC PGM=XPORT,COND=(0,NE)                                          
+//*STEPLIB  DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*            DISP=SHR                                                         
+//*                                                                             
+//*SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08Z20F),                           
+//*            DISP=SHR                                                         
+//*OFILE    DD  DSN=DC08&SITE..PFZ20.PRODUCT(&GDG1),                            
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(728,(50,20),RLSE),                                        
+//*            DCB=(LRECL=728,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//*            AVGREC=K                                                         
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSOUT   DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//**********************************************************************        
+//*  BILLING: CREATE/POPULATE TMP TABLE                                         
+//**********************************************************************        
+//*S060BIL1 EXEC PGM=BTQMAIN,COND=(0,NE)                                        
+//*STEPLIB  DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08Z20G),                           
+//*            DISP=SHR                                                         
+//*--------PARM CONTAINING THE NIW LOGON                                        
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//**********************************************************************        
+//*   BILLING: EXPORT FROM TEMP TABLE                                           
+//**********************************************************************        
+//*                                                                             
+//*S070BILX EXEC PGM=XPORT,COND=(0,NE)                                          
+//*STEPLIB  DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*            DISP=SHR                                                         
+//*                                                                             
+//*SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08Z20H),                           
+//*            DISP=SHR                                                         
+//*OFILE    DD  DSN=DC08&SITE..PFZ20.BILLING(&GDG1),                            
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(550,(100,20),RLSE),                                       
+//*            DCB=(LRECL=550,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//*            AVGREC=K                                                         
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSOUT   DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//**********************************************************************        
+//*  ACCOUNT: CREATE/POPULATE TMP TABLE                                         
+//**********************************************************************        
+//*S080ACT1 EXEC PGM=BTQMAIN,COND=(0,NE)                                        
+//*STEPLIB  DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08Z20I),                           
+//*            DISP=SHR                                                         
+//*--------PARM CONTAINING THE NIW LOGON                                        
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//**********************************************************************        
+//*   ACCOUNT: EXPORT FROM TEMP TABLE                                           
+//**********************************************************************        
+//*                                                                             
+//*S090ACTX EXEC PGM=XPORT,COND=(0,NE)                                          
+//*STEPLIB  DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*            DISP=SHR                                                         
+//*                                                                             
+//*SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08Z20J),                           
+//*            DISP=SHR                                                         
+//*OFILE    DD  DSN=DC08&SITE..PFZ20.ACCOUNT(&GDG1),                            
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(430,(100,20),RLSE),                                       
+//*            DCB=(LRECL=430,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//*            AVGREC=K                                                         
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSOUT   DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//**********************************************************************        
+//*  INSERT CURRENT BILL DATES, PROCESS_TS, REC COUNTS                          
+//*  INTO PERM DATE CTRL TABLE.                                                 
+//*  THE PERM TABLE CAN HOLD DUP BILL DATES (FOR RERUNS),                       
+//*  DUP BILL DATES WILL BE DISTINGUISHED BY THE PROCESS_TS                     
+//**********************************************************************        
+//*S100PERM EXEC PGM=BTQMAIN,COND=(0,NE)                                        
+//*STEPLIB  DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08Z20K),                           
+//*            DISP=SHR                                                         
+//*--------PARM CONTAINING THE NIW LOGON                                        
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//**************************************************************                
+//*   CREATE C:D PARM WITH TODAY'S DATE IN THE TO FILENAME                      
+//**************************************************************                
+//*---------------------------------------------------------------------        
+//*         DELETE PREVIOUS FILES                                               
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S300CDEL EXEC PGM=IEFBR14,COND=(0,NE)                                        
+//*DD1      DD  DSN=DC08&SITE..PFZ20.CDPARM&CDTEST,                             
+//*            DISP=(MOD,DELETE),                                               
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//*         CREATE C:D PARM                                                     
+//*                                                                             
+//* RESTART INSTRUCTIONS: IF THIS STEP FAILS, RESTART IN PREVIOUS               
+//*     STEP S300CDEL                                                           
+//*---------------------------------------------------------------------        
+//*S310CDPM EXEC PGM=XPORT,COND=(0,NE)                                          
+//*STEPLIB  DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*            DISP=SHR                                                         
+//*                                                                             
+//*SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08Z20Y),                           
+//*            DISP=SHR                                                         
+//*OFILE    DD  DSN=DC08&SITE..PFZ20.CDPARM&CDTEST,                             
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(80,(1,1),RLSE),                                           
+//*            DCB=(LRECL=80,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//*            AVGREC=K                                                         
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSOUT   DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//****************************************************************              
+//*  DUMMY STEP FOR C:D RESTART                                                 
+//****************************************************************              
+//*                                                                             
+//*S320CDUM EXEC  PGM=IEFBR14,COND=(0,NE)                               00024000
+//*DD1      DD  DSN=DC08&SITE..PFZ20.DUMMY,                                     
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*******************************************************************           
+//* C:D TRANSMIT FILE TO GCP/SCV USING PARM CREATED IN THIS JOB                 
+//*                                                                             
+//* WHEN TESTING, 2 THINGS HAVE TO BE CHANGED:                                  
+//* 1. THE &CDLIB CAN BE SET TO A PERSONAL PARMLIB FOR DC08Z20Z                 
+//*    THAT HAS THE TEST/DEV NODES FOR THE RECEIVING SERVERS.                   
+//* 2. THE SYSIN DATASET BELOW NEEDS TO BE CHANGED TO                           
+//*    POINT TO THE TEST FILES (DC08U). THE &CDTEST NODE CAN                    
+//*    BE USED TO POINT TO A DIFF DATASET FOR TESTING/RERUNS.                   
+//*                                                                             
+//* RESTART INSTRUCTIONS: IF THIS STEP FAILS, RESTART IN PREVIOUS               
+//*     STEP S320CDUM.                                                          
+//*******************************************************************           
+//*S330SEND EXEC SL12B00,COND=(0,NE),                                           
+//*           PRTOUT=&MSGCLS,                                                   
+//*           PRCSLIB=&CDLIB..PARMLIB                                           
+//*                                                                             
+//*S010.SYSIN DD  DSN=DC08&SITE..PFZ20.CDPARM&CDTEST,                           
+//*            DISP=SHR                                                         
+//*                                                                             
+//**********************************************************************00120004
+//*        DELETE REPORT DATASET                                                
+//**********************************************************************00120004
+//*                                                                             
+//*S400DRPT EXEC PGM=IEFBR14,COND=(0,NE)                                        
+//*                                                                             
+//*RPTSTAT  DD  DSN=DC08&SITE..PFZ20.RPTSTAT,                                   
+//*            DISP=(MOD,DELETE),                                               
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//**********************************************************************00120004
+//*        PRODUCE EMAIL SUMMARY REPORT                                         
+//*                                                                             
+//* RESTART INSTRUCTIONS: IF THIS STEP FAILS, RESTART IN PREVIOUS               
+//*     STEP S400DRPT.                                                          
+//**********************************************************************00120004
+//*                                                                             
+//*S410RPT  EXEC  PGM=BTQMAIN,COND=(0,NE)                               00024000
+//*                                                                     03267007
+//*STEPLIB  DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*--------PARM CONTAINING THE NIW LOGON                                        
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08Z20L),                           
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSOUT   DD  SYSOUT=&MSGCLS                                                  
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//*RPTOUT   DD  DSN=DC08&SITE..PFZ20.RPTSTAT,                                   
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(80,(1,1),RLSE),                                           
+//*            DCB=(LRECL=80,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//*            AVGREC=K                                                         
+//*                                                                             
+//**********************************************************************00120004
+//*        EMAIL REPORT TO SYSTEM SUPPORT STAFF                                 
+//**********************************************************************00120004
+//*                                                                             
+//*S420MRPT EXEC PGM=SN07OM3,COND=(0,NE),                                       
+//*            PARM=('CUID=DD:CUIDFILE',                                        
+//*            'F=WCO.DEV@ATT.COM',                                             
+//*            'DSN=DC08&SITE..PFZ20.RPTSTAT',                                  
+//*            'S=GCP/SCV DATA EXTRACT-DC08Z20D')                               
+//*                                                                             
+//*CUIDFILE DD  DSN=DC08&SITE..LU.PARMLIB(DC08Z20A),                            
+//*            DISP=SHR                                                         
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION                                  
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF            *         
+//*********************************************************************         
+//SMTSCON EXEC PROC=DWMTSCON,COND=(0,NE),                                       
+//   SOURCE='PFZ20',REGION1='PF',TABLE='TABL062',HLQ='DC08D',                   
+//   PARM1='MLOADHTN1NULL'                                                      
+//STEP01.LOADCARD DD DSN=D000.&PARMLIB..PARMLIB(DC08Z20B),DISP=SHR              
+//STEP02.SORTIN DD  DSN=DC08.XF.PFZ20.NDMBANS(&GDG0),DISP=SHR                   
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE                     *         
+//*********************************************************************         
+//SNOWCOPY EXEC PROC=MTSCON14,COND=(0,NE),                                      
+//   SOURCE='PFZ20',REGION1='PF',TABLE='TABL062',HLQ='DC08D'                    
+//*                                                                             
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION                                  
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF            *         
+//*********************************************************************         
+//SMTSCON EXEC PROC=DWMTSCON,COND=(0,NE),                                       
+//   SOURCE='PFZ20',REGION1='PF',TABLE='TABL063',HLQ='DC08D',                   
+//   PARM1='MLOADHTN1NULL'                                                      
+//STEP01.LOADCARD DD DSN=D000.&PARMLIB..PARMLIB(DC08Z20B),DISP=SHR              
+//STEP02.SORTIN DD  DSN=DC08.XF.PFZ20.NDMBANS(&GDG0),DISP=SHR                   
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE                     *         
+//*********************************************************************         
+//SNOWCOPY EXEC PROC=MTSCON14,COND=(0,NE),                                      
+//   SOURCE='PFZ20',REGION1='PF',TABLE='TABL063',HLQ='DC08D'                    
+//**********************************************************************        
+//*        END OF PROC DC08Z20                                                  
+//**********************************************************************        
+

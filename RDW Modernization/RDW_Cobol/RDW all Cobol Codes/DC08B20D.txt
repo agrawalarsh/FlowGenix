@@ -1,0 +1,1204 @@
+                                                                        11/18/94
+                                                                        DC08B20D
+                                                                           LV006
+00001  PROCESS NOCMPR2,NOFLAGMIG                                        11/18/94
+00002  IDENTIFICATION DIVISION.                                         DC08B20D
+00003  PROGRAM-ID.  DC08B20.                                               LV006
+00004  AUTHOR.  KEVIN M. GREIF.                                         DC08B20D
+00005  INSTALLATION.  BST.                                              DC08B20D
+00006  DATE-WRITTEN.  05 JULY 94.                                       DC08B20D
+00007  DATE-COMPILED.                                                   DC08B20D
+00008 ***************************************************************** DC08B20D
+00009 *                M O D I F I C A T I O N S                      * DC08B20D
+00010 ***************************************************************** DC08B20D
+00011 * 08/18/94 - 1)  ADDED LOGIC TO CORRECT INVALID DOI DATES       * DC08B20D
+00012 *            2)  ADDED LOGIC TO CORRECT INVALID LAST BILL DATES * DC08B20D
+00013 *            3)  REVISED BILLING NAME AND ADDRESS LOGIC TO CARRY* DC08B20D
+00014 *                BILLING NAME AND ADDRESS LINE 5 INSTEAD OF     * DC08B20D
+00015 *                PARSING IT INTO CITY, STATE AND ZIP            * DC08B20D
+00016 * 09/22/94 - 1)  RECOMPILED USING RELEASE 94.2 COPYLIBS         * DC08B20D
+00017 * 09/27/94 - 1)  ADDED LOGIC FOR PIC AND TBE ON THE USOC RECORDS* DC08B20D
+00018 *            2)  ADDED ZWC AND RESH TO THE ACCOUNT FID RECORDS  * DC08B20D
+00019 *            3)  ADDED ZLT, ZLM AND CAS TO THE USOC FID RECORDS * DC08B20D
+00020 *            4)  ADDED RES/BUS INDICATOR TO ALL RECORDS         * DC08B20D
+00021 *            5)  EXTRACT ALL ACCOUNTS (RES & BUS)               * DC08B20D
+00022 *            6)  ADDED CPNI INDICATORS TO ALL RECORDS           * DC08B20D
+00023 *            7)  ADDED SUPPRESSION INDICATORS TO ALL RECORDS    * DC08B20D
+00024 *            8)  ADDED BUSINESS UNIT INDICATOR TO ALL RECORDS   * DC08B20D
+00025 * 11/18/94 - 1)  ADDED LOGIC TO EXTRACT MCSR FID # 5390 - SPC   * DC08B20D
+00026 *                THE DATA FROM THIS FID IS USED TO POPULATE THE * DC08B20D
+00027 *                SUPPRESSION INDICATOR.                         * DC08B20D
+00028 ***************************************************************** DC08B20D
+00029  ENVIRONMENT DIVISION.                                            DC08B20D
+00030  CONFIGURATION SECTION.                                           DC08B20D
+00031  SOURCE-COMPUTER.  IBM-370.                                       DC08B20D
+00032  OBJECT-COMPUTER.  IBM-370.                                       DC08B20D
+00033  INPUT-OUTPUT SECTION.                                            DC08B20D
+00034  FILE-CONTROL.                                                    DC08B20D
+00035      SELECT DATA-BASE-UNLOAD    ASSIGN TO UT-S-INPUT.             DC08B20D
+00036      SELECT DATA-BASE-21-UNLOAD ASSIGN TO UT-S-INPUT21.           DC08B20D
+00037      SELECT ACCT-TBL-FILE       ASSIGN TO ACCTFILE.               DC08B20D
+00038      SELECT USOC-TBL-FILE       ASSIGN TO USFILE.                 DC08B20D
+00039      SELECT USOC-FID-TBL-FILE   ASSIGN TO USOCFID.                DC08B20D
+00040      SELECT MCSR-FID-TBL-FILE   ASSIGN TO MCSRFID.                DC08B20D
+00041      SELECT ADDR-TBL-FILE       ASSIGN TO ADDRFILE.               DC08B20D
+00042      SELECT CHARGES-TBL-FILE    ASSIGN TO CHRGFILE.               DC08B20D
+00043                                                              EJECTDC08B20D
+00044  DATA DIVISION.                                                   DC08B20D
+00045  FILE SECTION.                                                    DC08B20D
+00046                                                                   DC08B20D
+00047 ********************                                              DC08B20D
+00048 ********************                                              DC08B20D
+00049 *  CRIS DATA BASE  *                                              DC08B20D
+00050 ********************                                              DC08B20D
+00051 ********************                                              DC08B20D
+00052                                                                   DC08B20D
+00053  FD  DATA-BASE-UNLOAD                                             DC08B20D
+00054      RECORD IS VARYING IN SIZE FROM 1 TO 32752                    DC08B20D
+00055      DEPENDING ON UNLOAD-REC-LENGTH                               DC08B20D
+00056      LABEL RECORDS ARE STANDARD                                   DC08B20D
+00057      RECORDING IS V                                               DC08B20D
+00058      BLOCK CONTAINS 0 RECORDS.                                    DC08B20D
+00059                                                              SKIP3DC08B20D
+00060  01  UNLOAD-DB-RECORD.                                            DC08B20D
+00061      03  FILLER                        PIC X(8).                  DC08B20D
+00062      03  SEG-UL                        PIC X(6).                  DC08B20D
+00063          88 CRID-UL                    VALUE 'ID    '.            DC08B20D
+00064          88 CRCOMD-UL                  VALUE 'COMD  '.            DC08B20D
+00065          88 CRBILLPG-UL                VALUE 'BILLPG'.            DC08B20D
+00066          88 CRMDATA-UL                 VALUE 'MDATA '.            DC08B20D
+00067          88 CRLIST-UL                  VALUE 'LIST  '.            DC08B20D
+00068          88 CREQCXID-UL                VALUE 'EQCXID'.            DC08B20D
+00069          88 CRUSOC-UL                  VALUE 'USOC  '.            DC08B20D
+00070          88 CRMCSR-UL                  VALUE 'MCSR  '.            DC08B20D
+00071          88 CRDIRADV-UL                VALUE 'DIRADV'.            DC08B20D
+00072      03  FILLER                        PIC X(21).                 DC08B20D
+00073      03  NPA-NNX-UL                    PIC X(6).                  DC08B20D
+00074      03  REST-OF-REC-UL                PIC X(32711).              DC08B20D
+00075  01  UNLOAD-REC.                                                  DC08B20D
+00076      05  FILLER                        PIC X                      DC08B20D
+00077                                        OCCURS 32752 TIMES         DC08B20D
+00078                                        DEPENDING ON               DC08B20D
+00079                                        UNLOAD-REC-LENGTH.         DC08B20D
+00080                                                                   DC08B20D
+00081                                                              EJECTDC08B20D
+00082  FD  DATA-BASE-21-UNLOAD                                          DC08B20D
+00083      RECORD IS VARYING IN SIZE FROM 1 TO 32752                    DC08B20D
+00084      DEPENDING ON UNLOAD-21-REC-LENGTH                            DC08B20D
+00085      LABEL RECORDS ARE STANDARD                                   DC08B20D
+00086      RECORDING IS V                                               DC08B20D
+00087      BLOCK CONTAINS 0 RECORDS.                                    DC08B20D
+00088                                                              SKIP3DC08B20D
+00089  01  UNLOAD-21-RECORD.                                            DC08B20D
+00090      03  FILLER                        PIC X(8).                  DC08B20D
+00091      03  SEG-21                        PIC X(6).                  DC08B20D
+00092          88 CRID-21                    VALUE 'ID    '.            DC08B20D
+00093          88 CRCOMD-21                  VALUE 'COMD  '.            DC08B20D
+00094          88 CRBILLPG-21                VALUE 'BILLPG'.            DC08B20D
+00095          88 CRMDATA-21                 VALUE 'MDATA '.            DC08B20D
+00096          88 CRLIST-21                  VALUE 'LIST  '.            DC08B20D
+00097          88 CREQCXID-21                VALUE 'EQCXID'.            DC08B20D
+00098          88 CRUSOC-21                  VALUE 'USOC  '.            DC08B20D
+00099          88 CRMCSR-21                  VALUE 'MCSR  '.            DC08B20D
+00100          88 CRDIRADV-21                VALUE 'DIRADV'.            DC08B20D
+00101      03  FILLER                        PIC X(21).                 DC08B20D
+00102      03  NPA-NNX-21                    PIC X(6).                  DC08B20D
+00103      03  REST-OF-REC-21                PIC X(32711).              DC08B20D
+00104  01  UNLOAD-21-REC.                                               DC08B20D
+00105      05  FILLER                        PIC X                      DC08B20D
+00106                                        OCCURS 32752 TIMES         DC08B20D
+00107                                        DEPENDING ON               DC08B20D
+00108                                        UNLOAD-21-REC-LENGTH.      DC08B20D
+00109                                                                   DC08B20D
+00110                                                              EJECTDC08B20D
+00111 ************************                                          DC08B20D
+00112 ************************                                          DC08B20D
+00113 *   ACCOUNT TABLE FILE *                                          DC08B20D
+00114 ************************                                          DC08B20D
+00115 ************************                                          DC08B20D
+00116                                                                   DC08B20D
+00117  FD  ACCT-TBL-FILE                                                DC08B20D
+00118      LABEL RECORDS ARE STANDARD                                   DC08B20D
+00119      BLOCK CONTAINS 0 RECORDS                                     DC08B20D
+00120      DATA RECORDS ARE ACCOUNT-TBL-REC.                            DC08B20D
+00121                                                              SKIP3DC08B20D
+00122  01  ACCOUNT-TBL-REC.                                             DC08B20D
+00123      COPY DC08B201.                                               DC08B20D
+00124                                                              EJECTDC08B20D
+00125  FD  USOC-TBL-FILE                                                DC08B20D
+00126      LABEL RECORDS ARE STANDARD                                   DC08B20D
+00127      BLOCK CONTAINS 0 RECORDS                                     DC08B20D
+00128      DATA RECORDS ARE USOC-TBL-REC.                               DC08B20D
+00129                                                              SKIP3DC08B20D
+00130  01  USOC-TBL-REC.                                                DC08B20D
+00131      COPY DC08B202.                                               DC08B20D
+00132                                                              SKIP3DC08B20D
+00133  FD  USOC-FID-TBL-FILE                                            DC08B20D
+00134      LABEL RECORDS ARE STANDARD                                   DC08B20D
+00135      BLOCK CONTAINS 0 RECORDS                                     DC08B20D
+00136      DATA RECORDS ARE USOC-FID-TBL-REC.                           DC08B20D
+00137                                                              SKIP3DC08B20D
+00138  01  USOC-FID-TBL-REC.                                            DC08B20D
+00139      COPY DC08B203.                                               DC08B20D
+00140                                                              SKIP3DC08B20D
+00141  FD  MCSR-FID-TBL-FILE                                            DC08B20D
+00142      LABEL RECORDS ARE STANDARD                                   DC08B20D
+00143      BLOCK CONTAINS 0 RECORDS                                     DC08B20D
+00144      DATA RECORDS ARE MCSR-FID-TBL-REC.                           DC08B20D
+00145                                                              SKIP3DC08B20D
+00146  01  MCSR-FID-TBL-REC.                                            DC08B20D
+00147      COPY DC08B204.                                               DC08B20D
+00148                                                              SKIP3DC08B20D
+00149  FD  ADDR-TBL-FILE                                                DC08B20D
+00150      LABEL RECORDS ARE STANDARD                                   DC08B20D
+00151      BLOCK CONTAINS 0 RECORDS                                     DC08B20D
+00152      DATA RECORDS ARE ADDR-TBL-REC.                               DC08B20D
+00153                                                              SKIP3DC08B20D
+00154  01  ADDR-TBL-REC.                                                DC08B20D
+00155      COPY DC08B205.                                               DC08B20D
+00156                                                              SKIP3DC08B20D
+00157  FD  CHARGES-TBL-FILE                                             DC08B20D
+00158      LABEL RECORDS ARE STANDARD                                   DC08B20D
+00159      BLOCK CONTAINS 0 RECORDS                                     DC08B20D
+00160      DATA RECORDS ARE CHARGES-TBL-REC.                            DC08B20D
+00161                                                              SKIP3DC08B20D
+00162  01  CHARGES-TBL-REC.                                             DC08B20D
+00163      COPY DC08B206.                                               DC08B20D
+00164                                                              EJECTDC08B20D
+00165  WORKING-STORAGE SECTION.                                         DC08B20D
+00166  01  WS-MARKER                         PIC X(23) VALUE            DC08B20D
+00167                                        'WORKING STORAGE HERE***'. DC08B20D
+00168  01  SITE-RAO            PIC S9(3)    COMP.                       DC08B20D
+00169  01  DATE-WORK-1.                                                 DC08B20D
+00170      05  YEAR-WORK       PIC 9(2).                                DC08B20D
+00171      05  MONTH-WORK      PIC 9(2).                                DC08B20D
+00172      05  DAY-WORK        PIC 9(2).                                DC08B20D
+00173  01  DATE-WORK-2 REDEFINES DATE-WORK-1.                           DC08B20D
+00174      05  DATE-WORK       PIC 9(6).                                DC08B20D
+00175  01  WS-ESTABLISH-DATE-WORK.                                      DC08B20D
+00176      05  SEPARATE-DATE                 PIC 9(6) VALUE ZERO.       DC08B20D
+00177      05  SEPARATE-DATE-2 REDEFINES SEPARATE-DATE.                 DC08B20D
+00178          10  SEPARATE-DATE-YY          PIC 9(2).                  DC08B20D
+00179              88  LEAP-YEAR             VALUE 96                   DC08B20D
+00180                                              92                   DC08B20D
+00181                                              88                   DC08B20D
+00182                                              84                   DC08B20D
+00183                                              80                   DC08B20D
+00184                                              76                   DC08B20D
+00185                                              72                   DC08B20D
+00186                                              68                   DC08B20D
+00187                                              64                   DC08B20D
+00188                                              60                   DC08B20D
+00189                                              56                   DC08B20D
+00190                                              52                   DC08B20D
+00191                                              48                   DC08B20D
+00192                                              44                   DC08B20D
+00193                                              40.                  DC08B20D
+00194          10  SEPARATE-DATE-MM          PIC 9(2).                  DC08B20D
+00195              88  MONTH-31              VALUE 01                   DC08B20D
+00196                                              03                   DC08B20D
+00197                                              05                   DC08B20D
+00198                                              07                   DC08B20D
+00199                                              08                   DC08B20D
+00200                                              10                   DC08B20D
+00201                                              12.                  DC08B20D
+00202              88  MONTH-30              VALUE 04                   DC08B20D
+00203                                              06                   DC08B20D
+00204                                              09                   DC08B20D
+00205                                              11.                  DC08B20D
+00206              88  MONTH-28              VALUE 02.                  DC08B20D
+00207          10  SEPARATE-DATE-DD          PIC 9(2).                  DC08B20D
+00208  01  SN01APD                           PIC X(8)  VALUE 'SN01APD '.DC08B20D
+00209  01  SN01APD-AREA.                                                DC08B20D
+00210      COPY SN01APD.                                                DC08B20D
+00211                                                                   DC08B20D
+00212  01  HOLD-ACCT.                                                   DC08B20D
+00213      05  HOLD-ACCT-NPA-NUM             PIC X(3)   VALUE SPACES.   DC08B20D
+00214      05  HOLD-ACCT-NXX-NUM             PIC X(3)   VALUE SPACES.   DC08B20D
+00215      05  HOLD-ACCT-LINE-NUM            PIC X(4)   VALUE SPACES.   DC08B20D
+00216      05  HOLD-ACCT-CUST-CODE           PIC X(3)   VALUE SPACES.   DC08B20D
+00217  01  HOLD-EQ-SVC-CODE                  PIC X(3)   VALUE SPACES.   DC08B20D
+00218  01  WS-USOC-SEQ-NUMBER                PIC 9(7)  VALUE ZERO.      DC08B20D
+00219  01  ACCEPTED-ACCT-TYPE-DATA           PIC X.                     DC08B20D
+00220      88 ACCEPTED-ACCT-TYPE             VALUE ' ' 'N' '*' 'E'.     DC08B20D
+00221  01  HOLD-RES-BUS-IND                  PIC X VALUE SPACES.        DC08B20D
+00222  01  HOLD-BUS-UNIT-IND                 PIC X(3) VALUE SPACES.     DC08B20D
+00223  01  HOLD-CPNI-CPE                     PIC X VALUE SPACES.        DC08B20D
+00224  01  HOLD-CPNI-ESP                     PIC X VALUE SPACES.        DC08B20D
+00225  01  HOLD-CPNI-GEN                     PIC X VALUE SPACES.        DC08B20D
+00226  01  HOLD-CPNI-LTR                     PIC X VALUE SPACES.        DC08B20D
+00227  01  HOLD-CPNI-MCH                     PIC X VALUE SPACES.        DC08B20D
+00228  01  HOLD-SUPPRESSION-IND              PIC X VALUE SPACES.        DC08B20D
+00229  01  EXTRACT-DATE-GROUP.                                          DC08B20D
+00230      05  EXTRACT-DATE                  PIC S9(6) COMP.            DC08B20D
+00231  01  ONE                               PIC S9(5) COMP SYNC        DC08B20D
+00232                                        VALUE +1.                  DC08B20D
+00233  01  UNLOAD-REC-LENGTH                 PIC 9(4) COMP.             DC08B20D
+00234  01  UNLOAD-21-REC-LENGTH              PIC 9(4) COMP.             DC08B20D
+00235  01  ONE-CON                           PIC S9(5) COMP VALUE +1.   DC08B20D
+00236  01  PACKED-ONE                        PIC S9(1) COMP-3 VALUE +1. DC08B20D
+00237  01  PACKED-ZERO                       PIC S9(1) COMP-3 VALUE +0. DC08B20D
+00238  01  BAD-EXPAND-CODE                   PIC S9(5) COMP SYNC.       DC08B20D
+00239  01  ERROR-CODE                        PIC X.                     DC08B20D
+00240  01  SN01AAB                           PIC X(8)  VALUE 'SN01AAB '.DC08B20D
+00241  01  SN01A60                           PIC X(8)  VALUE 'SN01A60 '.DC08B20D
+00242  01  FID-LENGTH                        PIC S9(4) COMP.            DC08B20D
+00243  01  SLASH-POS                         PIC S9(4) COMP.            DC08B20D
+00244  01  FID-POS                           PIC S9(4) COMP.            DC08B20D
+00245  01  FID-DATA-POS                      PIC S9(4) COMP.            DC08B20D
+00246  01  FID-DATA-LENGTH                   PIC S9(4) COMP.            DC08B20D
+00247  01  ACTION-CODE                       PIC X     VALUE 'G'.       DC08B20D
+00248  01  FID-FINDER-VERSION                PIC XX    VALUE '24'.      DC08B20D
+00249  01  FID-FINDER-BUFFER-01              PIC X(9000).               DC08B20D
+00250  01  FID-FINDER-BUFFER-02              PIC X(9000).               DC08B20D
+00251  01  EXPAND                            PIC X(8)  VALUE 'R000XPND'.DC08B20D
+00252  01  DB-VERSION                        PIC X(8)  VALUE 'R94.2   '.DC08B20D
+00253  01  WS-SSN.                                                      DC08B20D
+00254      15  WS-SSN-3                      PIC X(03).                 DC08B20D
+00255      15  WS-SSN-2                      PIC X(02).                 DC08B20D
+00256      15  WS-SSN-4                      PIC X(04).                 DC08B20D
+00257  01  ERROR-FID                         PIC X(4)  VALUE SPACES.    DC08B20D
+00258  01  WRITE-ACCOUNT-IND                 PIC X     VALUE 'N'.       DC08B20D
+00259  01  WRITE-USOC-IND-1                  PIC X     VALUE 'N'.       DC08B20D
+00260  01  UNLOAD-DB-PROCESS-IND             PIC X     VALUE 'N'.       DC08B20D
+00261      88  UNLOAD-DB-PROCESS                       VALUE 'Y'.       DC08B20D
+00262  01  UNLOAD-21-PROCESS-IND             PIC X     VALUE 'N'.       DC08B20D
+00263      88  UNLOAD-21-PROCESS                       VALUE 'Y'.       DC08B20D
+00264  01  ALL-RECS-PROCESSED-IND            PIC X     VALUE 'N'.       DC08B20D
+00265      88 ALL-RECS-PROCESSED                       VALUE 'Y'.       DC08B20D
+00266      88 NOT-ALL-RECS-PROCESSED                   VALUE 'N'.       DC08B20D
+00267  01  BOTH-CRIDS-FOUND-IND              PIC X     VALUE 'N'.       DC08B20D
+00268      88 BOTH-CRIDS-FOUND                         VALUE 'Y'.       DC08B20D
+00269  01  UNLOAD-DB-EOF-IND                 PIC X     VALUE 'N'.       DC08B20D
+00270      88 UNLOAD-DB-EOF                            VALUE 'Y'.       DC08B20D
+00271  01  UNLOAD-21-EOF-IND                 PIC X     VALUE 'N'.       DC08B20D
+00272      88 UNLOAD-21-EOF                            VALUE 'Y'.       DC08B20D
+00273  01  FIRST-CRBILLPG-IND                PIC X     VALUE 'Y'.       DC08B20D
+00274      88  FIRST-CRBILLPG                          VALUE 'Y'.       DC08B20D
+00275  01  CRBILLPG-COUNTER                  PIC 9     VALUE ZERO.      DC08B20D
+00276  01  FIRST-LIVE-ACCOUNT-IND            PIC X     VALUE 'Y'.       DC08B20D
+00277      88  NOT-FIRST-LIVE-ACCOUNT                  VALUE 'N'.       DC08B20D
+00278  01  FID-ERRORS-FOUND-IND              PIC X     VALUE '0'.       DC08B20D
+00279      88  FID-ERRORS-FOUND                        VALUE '1'.       DC08B20D
+00280  01  BNA-INDEX-IN                      PIC S9    COMP SYNC.       DC08B20D
+00281  01  ABEND-CODE-901                    PIC S9(9) COMP VALUE +901. DC08B20D
+00282  01  ABEND-CODE-902                    PIC S9(9) COMP VALUE +902. DC08B20D
+00283  01  ABEND-CODE-903                    PIC S9(9) COMP VALUE +903. DC08B20D
+00284  01  ABEND-CODE-904                    PIC S9(9) COMP VALUE +904. DC08B20D
+00285  01  ABEND-CODE-905                    PIC S9(9) COMP VALUE +905. DC08B20D
+00286  01  ABEND-CODE-906                    PIC S9(9) COMP VALUE +906. DC08B20D
+00287  01  ABEND-CODE-907                    PIC S9(9) COMP VALUE +907. DC08B20D
+00288  01  ABEND-CODE-908                    PIC S9(9) COMP VALUE +908. DC08B20D
+00289  01  ABEND-CODE-909                    PIC S9(9) COMP VALUE +909. DC08B20D
+00290  01  ABEND-CODE-910                    PIC S9(9) COMP VALUE +910. DC08B20D
+00291  01  ABEND-CODE-911                    PIC S9(9) COMP VALUE +911. DC08B20D
+00292  01  ABEND-CODE-912                    PIC S9(9) COMP VALUE +912. DC08B20D
+00293  01  ABEND-CODE-913                    PIC S9(9) COMP VALUE +913. DC08B20D
+00294  01  ABEND-CODE-914                    PIC S9(9) COMP VALUE +914. DC08B20D
+00295  01  ABEND-CODE-915                    PIC S9(9) COMP VALUE +915. DC08B20D
+00296  01  ABEND-RETURN-CODE                 PIC S9(9) COMP VALUE +0.   DC08B20D
+00297  01  HOLD-RETURN-CODE                  PIC S9(9) COMP VALUE +0.   DC08B20D
+00298  01  SEG-LENGTH                    PIC S9(4) COMP      VALUE +0.  DC08B20D
+00299  01  VARIABLE-LISTING.                                            DC08B20D
+00300      05  VARIABLE-LIST-CHAR            PIC X                      DC08B20D
+00301                                        OCCURS 0 TO 1000 TIMES     DC08B20D
+00302                                        DEPENDING ON SEG-LENGTH.   DC08B20D
+00303  01  FILLER                            PIC X(20) VALUE            DC08B20D
+00304                                       'CRID-REC-START'.           DC08B20D
+00305                                                              EJECTDC08B20D
+00306  01  PROCESS-REC-AREA                  PIC X(32752).              DC08B20D
+00307                                                              SKIP3DC08B20D
+00308 *******************                                               DC08B20D
+00309 * SUPER FID FINDER WORK AREA                                      DC08B20D
+00310 *******************                                               DC08B20D
+00311  01  FID-FINDER-REC REDEFINES PROCESS-REC-AREA.                   DC08B20D
+00312      05  FILLER                        PIC X(35).                 DC08B20D
+00313      05  FID-INFO                      PIC X(32717).              DC08B20D
+00314                                                              SKIP3DC08B20D
+00315 *******************                                               DC08B20D
+00316 * C R I D                                                         DC08B20D
+00317 *******************                                               DC08B20D
+00318  01  CRID-REC REDEFINES PROCESS-REC-AREA.                         DC08B20D
+00319      05  FILLER                        PIC X(8).                  DC08B20D
+00320      05  SEG                           PIC X(6).                  DC08B20D
+00321          88 CRID                       VALUE 'ID    '.            DC08B20D
+00322          88 CRCOMD                     VALUE 'COMD  '.            DC08B20D
+00323          88 CRBILLPG                   VALUE 'BILLPG'.            DC08B20D
+00324          88 CRMDATA                    VALUE 'MDATA '.            DC08B20D
+00325          88 CRLIST                     VALUE 'LIST  '.            DC08B20D
+00326          88 CREQCXID                   VALUE 'EQCXID'.            DC08B20D
+00327          88 CRUSOC                     VALUE 'USOC  '.            DC08B20D
+00328          88 CRMCSR                     VALUE 'MCSR  '.            DC08B20D
+00329          88 CRDIRADV                   VALUE 'DIRADV'.            DC08B20D
+00330          88 CRBTREV                    VALUE 'BTREV '.            DC08B20D
+00331      05  FILLER                        PIC X(21).                 DC08B20D
+00332      COPY RF01A000 REPLACING 'R94.2' BY ====.                     DC08B20D
+00333                                                              EJECTDC08B20D
+00334 ********************                                              DC08B20D
+00335 * C R C O M D                                                     DC08B20D
+00336 *******************                                               DC08B20D
+00337  01  CRCOMD-REC REDEFINES PROCESS-REC-AREA.                       DC08B20D
+00338      05  FILLER                        PIC X(35).                 DC08B20D
+00339      COPY RF01A001 REPLACING 'R94.2' BY ====.                     DC08B20D
+00340                                                              EJECTDC08B20D
+00341 *******************                                               DC08B20D
+00342 * C R E Q C X I D                                                 DC08B20D
+00343 *******************                                               DC08B20D
+00344  01  CREQCXID-REC REDEFINES PROCESS-REC-AREA.                     DC08B20D
+00345      05  FILLER                        PIC X(35).                 DC08B20D
+00346      COPY RF01A016 REPLACING 'R94.2' BY ====.                     DC08B20D
+00347                                                              EJECTDC08B20D
+00348 ***************************                                       DC08B20D
+00349 *W O R K I N G  T A B L E S                                       DC08B20D
+00350 ***************************                                       DC08B20D
+00351                                                              SKIP3DC08B20D
+00352 *******************                                               DC08B20D
+00353 *******************                                               DC08B20D
+00354 * E X P A N D E D                                                 DC08B20D
+00355 * A C C O U N T                                                   DC08B20D
+00356 * R E C O R D                                                     DC08B20D
+00357 *******************                                               DC08B20D
+00358 *******************                                               DC08B20D
+00359  01  EXPANDED-RECORD-STORAGE-AREA.                                DC08B20D
+00360      05  FILLER                        PIC X(2).                  DC08B20D
+00361      05  EXPANDED-ACCOUNT-RECORD       PIC X(32752).              DC08B20D
+00362                                                              EJECTDC08B20D
+00363 *******************                                               DC08B20D
+00364 *******************                                               DC08B20D
+00365  01  FID-FIND-EXPAND-REC REDEFINES EXPANDED-RECORD-STORAGE-AREA.  DC08B20D
+00366      05  FILLER                        PIC X(35).                 DC08B20D
+00367      05  FID-INFO-EXPAND               PIC X(32717).              DC08B20D
+00368                                                              EJECTDC08B20D
+00369 *******************                                               DC08B20D
+00370 * C R M D A T A                                                   DC08B20D
+00371 *******************                                               DC08B20D
+00372  01  CRMDATA-REC REDEFINES EXPANDED-RECORD-STORAGE-AREA.          DC08B20D
+00373      05  FILLER                        PIC X(35).                 DC08B20D
+00374      COPY RF01A008 REPLACING 'R94.2' BY ====.                     DC08B20D
+00375                                                              EJECTDC08B20D
+00376 *******************                                               DC08B20D
+00377 * C R L I S T                                                     DC08B20D
+00378 *******************                                               DC08B20D
+00379  01  CRLIST-REC REDEFINES EXPANDED-RECORD-STORAGE-AREA.           DC08B20D
+00380      05  FILLER                        PIC X(35).                 DC08B20D
+00381      COPY RF01A009 REPLACING 'R94.2' BY ====.                     DC08B20D
+00382                                                              EJECTDC08B20D
+00383 *******************                                               DC08B20D
+00384 * C R M S C R                                                     DC08B20D
+00385 *******************                                               DC08B20D
+00386  01  CRMCSR-REC REDEFINES EXPANDED-RECORD-STORAGE-AREA.           DC08B20D
+00387      05  FILLER                    PIC X(35).                     DC08B20D
+00388      COPY RF01A010 REPLACING 'R94.2' BY ====.                     DC08B20D
+00389      05  CPNI-DATA REDEFINES CSR-DATA.                            DC08B20D
+00390          10  CPNI-FID              PIC X(03).                     DC08B20D
+00391          10  CPNI-SPACE            PIC X(01).                     DC08B20D
+00392          10  CPNI-FID-IND          PIC X(01).                     DC08B20D
+00393          10  CPNI-DATE-SPACE       PIC X(01).                     DC08B20D
+00394          10  CPNI-FID-DATE-MM      PIC X(02).                     DC08B20D
+00395          10  CPNI-FID-DATE-HP-1    PIC X(01).                     DC08B20D
+00396          10  CPNI-FID-DATE-DD      PIC X(02).                     DC08B20D
+00397          10  CPNI-FID-DATE-HP-1    PIC X(01).                     DC08B20D
+00398          10  CPNI-FID-DATE-YY      PIC X(02).                     DC08B20D
+00399                                                              EJECTDC08B20D
+00400 *******************                                               DC08B20D
+00401 * C R U S O C                                                     DC08B20D
+00402 *******************                                               DC08B20D
+00403  01  CRUSOC-REC REDEFINES EXPANDED-RECORD-STORAGE-AREA.           DC08B20D
+00404      02  FILLER                        PIC X(35).                 DC08B20D
+00405      02  CRUSOC-MINUS-PREFIX.                                     DC08B20D
+00406      COPY RF01A018 REPLACING 'R94.2' BY ====.                     DC08B20D
+00407 *******************                                               DC08B20D
+00408 * F I D  D A T A                                                  DC08B20D
+00409 *******************                                               DC08B20D
+00410  01  FILLER                   PIC X(9) VALUE 'FID DATA'.          DC08B20D
+00411  01  FID-CONSTANTS.                                               DC08B20D
+00412      05  GU                  PIC X(4)  VALUE 'GU  '.              DC08B20D
+00413      05  RA08SRTA            PIC X(8)  VALUE 'RA08SRTA'.          DC08B20D
+00414      05  RA08SSFF            PIC X(8)  VALUE 'RA08SSFF'.          DC08B20D
+00415                                                              SKIP2DC08B20D
+00416  01  FIDCB-CRUSOC.                                                DC08B20D
+00417      COPY RA08AFCB REPLACING 'FIDCB' BY ==MYFIDCB==.              DC08B20D
+00418                                                              EJECTDC08B20D
+00419  01  ZLL-FSA.                                                     DC08B20D
+00420      COPY RA08AFSA REPLACING 'FID' BY ==ZLL-FID==                 DC08B20D
+00421                              'LLL' BY ==12==.                     DC08B20D
+00422  01  ZLT-FSA.                                                     DC08B20D
+00423      COPY RA08AFSA REPLACING 'FID' BY ==ZLT-FID==                 DC08B20D
+00424                              'LLL' BY ==01==.                     DC08B20D
+00425  01  ZLM-FSA.                                                     DC08B20D
+00426      COPY RA08AFSA REPLACING 'FID' BY ==ZLM-FID==                 DC08B20D
+00427                              'LLL' BY ==01==.                     DC08B20D
+00428  01  CAS-FSA.                                                     DC08B20D
+00429      COPY RA08AFSA REPLACING 'FID' BY ==CAS-FID==                 DC08B20D
+00430                              'LLL' BY ==19==.                     DC08B20D
+00431  01  TN-FSA.                                                      DC08B20D
+00432      COPY RA08AFSA REPLACING 'FID' BY ==TN-FID==                  DC08B20D
+00433                              'LLL' BY ==12==.                     DC08B20D
+00434  01  TRAK-FSA.                                                    DC08B20D
+00435      COPY RA08AFSA REPLACING 'FID' BY ==TRAK-FID==                DC08B20D
+00436                              'LLL' BY ==15==.                     DC08B20D
+00437                                                              SKIP1DC08B20D
+00438  LINKAGE SECTION.                                                 DC08B20D
+00439  01  PARM-DATA.                                                   DC08B20D
+00440      05  PARM-LENGTH         PIC 9(4) COMP.                       DC08B20D
+00441      05  UNLOAD-SITE         PIC X.                               DC08B20D
+00442  PROCEDURE DIVISION USING PARM-DATA.                              DC08B20D
+00443  MAINLINE.                                                        DC08B20D
+00444 *---------                                                        DC08B20D
+00445      IF UNLOAD-SITE NOT EQUAL ZERO                                DC08B20D
+00446          PERFORM 000000-HOUSEKEEPING                              DC08B20D
+00447                                                              SKIP1DC08B20D
+00448          PERFORM 100000-GET-CRID                                  DC08B20D
+00449              UNTIL ALL-RECS-PROCESSED                             DC08B20D
+00450                                                              SKIP1DC08B20D
+00451          PERFORM 200000-CLOSE                                     DC08B20D
+00452      END-IF.                                                      DC08B20D
+00453                                                              SKIP1DC08B20D
+00454      STOP RUN.                                                    DC08B20D
+00455                                                              EJECTDC08B20D
+00456  000000-HOUSEKEEPING.                                             DC08B20D
+00457 *--------------------                                             DC08B20D
+00458      OPEN INPUT DATA-BASE-UNLOAD                                  DC08B20D
+00459                 DATA-BASE-21-UNLOAD                               DC08B20D
+00460           OUTPUT ACCT-TBL-FILE                                    DC08B20D
+00461                  USOC-TBL-FILE                                    DC08B20D
+00462                  USOC-FID-TBL-FILE                                DC08B20D
+00463                  MCSR-FID-TBL-FILE                                DC08B20D
+00464                  ADDR-TBL-FILE                                    DC08B20D
+00465                  CHARGES-TBL-FILE.                                DC08B20D
+00466                                                              SKIP1DC08B20D
+00467      ACCEPT DATE-WORK FROM DATE.                                  DC08B20D
+00468      EVALUATE TRUE                                                DC08B20D
+00469         WHEN MONTH-WORK = '01' AND DAY-WORK LESS THAN '21'        DC08B20D
+00470             MOVE '01' TO MONTH-WORK                               DC08B20D
+00471         WHEN MONTH-WORK = '01' AND DAY-WORK GREATER THAN '20'     DC08B20D
+00472             MOVE '02' TO MONTH-WORK                               DC08B20D
+00473         WHEN MONTH-WORK = '02' AND DAY-WORK LESS THAN '21'        DC08B20D
+00474             MOVE '02' TO MONTH-WORK                               DC08B20D
+00475         WHEN MONTH-WORK = '02' AND DAY-WORK GREATER THAN '20'     DC08B20D
+00476             MOVE '03' TO MONTH-WORK                               DC08B20D
+00477         WHEN MONTH-WORK = '03' AND DAY-WORK LESS THAN '21'        DC08B20D
+00478             MOVE '03' TO MONTH-WORK                               DC08B20D
+00479         WHEN MONTH-WORK = '03' AND DAY-WORK GREATER THAN '20'     DC08B20D
+00480             MOVE '04' TO MONTH-WORK                               DC08B20D
+00481         WHEN MONTH-WORK = '04' AND DAY-WORK LESS THAN '21'        DC08B20D
+00482             MOVE '04' TO MONTH-WORK                               DC08B20D
+00483         WHEN MONTH-WORK = '04' AND DAY-WORK GREATER THAN '20'     DC08B20D
+00484             MOVE '05' TO MONTH-WORK                               DC08B20D
+00485         WHEN MONTH-WORK = '05' AND DAY-WORK LESS THAN '21'        DC08B20D
+00486             MOVE '05' TO MONTH-WORK                               DC08B20D
+00487         WHEN MONTH-WORK = '05' AND DAY-WORK GREATER THAN '20'     DC08B20D
+00488             MOVE '06' TO MONTH-WORK                               DC08B20D
+00489         WHEN MONTH-WORK = '06' AND DAY-WORK LESS THAN '21'        DC08B20D
+00490             MOVE '06' TO MONTH-WORK                               DC08B20D
+00491         WHEN MONTH-WORK = '06' AND DAY-WORK GREATER THAN '20'     DC08B20D
+00492             MOVE '07' TO MONTH-WORK                               DC08B20D
+00493         WHEN MONTH-WORK = '07' AND DAY-WORK LESS THAN '21'        DC08B20D
+00494             MOVE '07' TO MONTH-WORK                               DC08B20D
+00495         WHEN MONTH-WORK = '07' AND DAY-WORK GREATER THAN '20'     DC08B20D
+00496             MOVE '08' TO MONTH-WORK                               DC08B20D
+00497         WHEN MONTH-WORK = '08' AND DAY-WORK LESS THAN '21'        DC08B20D
+00498             MOVE '08' TO MONTH-WORK                               DC08B20D
+00499         WHEN MONTH-WORK = '08' AND DAY-WORK GREATER THAN '20'     DC08B20D
+00500             MOVE '09' TO MONTH-WORK                               DC08B20D
+00501         WHEN MONTH-WORK = '09' AND DAY-WORK LESS THAN '21'        DC08B20D
+00502             MOVE '09' TO MONTH-WORK                               DC08B20D
+00503         WHEN MONTH-WORK = '09' AND DAY-WORK GREATER THAN '20'     DC08B20D
+00504             MOVE '10' TO MONTH-WORK                               DC08B20D
+00505         WHEN MONTH-WORK = '10' AND DAY-WORK LESS THAN '21'        DC08B20D
+00506             MOVE '10' TO MONTH-WORK                               DC08B20D
+00507         WHEN MONTH-WORK = '10' AND DAY-WORK GREATER THAN '20'     DC08B20D
+00508             MOVE '11' TO MONTH-WORK                               DC08B20D
+00509         WHEN MONTH-WORK = '11' AND DAY-WORK LESS THAN '21'        DC08B20D
+00510             MOVE '11' TO MONTH-WORK                               DC08B20D
+00511         WHEN MONTH-WORK = '11' AND DAY-WORK GREATER THAN '20'     DC08B20D
+00512             MOVE '12' TO MONTH-WORK                               DC08B20D
+00513         WHEN MONTH-WORK = '12' AND DAY-WORK LESS THAN '21'        DC08B20D
+00514             MOVE '12' TO MONTH-WORK                               DC08B20D
+00515         WHEN MONTH-WORK = '12' AND DAY-WORK GREATER THAN '20'     DC08B20D
+00516             MOVE '01' TO MONTH-WORK                               DC08B20D
+00517             ADD 1 TO YEAR-WORK                                    DC08B20D
+00518      END-EVALUATE.                                                DC08B20D
+00519      MOVE '01' TO DAY-WORK.                                       DC08B20D
+00520      MOVE DATE-WORK TO EXTRACT-DATE.                              DC08B20D
+00521      CALL SN01APD USING SN01APD-AREA.                             DC08B20D
+00522      EVALUATE TRUE                                                DC08B20D
+00523          WHEN PD-STATE-SITE-CODE = '11'                           DC08B20D
+00524              MOVE +54       TO SITE-RAO                           DC08B20D
+00525          WHEN PD-STATE-SITE-CODE = '41'                           DC08B20D
+00526              MOVE +48       TO SITE-RAO                           DC08B20D
+00527          WHEN PD-STATE-SITE-CODE = '51'                           DC08B20D
+00528              MOVE +46       TO SITE-RAO                           DC08B20D
+00529          WHEN PD-STATE-SITE-CODE = '61'                           DC08B20D
+00530              MOVE +59       TO SITE-RAO                           DC08B20D
+00531          WHEN PD-STATE-SITE-CODE = '91'                           DC08B20D
+00532              MOVE +47       TO SITE-RAO                           DC08B20D
+00533          WHEN PD-STATE-SITE-CODE = '22'                           DC08B20D
+00534              MOVE +56       TO SITE-RAO                           DC08B20D
+00535          WHEN PD-STATE-SITE-CODE = '23'                           DC08B20D
+00536              MOVE +44       TO SITE-RAO                           DC08B20D
+00537          WHEN PD-STATE-SITE-CODE = '24'                           DC08B20D
+00538              MOVE +180      TO SITE-RAO                           DC08B20D
+00539          WHEN PD-STATE-SITE-CODE = '31'                           DC08B20D
+00540              MOVE +35       TO SITE-RAO                           DC08B20D
+00541          WHEN PD-STATE-SITE-CODE = '32'                           DC08B20D
+00542              MOVE +63       TO SITE-RAO                           DC08B20D
+00543          WHEN PD-STATE-SITE-CODE = '71'                           DC08B20D
+00544              MOVE +36       TO SITE-RAO                           DC08B20D
+00545          WHEN PD-STATE-SITE-CODE = '81'                           DC08B20D
+00546              MOVE +189      TO SITE-RAO                           DC08B20D
+00547          WHEN OTHER                                               DC08B20D
+00548              MOVE ZERO      TO SITE-RAO                           DC08B20D
+00549      END-EVALUATE.                                                DC08B20D
+00550      CALL RA08SRTA USING FID-INFO MYFIDCB-CRID-POINTER.           DC08B20D
+00551      CALL RA08SRTA USING FID-INFO MYFIDCB-CRCOMD-POINTER.         DC08B20D
+00552      CALL RA08SRTA USING FID-INFO-EXPAND MYFIDCB-CRMDATA-POINTER. DC08B20D
+00553      CALL RA08SRTA USING FID-INFO MYFIDCB-CREQCXID-POINTER.       DC08B20D
+00554      CALL RA08SRTA USING FID-INFO-EXPAND MYFIDCB-CRUSOC-POINTER.  DC08B20D
+00555      SET MYFIDCB-VERSION-R23 TO TRUE.                             DC08B20D
+00556                                                              SKIP1DC08B20D
+00557      PERFORM 007000-FIND-FIRST-CRID-RECS                          DC08B20D
+00558          UNTIL BOTH-CRIDS-FOUND OR                                DC08B20D
+00559          UNLOAD-DB-EOF          OR                                DC08B20D
+00560          UNLOAD-21-EOF.                                           DC08B20D
+00561                                                              EJECTDC08B20D
+00562  007000-FIND-FIRST-CRID-RECS.                                     DC08B20D
+00563 *----------------------------                                     DC08B20D
+00564 *                              /* THE PURPOSE OF THIS PARAGRAPH   DC08B20D
+00565 *                                 IS TO POSITION BOTH THE         DC08B20D
+00566 *                                 DATA BASE UNLOAD FILE AND       DC08B20D
+00567 *                                 DATA BASE 21 UNLOAD FILE ARE    DC08B20D
+00568 *                                 POSITIONED TO THE FIRST CRID    DC08B20D
+00569 *                                 RECORDS.                     /* DC08B20D
+00570      IF CRID-21                                                   DC08B20D
+00571          IF CRID-UL                                               DC08B20D
+00572              MOVE 'Y' TO BOTH-CRIDS-FOUND-IND                     DC08B20D
+00573          ELSE                                                     DC08B20D
+00574              NEXT SENTENCE                                        DC08B20D
+00575      ELSE                                                         DC08B20D
+00576          READ DATA-BASE-21-UNLOAD                                 DC08B20D
+00577              AT END PERFORM 007100-DB-21-EOF-ABEND.               DC08B20D
+00578      IF CRID-UL                                                   DC08B20D
+00579          IF CRID-21                                               DC08B20D
+00580              MOVE 'Y' TO BOTH-CRIDS-FOUND-IND                     DC08B20D
+00581          ELSE                                                     DC08B20D
+00582              NEXT SENTENCE                                        DC08B20D
+00583      ELSE                                                         DC08B20D
+00584          READ DATA-BASE-UNLOAD                                    DC08B20D
+00585              AT END PERFORM 007200-DB-EOF-ABEND.                  DC08B20D
+00586                                                              SKIP1DC08B20D
+00587      IF BOTH-CRIDS-FOUND                                          DC08B20D
+00588          IF NPA-NNX-21 > NPA-NNX-UL                               DC08B20D
+00589              MOVE 'Y' TO UNLOAD-DB-PROCESS-IND                    DC08B20D
+00590              MOVE 'N' TO UNLOAD-21-PROCESS-IND                    DC08B20D
+00591              MOVE UNLOAD-REC TO PROCESS-REC-AREA                  DC08B20D
+00592          ELSE                                                     DC08B20D
+00593              MOVE 'Y' TO UNLOAD-21-PROCESS-IND                    DC08B20D
+00594              MOVE 'N' TO UNLOAD-DB-PROCESS-IND                    DC08B20D
+00595              MOVE UNLOAD-21-REC TO PROCESS-REC-AREA.              DC08B20D
+00596                                                              SKIP3DC08B20D
+00597  007100-DB-21-EOF-ABEND.                                          DC08B20D
+00598 *-----------------------                                          DC08B20D
+00599      DISPLAY '*******************************************'        DC08B20D
+00600      DISPLAY '* WHEN PROCESSING DATABASE 21 AN EOF WAS  *'        DC08B20D
+00601      DISPLAY '* ENCOUNTERED BEFORE THE FIRST CRID REC   *'        DC08B20D
+00602      DISPLAY '* WAS FOUND.  DETERNINE WHY THERE IS NO   *'        DC08B20D
+00603      DISPLAY '* DATA ON DB-21.                          *'        DC08B20D
+00604      DISPLAY '* IF PROBLEM CAN NOT BE RESOLVED CALL     *'        DC08B20D
+00605      DISPLAY '* ANALYST.                                *'        DC08B20D
+00606      DISPLAY '*******************************************'        DC08B20D
+00607      CALL SN01AAB USING ABEND-CODE-909.                           DC08B20D
+00608                                                              SKIP3DC08B20D
+00609  007200-DB-EOF-ABEND.                                             DC08B20D
+00610 *--------------------                                             DC08B20D
+00611      DISPLAY '*******************************************'        DC08B20D
+00612      DISPLAY '* WHEN PROCESSING INPUT AN EOF WAS        *'        DC08B20D
+00613      DISPLAY '* ENCOUNTERED BEFORE THE FIRST CRID REC   *'        DC08B20D
+00614      DISPLAY '* WAS FOUND.  DETERNINE WHY THERE IS NO   *'        DC08B20D
+00615      DISPLAY '* DATA ON THE INPUT FILE.                 *'        DC08B20D
+00616      DISPLAY '* IF PROBLEM CAN NOT BE RESOLVED CALL     *'        DC08B20D
+00617      DISPLAY '* ANALYST.                                *'        DC08B20D
+00618      DISPLAY '*******************************************'        DC08B20D
+00619      CALL SN01AAB USING ABEND-CODE-910.                           DC08B20D
+00620                                                              EJECTDC08B20D
+00621  100000-GET-CRID.                                                 DC08B20D
+00622 *----------------                                                 DC08B20D
+00623      PERFORM 120000-PROCESS-CRID.                                 DC08B20D
+00624      PERFORM 100001-PROCESS-LIVE-ACCOUNTS                         DC08B20D
+00625          UNTIL CRID OR                                            DC08B20D
+00626                ALL-RECS-PROCESSED.                                DC08B20D
+00627      PERFORM 110000-READ-UNLOAD                                   DC08B20D
+00628          UNTIL (CRID AND CUST-CODE-LIVE NOT EQUAL SPACES) OR      DC08B20D
+00629                ALL-RECS-PROCESSED.                                DC08B20D
+00630  100001-PROCESS-LIVE-ACCOUNTS.                                    DC08B20D
+00631 *-----------------------------                                    DC08B20D
+00632      PERFORM 110000-READ-UNLOAD                                   DC08B20D
+00633          UNTIL (CRCOMD AND ACCEPTED-ACCT-TYPE) OR                 DC08B20D
+00634                CRID                            OR                 DC08B20D
+00635                ALL-RECS-PROCESSED.                                DC08B20D
+00636      IF CRCOMD                                                    DC08B20D
+00637           PERFORM 131000-SET-CRCOMD-DATA                          DC08B20D
+00638           PERFORM 110000-READ-UNLOAD                              DC08B20D
+00639      END-IF.                                                      DC08B20D
+00640      PERFORM 130000-PROCESS-ACCT-DATA                             DC08B20D
+00641          UNTIL CREQCXID  OR                                       DC08B20D
+00642                CRCOMD    OR                                       DC08B20D
+00643                CRID      OR                                       DC08B20D
+00644                ALL-RECS-PROCESSED.                                DC08B20D
+00645      PERFORM 140000-WRITE-ACCT-REC.                               DC08B20D
+00646      PERFORM 150000-SET-EQUIP-DATA                                DC08B20D
+00647          UNTIL CRID             OR                                DC08B20D
+00648                CRCOMD           OR                                DC08B20D
+00649                ALL-RECS-PROCESSED.                                DC08B20D
+00650                                                              SKIP3DC08B20D
+00651  110000-READ-UNLOAD.                                              DC08B20D
+00652 *-------------------                                              DC08B20D
+00653      IF UNLOAD-DB-PROCESS                                         DC08B20D
+00654          READ DATA-BASE-UNLOAD                                    DC08B20D
+00655              AT END PERFORM 110100-DB-UNLOAD-EOF                  DC08B20D
+00656      ELSE                                                         DC08B20D
+00657      IF UNLOAD-21-PROCESS                                         DC08B20D
+00658          READ DATA-BASE-21-UNLOAD                                 DC08B20D
+00659              AT END PERFORM 110200-21-UNLOAD-EOF                  DC08B20D
+00660      ELSE                                                         DC08B20D
+00661          DISPLAY '*******************************************'    DC08B20D
+00662          DISPLAY '* INTERNAL PROGRAM LOGIC ERROR.  IT IS    *'    DC08B20D
+00663          DISPLAY '* NOT KNOWN WHICH FILE TO READ FROM       *'    DC08B20D
+00664          DISPLAY '* (INPUT) OR (DB-21).  ABORT FROM PARA    *'    DC08B20D
+00665          DISPLAY '* 110000.  HE INPUT FILE.                 *'    DC08B20D
+00666          DISPLAY '* IF PROBLEM CAN NOT BE RESOLVED CALL     *'    DC08B20D
+00667          DISPLAY '* ANALYST.                                *'    DC08B20D
+00668          DISPLAY '*******************************************'    DC08B20D
+00669          DISPLAY 'UNLOAD-DB-PROCESS-IND: ' UNLOAD-DB-PROCESS-IND  DC08B20D
+00670          DISPLAY 'UNLOAD-21-PROCESS-IND; ' UNLOAD-21-PROCESS-IND  DC08B20D
+00671          DISPLAY '-------------------------------------------'    DC08B20D
+00672          CALL SN01AAB USING ABEND-CODE-911.                       DC08B20D
+00673                                                              SKIP1DC08B20D
+00674      IF NOT-ALL-RECS-PROCESSED                                    DC08B20D
+00675          PERFORM 111000-MOVE-DATA-TO-PROCESS.                     DC08B20D
+00676                                                              EJECTDC08B20D
+00677  110100-DB-UNLOAD-EOF.                                            DC08B20D
+00678 *---------------------                                            DC08B20D
+00679      MOVE 'Y' TO UNLOAD-DB-EOF-IND.                               DC08B20D
+00680                                                              SKIP1DC08B20D
+00681      IF UNLOAD-21-EOF                                             DC08B20D
+00682          MOVE 'Y' TO ALL-RECS-PROCESSED-IND                       DC08B20D
+00683      ELSE                                                         DC08B20D
+00684          MOVE 'Y' TO UNLOAD-21-PROCESS-IND                        DC08B20D
+00685          MOVE 'N' TO UNLOAD-DB-PROCESS-IND                        DC08B20D
+00686          MOVE '999999' TO NPA-NNX-UL.                             DC08B20D
+00687                                                              SKIP3DC08B20D
+00688  110200-21-UNLOAD-EOF.                                            DC08B20D
+00689 *---------------------                                            DC08B20D
+00690      MOVE 'Y' TO UNLOAD-21-EOF-IND.                               DC08B20D
+00691                                                              SKIP1DC08B20D
+00692      IF UNLOAD-DB-EOF                                             DC08B20D
+00693          MOVE 'Y' TO ALL-RECS-PROCESSED-IND                       DC08B20D
+00694      ELSE                                                         DC08B20D
+00695          MOVE 'Y' TO UNLOAD-DB-PROCESS-IND                        DC08B20D
+00696          MOVE 'N' TO UNLOAD-21-PROCESS-IND                        DC08B20D
+00697          MOVE '999999' TO NPA-NNX-21.                             DC08B20D
+00698                                                              EJECTDC08B20D
+00699  111000-MOVE-DATA-TO-PROCESS.                                     DC08B20D
+00700 *----------------------------                                     DC08B20D
+00701      IF CRID-UL AND CRID-21                                       DC08B20D
+00702          IF NPA-NNX-21 > NPA-NNX-UL                               DC08B20D
+00703              MOVE 'Y' TO UNLOAD-DB-PROCESS-IND                    DC08B20D
+00704              MOVE 'N' TO UNLOAD-21-PROCESS-IND                    DC08B20D
+00705          ELSE                                                     DC08B20D
+00706              MOVE 'Y' TO UNLOAD-21-PROCESS-IND                    DC08B20D
+00707              MOVE 'N' TO UNLOAD-DB-PROCESS-IND.                   DC08B20D
+00708                                                              SKIP1DC08B20D
+00709      IF UNLOAD-DB-PROCESS                                         DC08B20D
+00710          MOVE UNLOAD-REC TO PROCESS-REC-AREA                      DC08B20D
+00711      ELSE                                                         DC08B20D
+00712          MOVE UNLOAD-21-REC TO PROCESS-REC-AREA.                  DC08B20D
+00713      IF CRCOMD                                                    DC08B20D
+00714          MOVE ACCT-TYPE OF CRCOMD-REC TO ACCEPTED-ACCT-TYPE-DATA  DC08B20D
+00715      END-IF.                                                      DC08B20D
+00716                                                              EJECTDC08B20D
+00717  120000-PROCESS-CRID.                                             DC08B20D
+00718 *--------------------                                             DC08B20D
+00719      PERFORM 120001-RESET-FOR-NEW-ACCOUNT.                        DC08B20D
+00720      MOVE NPA-ID         TO HOLD-ACCT-NPA-NUM.                    DC08B20D
+00721      MOVE NNX-ID         TO HOLD-ACCT-NXX-NUM.                    DC08B20D
+00722      MOVE LINE-NUM       TO HOLD-ACCT-LINE-NUM.                   DC08B20D
+00723      PERFORM 110000-READ-UNLOAD.                                  DC08B20D
+00724  120001-RESET-FOR-NEW-ACCOUNT.                                    DC08B20D
+00725 *-----------------------------                                    DC08B20D
+00726      MOVE ZERO TO WS-USOC-SEQ-NUMBER.                             DC08B20D
+00727      MOVE 'N'           TO WRITE-ACCOUNT-IND.                     DC08B20D
+00728      MOVE 'Y' TO FIRST-LIVE-ACCOUNT-IND.                          DC08B20D
+00729      MOVE SPACES TO ADDRESS-LISTED-NAME                           DC08B20D
+00730                     ADDRESS-LISTED-ADDRESS                        DC08B20D
+00731                     ADDRESS-SERVICE-ADDRESS                       DC08B20D
+00732                     HOLD-SUPPRESSION-IND                          DC08B20D
+00733                     HOLD-CPNI-CPE                                 DC08B20D
+00734                     HOLD-CPNI-ESP                                 DC08B20D
+00735                     HOLD-CPNI-GEN                                 DC08B20D
+00736                     HOLD-CPNI-LTR                                 DC08B20D
+00737                     HOLD-CPNI-MCH.                                DC08B20D
+00738                                                              EJECTDC08B20D
+00739  130000-PROCESS-ACCT-DATA.                                        DC08B20D
+00740 *-------------------------                                        DC08B20D
+00741      IF CRMDATA                                                   DC08B20D
+00742          PERFORM 180000-EXPAND-IT                                 DC08B20D
+00743          PERFORM 133000-SET-CRMDATA-DATA                          DC08B20D
+00744      ELSE                                                         DC08B20D
+00745          IF CRLIST                                                DC08B20D
+00746              PERFORM 180000-EXPAND-IT                             DC08B20D
+00747              PERFORM 134000-SET-CRLIST-DATA                       DC08B20D
+00748          ELSE                                                     DC08B20D
+00749              IF CRMCSR                                            DC08B20D
+00750                  PERFORM 180000-EXPAND-IT                         DC08B20D
+00751                  PERFORM 135000-SET-CRMCSR-DATA.                  DC08B20D
+00752      PERFORM 110000-READ-UNLOAD.                                  DC08B20D
+00753                                                              EJECTDC08B20D
+00754  131000-SET-CRCOMD-DATA.                                          DC08B20D
+00755 *-----------------------                                          DC08B20D
+00756      IF NOT-FIRST-LIVE-ACCOUNT                                    DC08B20D
+00757          PERFORM 120001-RESET-FOR-NEW-ACCOUNT                     DC08B20D
+00758      END-IF.                                                      DC08B20D
+00759      MOVE HOLD-ACCT-NPA-NUM   TO ACCOUNT-NPA                      DC08B20D
+00760                                  ADDRESS-NPA                      DC08B20D
+00761                                  CHARGES-NPA.                     DC08B20D
+00762      MOVE HOLD-ACCT-NXX-NUM   TO ACCOUNT-NXX                      DC08B20D
+00763                                  ADDRESS-NXX                      DC08B20D
+00764                                  CHARGES-NXX.                     DC08B20D
+00765      MOVE HOLD-ACCT-LINE-NUM  TO ACCOUNT-LINE                     DC08B20D
+00766                                  ADDRESS-LINE                     DC08B20D
+00767                                  CHARGES-LINE.                    DC08B20D
+00768      MOVE CUST-CODE           TO ACCOUNT-CUSTCODE                 DC08B20D
+00769                                  ADDRESS-CUSTCODE                 DC08B20D
+00770                                  CHARGES-CUSTCODE                 DC08B20D
+00771                                  HOLD-ACCT-CUST-CODE.             DC08B20D
+00772      MOVE 'N'                 TO FIRST-LIVE-ACCOUNT-IND.          DC08B20D
+00773      MOVE RES-BUS-IND         TO ACCOUNT-RES-BUS-IND              DC08B20D
+00774                                  ADDRESS-RES-BUS-IND              DC08B20D
+00775                                  CHARGES-RES-BUS-IND              DC08B20D
+00776                                  HOLD-RES-BUS-IND.                DC08B20D
+00777      MOVE ACCT-TYPE           TO ACCOUNT-STATUS-CODE.             DC08B20D
+00778      MOVE BASIC-CLASS-SVC     TO ACCOUNT-BASIC-CLASS-OF-SERVICE.  DC08B20D
+00779      MOVE SPACES              TO ACCOUNT-NON-PUB-INDICATOR.       DC08B20D
+00780      MOVE CSN-CODE            TO ACCOUNT-CSN-CODE.                DC08B20D
+00781      MOVE SVC-CODE-3-DIGIT    TO ACCOUNT-SERVICE-CODE.            DC08B20D
+00782      MOVE ZERO                TO ACCOUNT-NUMBER-CREDIT-CARDS.     DC08B20D
+00783      MOVE CC                  TO ACCOUNT-CREDIT-CLASS.            DC08B20D
+00784      MOVE TRTMNT-HIST         TO ACCOUNT-TREATMENT-HISTORY.       DC08B20D
+00785      MOVE DISHONORED-CHK-HIST TO ACCOUNT-DISHONORED-CHECK-HIST.   DC08B20D
+00786      MOVE DOI                 TO SEPARATE-DATE.                   DC08B20D
+00787      IF SEPARATE-DATE-YY = 0                                      DC08B20D
+00788         MOVE 70 TO SEPARATE-DATE-YY                               DC08B20D
+00789      END-IF.                                                      DC08B20D
+00790      IF SEPARATE-DATE-MM < 1 OR > 12                              DC08B20D
+00791         MOVE 01 TO SEPARATE-DATE-MM                               DC08B20D
+00792      END-IF.                                                      DC08B20D
+00793      EVALUATE TRUE                                                DC08B20D
+00794         WHEN MONTH-31                                             DC08B20D
+00795            IF SEPARATE-DATE-DD < 1 OR > 31                        DC08B20D
+00796               MOVE 01 TO SEPARATE-DATE-DD                         DC08B20D
+00797            END-IF                                                 DC08B20D
+00798         WHEN MONTH-30                                             DC08B20D
+00799            IF SEPARATE-DATE-DD < 1 OR > 30                        DC08B20D
+00800               MOVE 01 TO SEPARATE-DATE-DD                         DC08B20D
+00801            END-IF                                                 DC08B20D
+00802         WHEN MONTH-28 AND NOT LEAP-YEAR                           DC08B20D
+00803            IF SEPARATE-DATE-DD < 1 OR > 28                        DC08B20D
+00804               MOVE 01 TO SEPARATE-DATE-DD                         DC08B20D
+00805            END-IF                                                 DC08B20D
+00806         WHEN MONTH-28 AND LEAP-YEAR                               DC08B20D
+00807            IF SEPARATE-DATE-DD < 1 OR > 29                        DC08B20D
+00808               MOVE 01 TO SEPARATE-DATE-DD                         DC08B20D
+00809            END-IF                                                 DC08B20D
+00810      END-EVALUATE.                                                DC08B20D
+00811      MOVE SEPARATE-DATE       TO ACCOUNT-ESTABLISH-DATE.          DC08B20D
+00812      MOVE CNTY-TAR-CODE       TO ACCOUNT-CNTY-TAR.                DC08B20D
+00813      MOVE CITY-TAR-CODE       TO ACCOUNT-CITY-TAR.                DC08B20D
+00814      MOVE SITE-RAO            TO ACCOUNT-RAO.                     DC08B20D
+00815      MOVE EXTRACT-DATE        TO ACCOUNT-EXTRACT-DATE             DC08B20D
+00816                                  CHARGES-EXTRACT-DATE.            DC08B20D
+00817      MOVE SITE-RAO            TO CHARGES-RAO.                     DC08B20D
+00818      MOVE LAST-BILL-DATE      TO SEPARATE-DATE.                   DC08B20D
+00819      IF MONTH-28 AND SEPARATE-DATE-DD > 28 AND NOT LEAP-YEAR      DC08B20D
+00820          MOVE 03 TO SEPARATE-DATE-MM                              DC08B20D
+00821          MOVE 01 TO SEPARATE-DATE-DD                              DC08B20D
+00822      END-IF.                                                      DC08B20D
+00823      MOVE SEPARATE-DATE       TO CHARGES-LAST-BILL-DATE.          DC08B20D
+00824      MOVE LCL-SVC-1           TO CHARGES-LOCAL-SERVICE.           DC08B20D
+00825      MOVE LOCAL-USAGE-HIST-5  TO CHARGES-LOCAL-USAGE-CUR.         DC08B20D
+00826      MOVE LOCAL-USAGE-HIST-4  TO CHARGES-LOCAL-USAGE-PREV1.       DC08B20D
+00827      MOVE LOCAL-USAGE-HIST-3  TO CHARGES-LOCAL-USAGE-PREV2.       DC08B20D
+00828                                                              EJECTDC08B20D
+00829  133000-SET-CRMDATA-DATA.                                         DC08B20D
+00830 *------------------------                                         DC08B20D
+00831      MOVE 'Y'                 TO WRITE-ACCOUNT-IND.               DC08B20D
+00832      MOVE MULTI-LINE-IND      TO ACCOUNT-NUMBER-LINES.            DC08B20D
+00833      MOVE NON-PUB-LIST-IND    TO ACCOUNT-NON-PUB-INDICATOR.       DC08B20D
+00834      MOVE CALLING-CARD-TOT-1  TO ACCOUNT-NUMBER-CREDIT-CARDS.     DC08B20D
+00835      MOVE BUS-UNIT-IND        TO ACCOUNT-BUS-UNIT-IND             DC08B20D
+00836                                  ADDRESS-BUS-UNIT-IND             DC08B20D
+00837                                  CHARGES-BUS-UNIT-IND             DC08B20D
+00838                                  HOLD-BUS-UNIT-IND.               DC08B20D
+00839      MOVE EXTRACT-DATE        TO ADDRESS-EXTRACT-DATE.            DC08B20D
+00840      MOVE SPACES              TO ADDRESS-BNA-LINE(1)              DC08B20D
+00841                                  ADDRESS-BNA-LINE(2)              DC08B20D
+00842                                  ADDRESS-BNA-LINE(3)              DC08B20D
+00843                                  ADDRESS-BNA-LINE(4)              DC08B20D
+00844                                  ADDRESS-BNA-LINE(5).             DC08B20D
+00845      SET ADDRESS-BNA-INDEX    TO +1.                              DC08B20D
+00846      PERFORM 133100-SET-NAME-ADR VARYING                          DC08B20D
+00847          BNA-INDEX-IN FROM 1 BY 1 UNTIL                           DC08B20D
+00848          BNA-INDEX-IN GREATER THAN 5.                             DC08B20D
+00849                                                              EJECTDC08B20D
+00850  133100-SET-NAME-ADR.                                             DC08B20D
+00851 *--------------------                                             DC08B20D
+00852      IF BNA-FID (BNA-INDEX-IN) NOT = ZERO                         DC08B20D
+00853          MOVE BNA-LINE (BNA-INDEX-IN)                             DC08B20D
+00854              TO ADDRESS-BNA-LINE (ADDRESS-BNA-INDEX)              DC08B20D
+00855          SET ADDRESS-BNA-INDEX UP BY +1                           DC08B20D
+00856      END-IF.                                                      DC08B20D
+00857                                                              EJECTDC08B20D
+00858  134000-SET-CRLIST-DATA.                                          DC08B20D
+00859 *-----------------------                                          DC08B20D
+00860       COMPUTE SEG-LENGTH = CRLIST-SIZE - 11.                      DC08B20D
+00861       MOVE LISTING TO VARIABLE-LISTING.                           DC08B20D
+00862       EVALUATE TRUE                                               DC08B20D
+00863           WHEN LIST-CODE = 100                                    DC08B20D
+00864               MOVE VARIABLE-LISTING TO ADDRESS-LISTED-NAME        DC08B20D
+00865           WHEN LIST-CODE = 101                                    DC08B20D
+00866               MOVE VARIABLE-LISTING TO ADDRESS-LISTED-NAME        DC08B20D
+00867           WHEN LIST-CODE = 102                                    DC08B20D
+00868               MOVE VARIABLE-LISTING TO ADDRESS-LISTED-NAME        DC08B20D
+00869           WHEN LIST-CODE = 200                                    DC08B20D
+00870               MOVE VARIABLE-LISTING TO ADDRESS-LISTED-ADDRESS     DC08B20D
+00871           WHEN LIST-CODE = 201                                    DC08B20D
+00872               MOVE VARIABLE-LISTING TO ADDRESS-SERVICE-ADDRESS    DC08B20D
+00873      END-EVALUATE.                                                DC08B20D
+00874                                                              EJECTDC08B20D
+00875  135000-SET-CRMCSR-DATA.                                          DC08B20D
+00876 *-----------------------                                          DC08B20D
+00877      IF CSR-FID = 0150                                            DC08B20D
+00878          IF CPNI-FID = 'CPE'                                      DC08B20D
+00879              MOVE 'Y' TO HOLD-CPNI-CPE                            DC08B20D
+00880          ELSE                                                     DC08B20D
+00881          IF CPNI-FID = 'ESP'                                      DC08B20D
+00882              MOVE 'Y' TO HOLD-CPNI-ESP                            DC08B20D
+00883          ELSE                                                     DC08B20D
+00884          IF CPNI-FID = 'LTR'                                      DC08B20D
+00885              MOVE 'Y' TO HOLD-CPNI-LTR                            DC08B20D
+00886          ELSE                                                     DC08B20D
+00887          IF CPNI-FID = 'MCH'                                      DC08B20D
+00888              MOVE 'Y' TO HOLD-CPNI-MCH                            DC08B20D
+00889          ELSE                                                     DC08B20D
+00890          IF CPNI-FID = 'GEN'                                      DC08B20D
+00891              MOVE 'Y' TO HOLD-CPNI-GEN                            DC08B20D
+00892          END-IF                                                   DC08B20D
+00893          END-IF                                                   DC08B20D
+00894          END-IF                                                   DC08B20D
+00895          END-IF                                                   DC08B20D
+00896          END-IF                                                   DC08B20D
+00897      END-IF.                                                      DC08B20D
+00898                                                              SKIP1DC08B20D
+00899      IF CSR-FID = 5220                                            DC08B20D
+00900          MOVE 'RESH'                TO ACCOUNT-FID-FID            DC08B20D
+00901          MOVE CSR-DATA(1:20)        TO ACCOUNT-FID-DATA           DC08B20D
+00902          PERFORM 135100-MOVE-COMMON-MCSR-DATA                     DC08B20D
+00903      END-IF.                                                      DC08B20D
+00904      IF CSR-FID = 5390                                            DC08B20D
+00905          MOVE CSR-DATA(1:1)         TO HOLD-SUPPRESSION-IND       DC08B20D
+00906      END-IF.                                                      DC08B20D
+00907      IF CSR-FID = 5800                                            DC08B20D
+00908          MOVE 'ZSTU'                TO ACCOUNT-FID-FID            DC08B20D
+00909          MOVE CSR-DATA(1:5)         TO ACCOUNT-FID-DATA           DC08B20D
+00910          PERFORM 135100-MOVE-COMMON-MCSR-DATA                     DC08B20D
+00911      END-IF.                                                      DC08B20D
+00912      IF CSR-FID = 5860                                            DC08B20D
+00913          MOVE 'ZWC '                TO ACCOUNT-FID-FID            DC08B20D
+00914          MOVE CSR-DATA(1:4)         TO ACCOUNT-FID-DATA           DC08B20D
+00915          PERFORM 135100-MOVE-COMMON-MCSR-DATA                     DC08B20D
+00916      END-IF.                                                      DC08B20D
+00917                                                              EJECTDC08B20D
+00918  135100-MOVE-COMMON-MCSR-DATA.                                    DC08B20D
+00919 *-----------------------------                                    DC08B20D
+00920      MOVE HOLD-ACCT-NPA-NUM     TO ACCOUNT-FID-NPA.               DC08B20D
+00921      MOVE HOLD-ACCT-NXX-NUM     TO ACCOUNT-FID-NXX.               DC08B20D
+00922      MOVE HOLD-ACCT-LINE-NUM    TO ACCOUNT-FID-LINE.              DC08B20D
+00923      MOVE HOLD-ACCT-CUST-CODE   TO ACCOUNT-FID-CUSTCODE.          DC08B20D
+00924      MOVE EXTRACT-DATE          TO ACCOUNT-FID-EXTRACT-DATE.      DC08B20D
+00925      MOVE HOLD-RES-BUS-IND      TO ACCOUNT-FID-RES-BUS-IND.       DC08B20D
+00926 ******************************************************************DC08B20D
+00927 *  THE SUPPRESSION INDICATOR ON THE ACCOUNT FID RECORDS WILL ONLY*DC08B20D
+00928 *  BE POPULATED ON FIDS NUMBERED AFTER 5390.  FIDS NUMBERED      *DC08B20D
+00929 *  BEFORE 5390 WILL GET POPULATED  WITH SUPPRESSION INDICATOR    *DC08B20D
+00930 *  VIA A SQL UPDATE AFTER THE TABLE HAS BEEN LOADED              *DC08B20D
+00931 ******************************************************************DC08B20D
+00932      MOVE HOLD-SUPPRESSION-IND  TO ACCOUNT-FID-SUPPRESSION-IND.   DC08B20D
+00933 ******************************************************************DC08B20D
+00934 *  THE FOLLOWING LOGIC WILL WORK TO POPULATE THE CPNI INDICATORS *DC08B20D
+00935 *  ON THE ACCOUNT FID RECORDS AS LONG AS PCL (0150) IS THE FIRST *DC08B20D
+00936 *  FID FOUND.  IF FIDS STS, SPS OR PDN ARE ADDED, THIS LOGIC WILL*DC08B20D
+00937 *  NOT CORRECTLY POPULATE CPNI.                                  *DC08B20D
+00938 ******************************************************************DC08B20D
+00939      MOVE HOLD-CPNI-CPE         TO ACCOUNT-FID-CPNI-CPE.          DC08B20D
+00940      MOVE HOLD-CPNI-ESP         TO ACCOUNT-FID-CPNI-ESP.          DC08B20D
+00941      MOVE HOLD-CPNI-GEN         TO ACCOUNT-FID-CPNI-GEN.          DC08B20D
+00942      MOVE HOLD-CPNI-LTR         TO ACCOUNT-FID-CPNI-LTR.          DC08B20D
+00943      MOVE HOLD-CPNI-MCH         TO ACCOUNT-FID-CPNI-MCH.          DC08B20D
+00944 ******************************************************************DC08B20D
+00945      MOVE HOLD-BUS-UNIT-IND     TO ACCOUNT-FID-BUS-UNIT-IND.      DC08B20D
+00946      WRITE MCSR-FID-TBL-REC.                                      DC08B20D
+00947                                                                   DC08B20D
+00948  140000-WRITE-ACCT-REC.                                           DC08B20D
+00949 *----------------------                                           DC08B20D
+00950      IF WRITE-ACCOUNT-IND = 'Y'                                   DC08B20D
+00951          MOVE HOLD-CPNI-CPE TO ACCOUNT-CPNI-CPE                   DC08B20D
+00952                                ADDRESS-CPNI-CPE                   DC08B20D
+00953                                CHARGES-CPNI-CPE                   DC08B20D
+00954          MOVE HOLD-CPNI-ESP TO ACCOUNT-CPNI-ESP                   DC08B20D
+00955                                ADDRESS-CPNI-ESP                   DC08B20D
+00956                                CHARGES-CPNI-ESP                   DC08B20D
+00957          MOVE HOLD-CPNI-GEN TO ACCOUNT-CPNI-GEN                   DC08B20D
+00958                                ADDRESS-CPNI-GEN                   DC08B20D
+00959                                CHARGES-CPNI-GEN                   DC08B20D
+00960          MOVE HOLD-CPNI-LTR TO ACCOUNT-CPNI-LTR                   DC08B20D
+00961                                ADDRESS-CPNI-LTR                   DC08B20D
+00962                                CHARGES-CPNI-LTR                   DC08B20D
+00963          MOVE HOLD-CPNI-MCH TO ACCOUNT-CPNI-MCH                   DC08B20D
+00964                                ADDRESS-CPNI-MCH                   DC08B20D
+00965                                CHARGES-CPNI-MCH                   DC08B20D
+00966          MOVE HOLD-SUPPRESSION-IND TO ACCOUNT-SUPPRESSION-IND     DC08B20D
+00967                                       ADDRESS-SUPPRESSION-IND     DC08B20D
+00968                                       CHARGES-SUPPRESSION-IND     DC08B20D
+00969          WRITE ACCOUNT-TBL-REC                                    DC08B20D
+00970          WRITE ADDR-TBL-REC                                       DC08B20D
+00971          WRITE CHARGES-TBL-REC                                    DC08B20D
+00972          MOVE 'N' TO WRITE-ACCOUNT-IND                            DC08B20D
+00973      END-IF.                                                      DC08B20D
+00974                                                              SKIP3DC08B20D
+00975  150000-SET-EQUIP-DATA.                                           DC08B20D
+00976 *----------------------                                           DC08B20D
+00977      EVALUATE TRUE                                                DC08B20D
+00978          WHEN CRUSOC                                              DC08B20D
+00979              PERFORM 151000-PROCESS-CRUSOC                        DC08B20D
+00980          WHEN CREQCXID                                            DC08B20D
+00981              MOVE SVC-CODE-C-3-DIGIT TO HOLD-EQ-SVC-CODE          DC08B20D
+00982      END-EVALUATE.                                                DC08B20D
+00983                                                              SKIP1DC08B20D
+00984      PERFORM 110000-READ-UNLOAD.                                  DC08B20D
+00985                                                              EJECTDC08B20D
+00986  151000-PROCESS-CRUSOC.                                           DC08B20D
+00987 *----------------------                                           DC08B20D
+00988      PERFORM 180000-EXPAND-IT.                                    DC08B20D
+00989      MOVE HOLD-ACCT-NPA-NUM      TO USOC-NPA.                     DC08B20D
+00990      MOVE HOLD-ACCT-NXX-NUM      TO USOC-NXX.                     DC08B20D
+00991      MOVE HOLD-ACCT-LINE-NUM     TO USOC-LINE.                    DC08B20D
+00992      MOVE HOLD-ACCT-CUST-CODE    TO USOC-CUSTCODE.                DC08B20D
+00993      MOVE USOC-C                 TO USOC-USOC.                    DC08B20D
+00994      MOVE USOC-QUAN-C            TO USOC-QUAN.                    DC08B20D
+00995      MOVE USOC-RATE-C            TO USOC-RATE.                    DC08B20D
+00996      MOVE ADDL-LINE-IND-C        TO USOC-ADDL-LINE-IND.           DC08B20D
+00997      MOVE HOLD-EQ-SVC-CODE       TO USOC-SVC-CODE.                DC08B20D
+00998      MOVE SITE-RAO               TO USOC-RAO.                     DC08B20D
+00999      MOVE TOLL-BILL-EXCEPT-IND-C TO USOC-TBE.                     DC08B20D
+01000      MOVE PIC-CODE-C             TO USOC-PIC.                     DC08B20D
+01001      MOVE HOLD-RES-BUS-IND       TO USOC-RES-BUS-IND.             DC08B20D
+01002      MOVE HOLD-BUS-UNIT-IND      TO USOC-BUS-UNIT-IND.            DC08B20D
+01003      MOVE HOLD-CPNI-CPE          TO USOC-CPNI-CPE.                DC08B20D
+01004      MOVE HOLD-CPNI-ESP          TO USOC-CPNI-ESP.                DC08B20D
+01005      MOVE HOLD-CPNI-GEN          TO USOC-CPNI-GEN.                DC08B20D
+01006      MOVE HOLD-CPNI-LTR          TO USOC-CPNI-LTR.                DC08B20D
+01007      MOVE HOLD-CPNI-MCH          TO USOC-CPNI-MCH.                DC08B20D
+01008      MOVE HOLD-SUPPRESSION-IND   TO USOC-SUPPRESSION-IND.         DC08B20D
+01009      EVALUATE TRUE                                                DC08B20D
+01010          WHEN ID-NUM-TYPE-C = 'X' OR 'L' OR 'R'                   DC08B20D
+01011              MOVE ID-NUM-NPA-C    TO USOC-LINE-NPA                DC08B20D
+01012              MOVE ID-NUM-NNX-C    TO USOC-LINE-NXX                DC08B20D
+01013              MOVE ID-NUM-LINE-C   TO USOC-LINE-LINE               DC08B20D
+01014          WHEN ID-NUM-TYPE-C = 'H' OR 'J' AND                      DC08B20D
+01015               TOLL-GUIDE-NUM-TYPE-C = 'A'                         DC08B20D
+01016              MOVE TOLL-GUIDE-NUM-NPA-C   TO USOC-LINE-NPA         DC08B20D
+01017              MOVE TOLL-GUIDE-NUM-NNX-C   TO USOC-LINE-NXX         DC08B20D
+01018              MOVE TOLL-GUIDE-NUM-LINE-C  TO USOC-LINE-LINE        DC08B20D
+01019          WHEN OTHER                                               DC08B20D
+01020              MOVE SPACES TO USOC-LINE-NPA                         DC08B20D
+01021              MOVE SPACES TO USOC-LINE-NXX                         DC08B20D
+01022              MOVE SPACES TO USOC-LINE-LINE                        DC08B20D
+01023      END-EVALUATE.                                                DC08B20D
+01024      MOVE EXTRACT-DATE                   TO USOC-EXTRACT-DATE.    DC08B20D
+01025      ADD 1                               TO WS-USOC-SEQ-NUMBER.   DC08B20D
+01026      MOVE WS-USOC-SEQ-NUMBER TO USOC-SEQ-NUMBER.                  DC08B20D
+01027                                                              SKIP1DC08B20D
+01028      IF DESCR-RMK-C-EXIST                                         DC08B20D
+01029          IF DESCR-RMK-C NOT EQUAL SPACES                          DC08B20D
+01030              PERFORM 151100-RTV-FIDS-FROM-RMKS                    DC08B20D
+01031          END-IF                                                   DC08B20D
+01032      END-IF.                                                      DC08B20D
+01033      PERFORM 160000-WRITE-USOC.                                   DC08B20D
+01034                                                              EJECTDC08B20D
+01035  151100-RTV-FIDS-FROM-RMKS.                                       DC08B20D
+01036 *--------------------------                                       DC08B20D
+01037      MOVE ZEROES TO ZLL-FID-LEN                                   DC08B20D
+01038                     ZLT-FID-LEN                                   DC08B20D
+01039                     ZLM-FID-LEN                                   DC08B20D
+01040                     CAS-FID-LEN                                   DC08B20D
+01041                     TN-FID-LEN                                    DC08B20D
+01042                     TRAK-FID-LEN.                                 DC08B20D
+01043      MOVE SPACES TO ZLL-FID-STATUS-CODE                           DC08B20D
+01044                     ZLT-FID-STATUS-CODE                           DC08B20D
+01045                     ZLM-FID-STATUS-CODE                           DC08B20D
+01046                     CAS-FID-STATUS-CODE                           DC08B20D
+01047                     TN-FID-STATUS-CODE                            DC08B20D
+01048                     TRAK-FID-STATUS-CODE.                         DC08B20D
+01049      MOVE SPACES TO ZLL-FID-DATA                                  DC08B20D
+01050                     ZLT-FID-DATA                                  DC08B20D
+01051                     ZLM-FID-DATA                                  DC08B20D
+01052                     CAS-FID-DATA                                  DC08B20D
+01053                     TN-FID-DATA                                   DC08B20D
+01054                     TRAK-FID-DATA.                                DC08B20D
+01055      MOVE 'ZLL ' TO ZLL-FID-FID.                                  DC08B20D
+01056      MOVE 'ZLT ' TO ZLT-FID-FID.                                  DC08B20D
+01057      MOVE 'ZLM ' TO ZLM-FID-FID.                                  DC08B20D
+01058      MOVE 'CAS ' TO CAS-FID-FID.                                  DC08B20D
+01059      MOVE 'TN  ' TO TN-FID-FID.                                   DC08B20D
+01060      MOVE 'TRAK' TO TRAK-FID-FID.                                 DC08B20D
+01061      IF HOLD-RES-BUS-IND = '1'                                    DC08B20D
+01062          CALL RA08SSFF USING                                      DC08B20D
+01063                BY REFERENCE GU                                    DC08B20D
+01064                BY REFERENCE FIDCB-CRUSOC                          DC08B20D
+01065                BY REFERENCE ZLL-FSA                               DC08B20D
+01066                BY REFERENCE TN-FSA                                DC08B20D
+01067          END-CALL                                                 DC08B20D
+01068      ELSE                                                         DC08B20D
+01069          CALL RA08SSFF USING                                      DC08B20D
+01070                BY REFERENCE GU                                    DC08B20D
+01071                BY REFERENCE FIDCB-CRUSOC                          DC08B20D
+01072                BY REFERENCE ZLT-FSA                               DC08B20D
+01073                BY REFERENCE ZLM-FSA                               DC08B20D
+01074                BY REFERENCE CAS-FSA                               DC08B20D
+01075                BY REFERENCE TN-FSA                                DC08B20D
+01076                BY REFERENCE TRAK-FSA                              DC08B20D
+01077          END-CALL                                                 DC08B20D
+01078      END-IF.                                                      DC08B20D
+01079      IF RETURN-CODE = ZEROES                                      DC08B20D
+01080        IF MYFIDCB-STATUS = SPACES OR 'GE' OR 'AC'                 DC08B20D
+01081           PERFORM 151110-CHECK-STATUS                             DC08B20D
+01082        ELSE                                                       DC08B20D
+01083          DISPLAY 'INVALID STATUS CODE ON MYFIDCB OF: '            DC08B20D
+01084             MYFIDCB-STATUS ' FOR ACCOUNT: ' HOLD-ACCT             DC08B20D
+01085          DISPLAY 'ERROR MESSAGE: '                                DC08B20D
+01086             MYFIDCB-ERROR-MSG                                     DC08B20D
+01087          DISPLAY 'FID DATA: ' DESCR-RMK-C                         DC08B20D
+01088          SET FID-ERRORS-FOUND TO TRUE                             DC08B20D
+01089        END-IF                                                     DC08B20D
+01090      ELSE                                                         DC08B20D
+01091        MOVE RETURN-CODE TO HOLD-RETURN-CODE                       DC08B20D
+01092        DISPLAY 'INVALID RETURN CODE FROM RA08SSFF OF: '           DC08B20D
+01093             HOLD-RETURN-CODE                                      DC08B20D
+01094      END-IF.                                                      DC08B20D
+01095                                                              EJECTDC08B20D
+01096  151110-CHECK-STATUS.                                             DC08B20D
+01097 *--------------------                                             DC08B20D
+01098 ****************************************************************  DC08B20D
+01099 *  THE STATEMENTS TO CHECK FOR THE TN FID MUST REMAIN AS THE   *  DC08B20D
+01100 *  FIRST STATEMENTS OF THIS PARAGRAPH TO INSURE THAT THE TN    *  DC08B20D
+01101 *  FIELDS ON THE FID RECORDS ARE CORRECTLY POPULATED           *  DC08B20D
+01102 ****************************************************************  DC08B20D
+01103      IF TN-FID-STATUS-CODE = SPACES OR 'FT'                       DC08B20D
+01104         MOVE 'TN '        TO USOC-FID-FID                         DC08B20D
+01105         MOVE HOLD-ACCT-NPA-NUM TO USOC-LINE-NPA                   DC08B20D
+01106         MOVE TN-FID-DATA(1:3)  TO USOC-LINE-NXX                   DC08B20D
+01107         MOVE TN-FID-DATA(5:4)  TO USOC-LINE-LINE                  DC08B20D
+01108      END-IF.                                                      DC08B20D
+01109      IF HOLD-RES-BUS-IND = '1'                                    DC08B20D
+01110          IF ZLL-FID-STATUS-CODE = SPACES OR 'FT'                  DC08B20D
+01111             MOVE 'ZLL'        TO USOC-FID-FID                     DC08B20D
+01112             MOVE ZLL-FID-DATA TO USOC-FID-DATA                    DC08B20D
+01113             PERFORM 151120-CREATE-USOC-FID-REC                    DC08B20D
+01114          END-IF                                                   DC08B20D
+01115      ELSE                                                         DC08B20D
+01116          IF ZLT-FID-STATUS-CODE = SPACES OR 'FT'                  DC08B20D
+01117             MOVE 'ZLT'        TO USOC-FID-FID                     DC08B20D
+01118             MOVE ZLT-FID-DATA TO USOC-FID-DATA                    DC08B20D
+01119             PERFORM 151120-CREATE-USOC-FID-REC                    DC08B20D
+01120          END-IF                                                   DC08B20D
+01121          IF ZLM-FID-STATUS-CODE = SPACES OR 'FT'                  DC08B20D
+01122             MOVE 'ZLM'        TO USOC-FID-FID                     DC08B20D
+01123             MOVE ZLM-FID-DATA TO USOC-FID-DATA                    DC08B20D
+01124             PERFORM 151120-CREATE-USOC-FID-REC                    DC08B20D
+01125          END-IF                                                   DC08B20D
+01126          IF CAS-FID-STATUS-CODE = SPACES OR 'FT'                  DC08B20D
+01127             MOVE 'CAS'        TO USOC-FID-FID                     DC08B20D
+01128             MOVE CAS-FID-DATA TO USOC-FID-DATA                    DC08B20D
+01129             PERFORM 151120-CREATE-USOC-FID-REC                    DC08B20D
+01130          END-IF                                                   DC08B20D
+01131          IF TRAK-FID-STATUS-CODE = SPACES OR 'FT'                 DC08B20D
+01132             MOVE 'TRAK'        TO USOC-FID-FID                    DC08B20D
+01133             MOVE TRAK-FID-DATA TO USOC-FID-DATA                   DC08B20D
+01134             PERFORM 151120-CREATE-USOC-FID-REC                    DC08B20D
+01135          END-IF                                                   DC08B20D
+01136      END-IF.                                                      DC08B20D
+01137                                                              EJECTDC08B20D
+01138  151120-CREATE-USOC-FID-REC.                                      DC08B20D
+01139 *---------------------------                                      DC08B20D
+01140      MOVE HOLD-ACCT-NPA-NUM    TO USOC-FID-NPA.                   DC08B20D
+01141      MOVE HOLD-ACCT-NXX-NUM    TO USOC-FID-NXX.                   DC08B20D
+01142      MOVE HOLD-ACCT-LINE-NUM   TO USOC-FID-LINE.                  DC08B20D
+01143      MOVE HOLD-ACCT-CUST-CODE  TO USOC-FID-CUSTCODE.              DC08B20D
+01144      MOVE WS-USOC-SEQ-NUMBER   TO USOC-FID-SEQ-NUMBER.            DC08B20D
+01145      MOVE USOC-LINE-NPA        TO USOC-FID-LINE-NPA.              DC08B20D
+01146      MOVE USOC-LINE-NXX        TO USOC-FID-LINE-NXX.              DC08B20D
+01147      MOVE USOC-LINE-LINE       TO USOC-FID-LINE-LINE.             DC08B20D
+01148      MOVE EXTRACT-DATE         TO USOC-FID-EXTRACT-DATE.          DC08B20D
+01149      MOVE HOLD-RES-BUS-IND     TO USOC-FID-RES-BUS-IND.           DC08B20D
+01150      MOVE HOLD-BUS-UNIT-IND    TO USOC-FID-BUS-UNIT-IND.          DC08B20D
+01151      MOVE HOLD-CPNI-CPE        TO USOC-FID-CPNI-CPE.              DC08B20D
+01152      MOVE HOLD-CPNI-ESP        TO USOC-FID-CPNI-ESP.              DC08B20D
+01153      MOVE HOLD-CPNI-GEN        TO USOC-FID-CPNI-GEN.              DC08B20D
+01154      MOVE HOLD-CPNI-LTR        TO USOC-FID-CPNI-LTR.              DC08B20D
+01155      MOVE HOLD-CPNI-MCH        TO USOC-FID-CPNI-MCH.              DC08B20D
+01156      MOVE HOLD-SUPPRESSION-IND TO USOC-FID-SUPPRESSION-IND.       DC08B20D
+01157      WRITE USOC-FID-TBL-REC.                                      DC08B20D
+01158                                                                   DC08B20D
+01159  160000-WRITE-USOC.                                               DC08B20D
+01160 *------------------                                               DC08B20D
+01161      IF USOC-SEQ-NUMBER = 9999999                                 DC08B20D
+01162          DISPLAY '*******************************************'    DC08B20D
+01163          DISPLAY '* THE DB2 DATABASE IS SETUP TO HANDLE UP  *'    DC08B20D
+01164          DISPLAY '* TO 9,999,9999 USOC RECORDS PER ACCOUNT. *'    DC08B20D
+01165          DISPLAY '* THIS NUMBER HAS BEEN EXCEEDED.  CONTACT *'    DC08B20D
+01166          DISPLAY '* ANALYST.                                *'    DC08B20D
+01167          DISPLAY '*******************************************'    DC08B20D
+01168          CALL SN01AAB USING ABEND-CODE-904                        DC08B20D
+01169      END-IF.                                                      DC08B20D
+01170      WRITE USOC-TBL-REC.                                          DC08B20D
+01171  180000-EXPAND-IT.                                                DC08B20D
+01172 *-----------------                                                DC08B20D
+01173      MOVE SPACES TO EXPANDED-RECORD-STORAGE-AREA.                 DC08B20D
+01174      CALL EXPAND USING PROCESS-REC-AREA                           DC08B20D
+01175                        EXPANDED-RECORD-STORAGE-AREA               DC08B20D
+01176                        DB-VERSION.                                DC08B20D
+01177          IF RETURN-CODE = 0                                       DC08B20D
+01178              NEXT SENTENCE                                        DC08B20D
+01179          ELSE                                                     DC08B20D
+01180              DISPLAY '*******************************************'DC08B20D
+01181              DISPLAY '* USING FASTSCAN FILES, RECEIVED A        *'DC08B20D
+01182              DISPLAY '* NON ZERO RETURN CODE ON THE EXPAND      *'DC08B20D
+01183              DISPLAY '* SUBROUTINE.  CONTACT ANALYST.           *'DC08B20D
+01184              DISPLAY '*******************************************'DC08B20D
+01185              MOVE RETURN-CODE TO ABEND-RETURN-CODE                DC08B20D
+01186              DISPLAY 'RETURN CODE: ' ABEND-RETURN-CODE            DC08B20D
+01187              DISPLAY '-------------------------------------------'DC08B20D
+01188              CALL SN01AAB USING ABEND-CODE-906.                   DC08B20D
+01189                                                              EJECTDC08B20D
+01190  200000-CLOSE.                                                    DC08B20D
+01191 *-------------                                                    DC08B20D
+01192      CLOSE DATA-BASE-UNLOAD                                       DC08B20D
+01193            DATA-BASE-21-UNLOAD                                    DC08B20D
+01194            ACCT-TBL-FILE                                          DC08B20D
+01195            USOC-TBL-FILE                                          DC08B20D
+01196            USOC-FID-TBL-FILE                                      DC08B20D
+01197            MCSR-FID-TBL-FILE                                      DC08B20D
+01198            ADDR-TBL-FILE                                          DC08B20D
+01199            CHARGES-TBL-FILE.                                      DC08B20D
+01200                                                              SKIP1DC08B20D
+

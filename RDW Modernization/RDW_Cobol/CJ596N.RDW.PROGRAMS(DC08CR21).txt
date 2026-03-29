@@ -1,0 +1,2296 @@
+00001  IDENTIFICATION DIVISION.                                         07/02/19
+00002  PROGRAM-ID.                        DC08CR21.                     DC08CR21
+00003 *****************************************************************    LV017
+00004 *   THIS PROGRAM EXTRACTS THE VARIOUS CHARGES DATA FROM THE     * DC08CR21
+00005 *   AR DACTRAO FLAT FILE. IN ADDITION, THIS PROGRAM WILL CONTROL* DC08CR21
+00006 *   THE MONTH TO DATE ACCUMULATION OF RECORDS BASED ON THE      * DC08CR21
+00007 *   INPUT HEADER RECORDS.                                       * DC08CR21
+00008 *                                                               * DC08CR21
+00009 * THIS PROGRAM:                                                 * DC08CR21
+00010 *   READS THE FOLLOWING INPUT FILE RECEIVED FROM AR:            * DC08CR21
+00011 *       QB30?.PFA7B.DACTRAOO                                    * DC08CR21
+00012 *   THE INPUT FILE CONTAINS 8 RECORD TYPES AS FOLLOWS:          * DC08CR21
+00013 *       300 - ARACCT                                            * DC08CR21
+00014 *       400 - WRITEOFF                                          * DC08CR21
+00015 *       500 - IBPLAN                                            * DC08CR21
+00016 *       600 - CHARGE                                            * DC08CR21
+00017 *       700 - IBCHARGE                                          * DC08CR21
+00018 *       800 - CREDIT                                            * DC08CR21
+00019 *                                                               * DC08CR21
+00020 ***************************************************************** DC08CR21
+00021 * INPUT FILES:                                                  * DC08CR21
+00022 *   QB30?.PFA7B.DACTRAO      - AR CHARGES FLAT FILE             * DC08CR21
+00023 *   DC08?.PFCR2.ARACCT(0)    - PREVIOUS MTD ARACCT FILE         * DC08CR21
+00024 *   DC08?.PFCR2.WRITEOFF(0)  - PREVIOUS MTD WRITEOFF FILE       * DC08CR21
+00025 *   DC08?.PFCR2.IBPLAN(0)    - PREVIOUS MTD IBPLAN FILE         * DC08CR21
+00026 *   DC08?.PFCR2.CHARGE(0)    - PREVIOUS MTD CHARGE FILE         * DC08CR21
+00027 *   DC08?.PFCR2.IBCHARGE(0)  - PREVIOUS MTD IBCHARGE FILE       * DC08CR21
+00028 *   DC08?.PFCR2.CREDIT(0)    - PREVIOUS MTD CREDIT FILE         * DC08CR21
+00029 * INPUT TABLES:                                                 * DC08CR21
+00030 *   NONE                                                        * DC08CR21
+00031 ***************************************************************** DC08CR21
+00032 * OUTPUT FILES:                                                 * DC08CR21
+00033 *   DC08?.PFCR2.ARACCT(+1)     - MONTH TO DATE ARACCT FILE      * DC08CR21
+00034 *   DC08?.PFCR2.WRITEOFF(+1)   - MONTH TO DATE WRITEOFF FILE    * DC08CR21
+00035 *   DC08?.PFCR2.IBPLAN(+1)     - MONTH TO DATE IBPLAN FILE      * DC08CR21
+00036 *   DC08?.PFCR2.CHARGE(+1)     - MONTH TO DATE CHARGE FILE      * DC08CR21
+00037 *   DC08?.PFCR2.IBCHARGE(+1)   - MONTH TO DATE IBCHARGE FILE    * DC08CR21
+00038 *   DC08?.PFCR2.CREDIT(+1)     - MONTH TO DATE CREDIT FILE      * DC08CR21
+00039 ***************************************************************** DC08CR21
+00040 ***************************************************************** DC08CR21
+00041 * CALLED PROGRAMS:                                              * DC08CR21
+00042 *   NONE                                                        * DC08CR21
+00043 ***************************************************************** DC08CR21
+00044 *        M O D I F I C A T I O N S   T O   C O D E                DC08CR21
+00045 ***************************************************************** DC08CR21
+00046 *   INITIAL ISSUANCE  SEPTEMBER 2000                            * DC08CR21
+00047 *  03/21/02  ADD CHECK FOR FEB 29 BILLING DATE IN      PZKQRCQ  * DC08CR21
+00048 *            NON-LEAP YEARS                                     * DC08CR21
+00049 *  05/09/03  CHANGE BILL-DAY TO BILL-DATE  W01-0026    PZKQRCQ  * DC08CR21
+00050 ***************************************************************** DC08CR21
+00051  AUTHOR.   LINDA MCKIBBIN.                                        DC08CR21
+00052  DATE-WRITTEN.  SEPTEMBER 5, 2000.                                DC08CR21
+00053  DATE-COMPILED.                                                   DC08CR21
+00054  ENVIRONMENT DIVISION.                                            DC08CR21
+00055                                                                   DC08CR21
+00056  CONFIGURATION SECTION.                                           DC08CR21
+00057                                                                   DC08CR21
+00058  SOURCE-COMPUTER. IBM-370.                                        DC08CR21
+00059  OBJECT-COMPUTER. IBM-370.                                        DC08CR21
+00060                                                                   DC08CR21
+00061  INPUT-OUTPUT SECTION.                                            DC08CR21
+00062  FILE-CONTROL.                                                    DC08CR21
+00063      SELECT IN-ARACCT-FILE        ASSIGN TO ARACCT.               DC08CR21
+00064      SELECT IN-WRITEOFF-FILE      ASSIGN TO WRITEOFF.             DC08CR21
+00065      SELECT IN-IBPLAN-FILE        ASSIGN TO IBPLAN.               DC08CR21
+00066      SELECT IN-CHARGE-FILE        ASSIGN TO CHARGE.               DC08CR21
+00067      SELECT IN-IBCHARGE-FILE      ASSIGN TO IBCHARGE.             DC08CR21
+00068      SELECT IN-CREDIT-FILE        ASSIGN TO CREDIT.               DC08CR21
+00069      SELECT IN-AR-FILE            ASSIGN TO ARIN.                 DC08CR21
+00070      SELECT OUT-MTDARACCT-FILE    ASSIGN TO OARACCT.              DC08CR21
+00071      SELECT OUT-MTDWRITEOFF-FILE  ASSIGN TO OWRITE.               DC08CR21
+00072      SELECT OUT-MTDIBPLAN-FILE    ASSIGN TO OIBPLAN.              DC08CR21
+00073      SELECT OUT-MTDCHARGE-FILE    ASSIGN TO OCHARGE.              DC08CR21
+00074      SELECT OUT-MTDIBCHARGE-FILE  ASSIGN TO OIBCHARG.             DC08CR21
+00075      SELECT OUT-MTDCREDIT-FILE    ASSIGN TO OCREDIT.              DC08CR21
+00076      EJECT                                                        DC08CR21
+00077  DATA DIVISION.                                                   DC08CR21
+00078  FILE SECTION.                                                    DC08CR21
+00079                                                                   DC08CR21
+00080 ***************************************************************** DC08CR21
+00081 *  PREVIOUS MONTH TO DATE FILES                                   DC08CR21
+00082 ***************************************************************** DC08CR21
+00083  FD  IN-ARACCT-FILE                                               DC08CR21
+00084      BLOCK CONTAINS 0 RECORDS                                     DC08CR21
+00085      RECORDING MODE IS F                                          DC08CR21
+00086      LABEL RECORDS ARE STANDARD                                   DC08CR21
+00087      DATA RECORD IS IN-ARACCT-REC.                                DC08CR21
+00088  01  IN-ARACCT-REC.                                               DC08CR21
+00089      COPY DC08CR23.                                               DC08CR21
+00090                                                                   DC08CR21
+00091  FD  IN-WRITEOFF-FILE                                             DC08CR21
+00092      BLOCK CONTAINS 0 RECORDS                                     DC08CR21
+00093      RECORDING MODE IS F                                          DC08CR21
+00094      LABEL RECORDS ARE STANDARD                                   DC08CR21
+00095      DATA RECORD IS IN-WRITEOFF-REC.                              DC08CR21
+00096  01  IN-WRITEOFF-REC.                                             DC08CR21
+00097      COPY DC08CR24.                                               DC08CR21
+00098                                                                   DC08CR21
+00099  FD  IN-IBPLAN-FILE                                               DC08CR21
+00100      BLOCK CONTAINS 0 RECORDS                                     DC08CR21
+00101      RECORDING MODE IS F                                          DC08CR21
+00102      LABEL RECORDS ARE STANDARD                                   DC08CR21
+00103      DATA RECORD IS IN-IBPLAN-REC.                                DC08CR21
+00104  01  IN-IBPLAN-REC.                                               DC08CR21
+00105      COPY DC08CR25.                                               DC08CR21
+00106                                                                   DC08CR21
+00107  FD  IN-CHARGE-FILE                                               DC08CR21
+00108      BLOCK CONTAINS 0 RECORDS                                     DC08CR21
+00109      RECORDING MODE IS F                                          DC08CR21
+00110      LABEL RECORDS ARE STANDARD                                   DC08CR21
+00111      DATA RECORD IS IN-CHARGE-REC.                                DC08CR21
+00112  01  IN-CHARGE-REC.                                               DC08CR21
+00113      COPY DC08CR26.                                               DC08CR21
+00114                                                                   DC08CR21
+00115  FD  IN-IBCHARGE-FILE                                             DC08CR21
+00116      BLOCK CONTAINS 0 RECORDS                                     DC08CR21
+00117      RECORDING MODE IS F                                          DC08CR21
+00118      LABEL RECORDS ARE STANDARD                                   DC08CR21
+00119      DATA RECORD IS IN-IBCHARGE-REC.                              DC08CR21
+00120  01  IN-IBCHARGE-REC.                                             DC08CR21
+00121      COPY DC08CR27.                                               DC08CR21
+00122                                                                   DC08CR21
+00123  FD  IN-CREDIT-FILE                                               DC08CR21
+00124      BLOCK CONTAINS 0 RECORDS                                     DC08CR21
+00125      RECORDING MODE IS F                                          DC08CR21
+00126      LABEL RECORDS ARE STANDARD                                   DC08CR21
+00127      DATA RECORD IS IN-CREDIT-REC.                                DC08CR21
+00128  01  IN-CREDIT-REC.                                               DC08CR21
+00129      COPY DC08CR28.                                               DC08CR21
+00130                                                                   DC08CR21
+00131  FD  IN-AR-FILE                                                   DC08CR21
+00132      BLOCK CONTAINS 0 RECORDS                                     DC08CR21
+00133      RECORD VARYING FROM 1 TO 6225 CHARACTERS                     DC08CR21
+00134      LABEL RECORDS ARE STANDARD                                   DC08CR21
+00135      RECORDING MODE IS V                                          DC08CR21
+00136      DATA RECORDS ARE AR-HDTL-REC                                 DC08CR21
+00137                       AR-300-REC                                  DC08CR21
+00138                       AR-400-REC                                  DC08CR21
+00139                       AR-500-REC                                  DC08CR21
+00140                       AR-600-REC                                  DC08CR21
+00141                       AR-700-REC                                  DC08CR21
+00142                       AR-800-REC.                                 DC08CR21
+00143  01  AR-HDTL-REC.                                                 DC08CR21
+00144      COPY QB30A000 REPLACING 'ZZZZ' BY ==HDTL==.                  DC08CR21
+00145                                                                   DC08CR21
+00146  01  AR-300-REC.                                                  DC08CR21
+00147      COPY QB30A300.                                               DC08CR21
+00148                                                                   DC08CR21
+00149  01  AR-400-REC.                                                  DC08CR21
+00150      COPY QB30A200 REPLACING 'ZZZZ' BY ==400==.                   DC08CR21
+00151                                                                   DC08CR21
+00152  01  AR-500-REC.                                                  DC08CR21
+00153      COPY QB30A500.                                               DC08CR21
+00154                                                                   DC08CR21
+00155  01  AR-600-REC.                                                  DC08CR21
+00156      COPY QB30A600 REPLACING 'ZZZZ' BY ==600==.                   DC08CR21
+00157                                                                   DC08CR21
+00158  01  AR-700-REC.                                                  DC08CR21
+00159      COPY QB30A700.                                               DC08CR21
+00160                                                                   DC08CR21
+00161  01  AR-800-REC.                                                  DC08CR21
+00162      COPY QB30A600 REPLACING 'ZZZZ' BY ==800==.                   DC08CR21
+00163                                                                   DC08CR21
+00164  FD  OUT-MTDARACCT-FILE                                           DC08CR21
+00165      BLOCK CONTAINS 0 RECORDS                                     DC08CR21
+00166      RECORDING MODE IS F                                          DC08CR21
+00167      LABEL RECORDS ARE STANDARD                                   DC08CR21
+00168      DATA RECORD IS OUT-MTDARACCT-REC.                            DC08CR21
+00169  01  OUT-MTDARACCT-REC.                                           DC08CR21
+00170      COPY DC08CR23.                                               DC08CR21
+00171                                                                   DC08CR21
+00172  FD  OUT-MTDWRITEOFF-FILE                                         DC08CR21
+00173      BLOCK CONTAINS 0 RECORDS                                     DC08CR21
+00174      RECORDING MODE IS F                                          DC08CR21
+00175      LABEL RECORDS ARE STANDARD                                   DC08CR21
+00176      DATA RECORD IS OUT-MTDWRITEOFF-REC.                          DC08CR21
+00177  01  OUT-MTDWRITEOFF-REC.                                         DC08CR21
+00178      COPY DC08CR24.                                               DC08CR21
+00179                                                                   DC08CR21
+00180  FD  OUT-MTDIBPLAN-FILE                                           DC08CR21
+00181      BLOCK CONTAINS 0 RECORDS                                     DC08CR21
+00182      RECORDING MODE IS F                                          DC08CR21
+00183      LABEL RECORDS ARE STANDARD                                   DC08CR21
+00184      DATA RECORD IS OUT-MTDIBPLAN-REC.                            DC08CR21
+00185  01  OUT-MTDIBPLAN-REC.                                           DC08CR21
+00186      COPY DC08CR25.                                               DC08CR21
+00187                                                                   DC08CR21
+00188  FD  OUT-MTDCHARGE-FILE                                           DC08CR21
+00189      BLOCK CONTAINS 0 RECORDS                                     DC08CR21
+00190      RECORDING MODE IS F                                          DC08CR21
+00191      LABEL RECORDS ARE STANDARD                                   DC08CR21
+00192      DATA RECORD IS OUT-MTDCHARGE-REC.                            DC08CR21
+00193  01  OUT-MTDCHARGE-REC.                                           DC08CR21
+00194      COPY DC08CR26.                                               DC08CR21
+00195                                                                   DC08CR21
+00196  FD  OUT-MTDIBCHARGE-FILE                                         DC08CR21
+00197      BLOCK CONTAINS 0 RECORDS                                     DC08CR21
+00198      RECORDING MODE IS F                                          DC08CR21
+00199      LABEL RECORDS ARE STANDARD                                   DC08CR21
+00200      DATA RECORD IS OUT-MTDIBCHARGE-REC.                          DC08CR21
+00201  01  OUT-MTDIBCHARGE-REC.                                         DC08CR21
+00202      COPY DC08CR27.                                               DC08CR21
+00203                                                                   DC08CR21
+00204  FD  OUT-MTDCREDIT-FILE                                           DC08CR21
+00205      BLOCK CONTAINS 0 RECORDS                                     DC08CR21
+00206      RECORDING MODE IS F                                          DC08CR21
+00207      LABEL RECORDS ARE STANDARD                                   DC08CR21
+00208      DATA RECORD IS OUT-MTDCREDIT-REC.                            DC08CR21
+00209  01  OUT-MTDCREDIT-REC.                                           DC08CR21
+00210      COPY DC08CR28.                                               DC08CR21
+00211                                                                   DC08CR21
+00212      EJECT                                                        DC08CR21
+00213  WORKING-STORAGE SECTION.                                         DC08CR21
+00214                                                                   DC08CR21
+00215  01   AR-MY-REC-NUM              PIC X(3).                        DC08CR21
+00216  01   AR-MY-REC-NUM-RED REDEFINES AR-MY-REC-NUM PIC X(3).         DC08CR21
+00217         88  AR-HEADER-REC        VALUE '000'.                     DC08CR21
+00218         88  300-REC              VALUE '300'.                     DC08CR21
+00219         88  400-REC              VALUE '400'.                     DC08CR21
+00220         88  500-REC              VALUE '500'.                     DC08CR21
+00221         88  600-REC              VALUE '600'.                     DC08CR21
+00222         88  700-REC              VALUE '700'.                     DC08CR21
+00223         88  800-REC              VALUE '800'.                     DC08CR21
+00224         88  AR-TRAILER-REC       VALUE '999'.                     DC08CR21
+00225                                                                   DC08CR21
+00226  01  HOLD-ARACCT-CYCLE-NUMBER       PIC X(4).                     DC08CR21
+00227  01  WS-ARACCT-CYCLE-NUM REDEFINES HOLD-ARACCT-CYCLE-NUMBER       DC08CR21
+00228                                   PIC 9(4).                       DC08CR21
+00229                                                                   DC08CR21
+00230  01  HOLD-WRITEOFF-CYCLE-NUMBER   PIC X(4).                       DC08CR21
+00231  01  WS-WRITEOFF-CYCLE-NUM REDEFINES HOLD-WRITEOFF-CYCLE-NUMBER   DC08CR21
+00232                                   PIC 9(4).                       DC08CR21
+00233                                                                   DC08CR21
+00234  01  HOLD-IBPLAN-CYCLE-NUMBER     PIC X(4).                       DC08CR21
+00235  01  WS-IBPLAN-CYCLE-NUM REDEFINES HOLD-IBPLAN-CYCLE-NUMBER       DC08CR21
+00236                                   PIC 9(4).                       DC08CR21
+00237                                                                   DC08CR21
+00238  01  HOLD-CHARGE-CYCLE-NUMBER     PIC X(4).                       DC08CR21
+00239  01  WS-CHARGE-CYCLE-NUM REDEFINES HOLD-CHARGE-CYCLE-NUMBER       DC08CR21
+00240                                   PIC 9(4).                       DC08CR21
+00241                                                                   DC08CR21
+00242  01  HOLD-IBCHARGE-CYCLE-NUMBER   PIC X(4).                       DC08CR21
+00243  01  WS-IBCHARGE-CYCLE-NUM REDEFINES HOLD-IBCHARGE-CYCLE-NUMBER   DC08CR21
+00244                                   PIC 9(4).                       DC08CR21
+00245                                                                   DC08CR21
+00246  01  HOLD-CREDIT-CYCLE-NUMBER     PIC X(4).                       DC08CR21
+00247  01  WS-CREDIT-CYCLE-NUM REDEFINES HOLD-CREDIT-CYCLE-NUMBER       DC08CR21
+00248                                   PIC 9(4).                       DC08CR21
+00249                                                                   DC08CR21
+00250                                                                   DC08CR21
+00251  01  HOLD-HDTL-CYCLE-NUMBER       PIC X(4).                       DC08CR21
+00252  01  WS-HDTL-CYCLE-NUM REDEFINES HOLD-HDTL-CYCLE-NUMBER PIC 9(4). DC08CR21
+00253                                                                   DC08CR21
+00254  01  WS-000-BP-1-DATE.                                            DC08CR21
+00255      05  WS-000-BP-1-YEAR         PIC X(4).                       DC08CR21
+00256      05  WS-000-BP-1-MONTH        PIC X(2).                       DC08CR21
+00257      05  WS-000-BP-1-DAY          PIC X(2).                       DC08CR21
+00258                                                                   DC08CR21
+00259  01  WS-000-TODAYS-DATE.                                          DC08CR21
+00260      05  WS-000-TODAYS-YEAR       PIC X(4).                       DC08CR21
+00261      05  WS-000-TODAYS-MONTH      PIC X(2).                       DC08CR21
+00262      05  WS-000-TODAYS-DAY        PIC X(2).                       DC08CR21
+00263                                                                   DC08CR21
+00264  01  WS-ARACCT-BILL-DT            PIC X(8).                       DC08CR21
+00265  01  WS-ARACCT-BILL-DAY           PIC X(2).                       DC08CR21
+00266  01  WS-ARACCT-BILL-TYPE-CD       PIC X(1).                       DC08CR21
+00267                                                                   DC08CR21
+00268  01  INDICATORS.                                                  DC08CR21
+00269      05  INPUT-AR-EOF-IND         PIC X(01) VALUE 'N'.            DC08CR21
+00270          88  INPUT-AR-EOF              VALUE 'Y'.                 DC08CR21
+00271                                                                   DC08CR21
+00272      05  INPUT-ARACCT-EOF-IND     PIC X(01) VALUE 'N'.            DC08CR21
+00273          88  INPUT-ARACCT-EOF          VALUE 'Y'.                 DC08CR21
+00274                                                                   DC08CR21
+00275      05  INPUT-WRITEOFF-EOF-IND   PIC X(01) VALUE 'N'.            DC08CR21
+00276          88  INPUT-WRITEOFF-EOF        VALUE 'Y'.                 DC08CR21
+00277                                                                   DC08CR21
+00278      05  INPUT-IBPLAN-EOF-IND     PIC X(01) VALUE 'N'.            DC08CR21
+00279          88  INPUT-IBPLAN-EOF        VALUE 'Y'.                   DC08CR21
+00280                                                                   DC08CR21
+00281      05  INPUT-CHARGE-EOF-IND     PIC X(01) VALUE 'N'.            DC08CR21
+00282          88  INPUT-CHARGE-EOF        VALUE 'Y'.                   DC08CR21
+00283                                                                   DC08CR21
+00284      05  INPUT-IBCHARGE-EOF-IND   PIC X(01) VALUE 'N'.            DC08CR21
+00285          88  INPUT-IBCHARGE-EOF        VALUE 'Y'.                 DC08CR21
+00286                                                                   DC08CR21
+00287      05  INPUT-CREDIT-EOF-IND     PIC X(01) VALUE 'N'.            DC08CR21
+00288          88  INPUT-CREDIT-EOF          VALUE 'Y'.                 DC08CR21
+00289                                                                   DC08CR21
+00290  01  COUNTERS.                                                    DC08CR21
+00291      05  TOT-AR-RECS-READ           PIC 9(12) VALUE ZERO.         DC08CR21
+00292      05  PRT-TOT-AR-RECS-READ       PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00293                                                                   DC08CR21
+00294      05  TOT-300-PROCESSED          PIC 9(12) VALUE ZERO.         DC08CR21
+00295      05  PRT-TOT-300-PROCESSED      PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00296                                                                   DC08CR21
+00297      05  TOT-400-PROCESSED          PIC 9(12) VALUE ZERO.         DC08CR21
+00298      05  PRT-TOT-400-PROCESSED      PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00299                                                                   DC08CR21
+00300      05  TOT-500-PROCESSED          PIC 9(12) VALUE ZERO.         DC08CR21
+00301      05  PRT-TOT-500-PROCESSED      PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00302                                                                   DC08CR21
+00303      05  TOT-600-PROCESSED          PIC 9(12) VALUE ZERO.         DC08CR21
+00304      05  PRT-TOT-600-PROCESSED      PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00305                                                                   DC08CR21
+00306      05  TOT-700-PROCESSED          PIC 9(12) VALUE ZERO.         DC08CR21
+00307      05  PRT-TOT-700-PROCESSED      PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00308                                                                   DC08CR21
+00309      05  TOT-800-PROCESSED          PIC 9(12) VALUE ZERO.         DC08CR21
+00310      05  PRT-TOT-800-PROCESSED      PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00311                                                                   DC08CR21
+00312      05  TOT-300-AR-TRAILER-COUNT   PIC 9(12) VALUE ZERO.         DC08CR21
+00313      05  PRT-TOT-300-TLR-COUNT      PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00314                                                                   DC08CR21
+00315      05  TOT-400-AR-TRAILER-COUNT   PIC 9(12) VALUE ZERO.         DC08CR21
+00316      05  PRT-TOT-400-TLR-COUNT      PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00317                                                                   DC08CR21
+00318      05  TOT-500-AR-TRAILER-COUNT   PIC 9(12) VALUE ZERO.         DC08CR21
+00319      05  PRT-TOT-500-TLR-COUNT      PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00320                                                                   DC08CR21
+00321      05  TOT-600-AR-TRAILER-COUNT   PIC 9(12) VALUE ZERO.         DC08CR21
+00322      05  PRT-TOT-600-TLR-COUNT      PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00323                                                                   DC08CR21
+00324      05  TOT-700-AR-TRAILER-COUNT   PIC 9(12) VALUE ZERO.         DC08CR21
+00325      05  PRT-TOT-700-TLR-COUNT      PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00326                                                                   DC08CR21
+00327      05  TOT-800-AR-TRAILER-COUNT   PIC 9(12) VALUE ZERO.         DC08CR21
+00328      05  PRT-TOT-800-TLR-COUNT      PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00329                                                                   DC08CR21
+00330      05  TOT-PREV-ARACCT-WRITTEN    PIC 9(12) VALUE ZERO.         DC08CR21
+00331      05  PRT-PREV-ARACCT-WRITTEN    PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00332                                                                   DC08CR21
+00333      05  TOT-PREV-WRITEOFF-WRITTEN  PIC 9(12) VALUE ZERO.         DC08CR21
+00334      05  PRT-PREV-WRITEOFF-WRITTEN  PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00335                                                                   DC08CR21
+00336      05  TOT-PREV-IBPLAN-WRITTEN    PIC 9(12) VALUE ZERO.         DC08CR21
+00337      05  PRT-PREV-IBPLAN-WRITTEN    PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00338                                                                   DC08CR21
+00339      05  TOT-PREV-CHARGE-WRITTEN    PIC 9(12) VALUE ZERO.         DC08CR21
+00340      05  PRT-PREV-CHARGE-WRITTEN    PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00341                                                                   DC08CR21
+00342      05  TOT-PREV-IBCHARGE-WRITTEN  PIC 9(12) VALUE ZERO.         DC08CR21
+00343      05  PRT-PREV-IBCHARGE-WRITTEN  PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00344                                                                   DC08CR21
+00345      05  TOT-PREV-CREDIT-WRITTEN    PIC 9(12) VALUE ZERO.         DC08CR21
+00346      05  PRT-PREV-CREDIT-WRITTEN    PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00347                                                                   DC08CR21
+00348      05  TOT-MTD-ARACCT-WRITTEN     PIC 9(12) VALUE ZERO.         DC08CR21
+00349      05  PRT-MTD-ARACCT-WRITTEN     PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00350                                                                   DC08CR21
+00351      05  TOT-MTD-WRITEOFF-WRITTEN   PIC 9(12) VALUE ZERO.         DC08CR21
+00352      05  PRT-MTD-WRITEOFF-WRITTEN   PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00353                                                                   DC08CR21
+00354      05  TOT-MTD-IBPLAN-WRITTEN     PIC 9(12) VALUE ZERO.         DC08CR21
+00355      05  PRT-MTD-IBPLAN-WRITTEN     PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00356                                                                   DC08CR21
+00357      05  TOT-MTD-CHARGE-WRITTEN     PIC 9(12) VALUE ZERO.         DC08CR21
+00358      05  PRT-MTD-CHARGE-WRITTEN     PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00359                                                                   DC08CR21
+00360      05  TOT-MTD-IBCHARGE-WRITTEN   PIC 9(12) VALUE ZERO.         DC08CR21
+00361      05  PRT-MTD-IBCHARGE-WRITTEN   PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00362                                                                   DC08CR21
+00363      05  TOT-MTD-CREDIT-WRITTEN     PIC 9(12) VALUE ZERO.         DC08CR21
+00364      05  PRT-MTD-CREDIT-WRITTEN     PIC ZZZ,ZZZ,ZZZ,ZZ9.          DC08CR21
+00365                                                                   DC08CR21
+00366 ***** START D02-0072 CHANGES ************************************ DC08CR21
+00367      COPY DC08CWD3.                                               DC08CR21
+00368 *****  END  D02-0072 CHANGES ************************************ DC08CR21
+00369 ***************************************************************** DC08CR21
+00370 * ABEND FIELDS NEEDED FOR ABEND ROUTINE SN01AAB                   DC08CR21
+00371 ***************************************************************** DC08CR21
+00372  01  CALL-ABEND-FIELDS.                                           DC08CR21
+00373      05 SN01AAB             PIC X(8) VALUE 'SN01AAB '.            DC08CR21
+00374      05 ABEND-CODE-901      PIC S9(9) COMP SYNC VALUE +901.       DC08CR21
+00375      05 ABEND-CODE-902      PIC S9(9) COMP SYNC VALUE +902.       DC08CR21
+00376      05 ABEND-CODE-903      PIC S9(9) COMP SYNC VALUE +903.       DC08CR21
+00377      05 ABEND-CODE-904      PIC S9(9) COMP SYNC VALUE +904.       DC08CR21
+00378      05 ABEND-CODE-905      PIC S9(9) COMP SYNC VALUE +905.       DC08CR21
+00379      05 ABEND-CODE-906      PIC S9(9) COMP SYNC VALUE +906.       DC08CR21
+00380      05 ABEND-CODE-907      PIC S9(9) COMP SYNC VALUE +907.       DC08CR21
+00381      05 ABEND-CODE-908      PIC S9(9) COMP SYNC VALUE +908.       DC08CR21
+00382      05 ABEND-CODE-909      PIC S9(9) COMP SYNC VALUE +909.       DC08CR21
+00383      05 ABEND-CODE-910      PIC S9(9) COMP SYNC VALUE +910.       DC08CR21
+00384      05 ABEND-CODE-911      PIC S9(9) COMP SYNC VALUE +911.       DC08CR21
+00385      05 ABEND-CODE-912      PIC S9(9) COMP SYNC VALUE +912.       DC08CR21
+00386      05 ABEND-CODE-913      PIC S9(9) COMP SYNC VALUE +913.       DC08CR21
+00387      05 ABEND-CODE-914      PIC S9(9) COMP SYNC VALUE +914.       DC08CR21
+00388      05 ABEND-CODE-915      PIC S9(9) COMP SYNC VALUE +915.       DC08CR21
+00389      05 ABEND-CODE-916      PIC S9(9) COMP SYNC VALUE +916.       DC08CR21
+00390      05 ABEND-CODE-917      PIC S9(9) COMP SYNC VALUE +917.       DC08CR21
+00391      05 ABEND-CODE-918      PIC S9(9) COMP SYNC VALUE +918.       DC08CR21
+00392      05 ABEND-CODE-919      PIC S9(9) COMP SYNC VALUE +919.       DC08CR21
+00393      05 ABEND-CODE-920      PIC S9(9) COMP SYNC VALUE +920.       DC08CR21
+00394      05 ABEND-CODE-921      PIC S9(9) COMP SYNC VALUE +921.       DC08CR21
+00395      05 ABEND-CODE-922      PIC S9(9) COMP SYNC VALUE +922.       DC08CR21
+00396      EJECT                                                        DC08CR21
+00397  PROCEDURE DIVISION.                                              DC08CR21
+00398 ***************************************************************** DC08CR21
+00399 * 0000-MAIN-CONTROL.                                            * DC08CR21
+00400 * CALLS: 1000-INITIALIZE                                        * DC08CR21
+00401 *        3000-PROCESS-AR-RECORDS                                * DC08CR21
+00402 *        4000-END-OF-JOB                                        * DC08CR21
+00403 ***************************************************************** DC08CR21
+00404  0000-MAIN-CONTROL.                                               DC08CR21
+00405      DISPLAY 'START OF DC08CR21'.                                 DC08CR21
+00406      DISPLAY '  '.                                                DC08CR21
+00407                                                                   DC08CR21
+00408      PERFORM 1000-INITIALIZE.                                     DC08CR21
+00409      PERFORM 3000-PROCESS-AR-RECORDS UNTIL INPUT-AR-EOF.          DC08CR21
+00410      PERFORM 4000-END-OF-JOB.                                     DC08CR21
+00411                                                                   DC08CR21
+00412 ***************************************************************** DC08CR21
+00413 *     DISPLAY TRAILERS / CLOSE FILES  / RETURN CONTROL          * DC08CR21
+00414 ***************************************************************** DC08CR21
+00415      MOVE TOT-AR-RECS-READ TO PRT-TOT-AR-RECS-READ.               DC08CR21
+00416      DISPLAY 'TOTAL AR INPUT RECORDS READ: ' PRT-TOT-AR-RECS-READ.DC08CR21
+00417      DISPLAY ' '.                                                 DC08CR21
+00418                                                                   DC08CR21
+00419 ***AR ACCOUNT STATS***                                            DC08CR21
+00420      DISPLAY '***ARACCT (300) RECORD STATISTICS FOLLOW*** '.      DC08CR21
+00421      MOVE TOT-300-PROCESSED TO PRT-TOT-300-PROCESSED.             DC08CR21
+00422      DISPLAY 'TOT 300 RCDS PROCESSED FROM AR INPUT FILE      : '  DC08CR21
+00423           PRT-TOT-300-PROCESSED.                                  DC08CR21
+00424                                                                   DC08CR21
+00425      MOVE TOT-300-AR-TRAILER-COUNT TO PRT-TOT-300-TLR-COUNT.      DC08CR21
+00426      DISPLAY '300-AR-TRAILER-COUNT                           : '  DC08CR21
+00427           PRT-TOT-300-TLR-COUNT.                                  DC08CR21
+00428                                                                   DC08CR21
+00429      MOVE TOT-PREV-ARACCT-WRITTEN TO PRT-PREV-ARACCT-WRITTEN.     DC08CR21
+00430      DISPLAY 'TOT PREV ARACCT RCDS WRITTEN TO CUR MTD FILE   : '  DC08CR21
+00431            PRT-PREV-ARACCT-WRITTEN.                               DC08CR21
+00432                                                                   DC08CR21
+00433      ADD TOT-PREV-ARACCT-WRITTEN, TOT-300-PROCESSED               DC08CR21
+00434           TO TOT-MTD-ARACCT-WRITTEN.                              DC08CR21
+00435      MOVE TOT-MTD-ARACCT-WRITTEN TO PRT-MTD-ARACCT-WRITTEN.       DC08CR21
+00436      DISPLAY 'TOT NUM OF RCDS WRITTEN TO CUR ARACCT MTD FILE : '  DC08CR21
+00437            PRT-MTD-ARACCT-WRITTEN.                                DC08CR21
+00438      DISPLAY ' '.                                                 DC08CR21
+00439                                                                   DC08CR21
+00440 ***WRITEOFF STATS***                                              DC08CR21
+00441      DISPLAY '***WRITEOFF (400) RECORD STATISTICS FOLLOW*** '.    DC08CR21
+00442      MOVE TOT-400-PROCESSED TO PRT-TOT-400-PROCESSED.             DC08CR21
+00443      DISPLAY 'TOT 400 RCDS PROCESSED FROM AR INPUT FILE      : '  DC08CR21
+00444            PRT-TOT-400-PROCESSED.                                 DC08CR21
+00445                                                                   DC08CR21
+00446      MOVE TOT-400-AR-TRAILER-COUNT TO PRT-TOT-400-TLR-COUNT.      DC08CR21
+00447      DISPLAY '400-AR-TRAILER-COUNT                           : '  DC08CR21
+00448            PRT-TOT-400-TLR-COUNT.                                 DC08CR21
+00449                                                                   DC08CR21
+00450      MOVE TOT-PREV-WRITEOFF-WRITTEN TO PRT-PREV-WRITEOFF-WRITTEN. DC08CR21
+00451      DISPLAY 'TOT PREV WRITEOFF RCDS WRITTEN TO CUR MTD WOFF : '  DC08CR21
+00452            PRT-PREV-WRITEOFF-WRITTEN.                             DC08CR21
+00453                                                                   DC08CR21
+00454      ADD TOT-PREV-WRITEOFF-WRITTEN, TOT-400-PROCESSED             DC08CR21
+00455            TO TOT-MTD-WRITEOFF-WRITTEN.                           DC08CR21
+00456      MOVE TOT-MTD-WRITEOFF-WRITTEN TO PRT-MTD-WRITEOFF-WRITTEN    DC08CR21
+00457      DISPLAY 'TOT NUM RCDS WRITTEN TO CUR WRITEOFF MTD FILE  : '  DC08CR21
+00458            PRT-MTD-WRITEOFF-WRITTEN.                              DC08CR21
+00459      DISPLAY ' '.                                                 DC08CR21
+00460                                                                   DC08CR21
+00461 ***IBPLAN STATS***                                                DC08CR21
+00462      DISPLAY '***IBPLAN (500) RECORD STATISTICS FOLLOW*** '.      DC08CR21
+00463      MOVE TOT-500-PROCESSED TO PRT-TOT-500-PROCESSED.             DC08CR21
+00464      DISPLAY 'TOT 500 RCDS PROCESSED FROM AR INPUT FILE      : '  DC08CR21
+00465           PRT-TOT-500-PROCESSED.                                  DC08CR21
+00466                                                                   DC08CR21
+00467      MOVE TOT-500-AR-TRAILER-COUNT TO PRT-TOT-500-TLR-COUNT.      DC08CR21
+00468      DISPLAY '500-AR-TRAILER-COUNT                           : '  DC08CR21
+00469            PRT-TOT-500-TLR-COUNT.                                 DC08CR21
+00470                                                                   DC08CR21
+00471      MOVE TOT-PREV-IBPLAN-WRITTEN TO PRT-PREV-IBPLAN-WRITTEN.     DC08CR21
+00472      DISPLAY 'TOT PREV IBPLAN RCDS WRITTEN TO CUR MTD FILE   : '  DC08CR21
+00473            PRT-PREV-IBPLAN-WRITTEN.                               DC08CR21
+00474                                                                   DC08CR21
+00475      ADD TOT-PREV-IBPLAN-WRITTEN, TOT-500-PROCESSED               DC08CR21
+00476           TO TOT-MTD-IBPLAN-WRITTEN.                              DC08CR21
+00477      MOVE TOT-MTD-IBPLAN-WRITTEN TO PRT-MTD-IBPLAN-WRITTEN.       DC08CR21
+00478      DISPLAY 'TOT NUM OF RCDS WRITTEN TO CUR IBPLAN MTD FILE : '  DC08CR21
+00479            PRT-MTD-IBPLAN-WRITTEN.                                DC08CR21
+00480      DISPLAY ' '.                                                 DC08CR21
+00481                                                                   DC08CR21
+00482 ***CHARGE STATS***                                                DC08CR21
+00483      DISPLAY '***CHARGE (600) RECORD STATISTICS FOLLOW*** '.      DC08CR21
+00484      MOVE TOT-600-PROCESSED TO PRT-TOT-600-PROCESSED.             DC08CR21
+00485      DISPLAY 'TOT 600 RCDS PROCESSED FROM AR INPUT FILE      : '  DC08CR21
+00486           PRT-TOT-600-PROCESSED.                                  DC08CR21
+00487                                                                   DC08CR21
+00488      MOVE TOT-600-AR-TRAILER-COUNT TO PRT-TOT-600-TLR-COUNT.      DC08CR21
+00489      DISPLAY '600-AR-TRAILER-COUNT:  ' PRT-TOT-600-TLR-COUNT.     DC08CR21
+00490                                                                   DC08CR21
+00491      MOVE TOT-PREV-CHARGE-WRITTEN TO PRT-PREV-CHARGE-WRITTEN.     DC08CR21
+00492      DISPLAY 'TOT PREV CHARGE RCDS WRITTEN TO CUR MTD FILE   : '  DC08CR21
+00493            PRT-PREV-CHARGE-WRITTEN.                               DC08CR21
+00494                                                                   DC08CR21
+00495      ADD TOT-PREV-CHARGE-WRITTEN, TOT-600-PROCESSED               DC08CR21
+00496           TO TOT-MTD-CHARGE-WRITTEN.                              DC08CR21
+00497      MOVE TOT-MTD-CHARGE-WRITTEN TO PRT-MTD-CHARGE-WRITTEN.       DC08CR21
+00498      DISPLAY 'TOT NUM OF RCDS WRITTEN TO CUR CHARGE MTD FILE : '  DC08CR21
+00499            PRT-MTD-CHARGE-WRITTEN.                                DC08CR21
+00500      DISPLAY ' '.                                                 DC08CR21
+00501                                                                   DC08CR21
+00502 ***IBCHARGE STATS***                                              DC08CR21
+00503      DISPLAY '***IBCHARGE (700) RECORD STATISTICS FOLLOW*** '.    DC08CR21
+00504      MOVE TOT-700-PROCESSED TO PRT-TOT-700-PROCESSED.             DC08CR21
+00505      DISPLAY 'TOT 700 RCDS PROCESSED FROM AR INPUT FILE      : '  DC08CR21
+00506           PRT-TOT-700-PROCESSED.                                  DC08CR21
+00507                                                                   DC08CR21
+00508      MOVE TOT-700-AR-TRAILER-COUNT TO PRT-TOT-700-TLR-COUNT.      DC08CR21
+00509      DISPLAY '700-AR-TRAILER-COUNT                           : '  DC08CR21
+00510           PRT-TOT-700-TLR-COUNT.                                  DC08CR21
+00511                                                                   DC08CR21
+00512      MOVE TOT-PREV-IBCHARGE-WRITTEN TO PRT-PREV-IBCHARGE-WRITTEN. DC08CR21
+00513      DISPLAY 'TOT PREV IBCHARGE RCDS WRITTEN TO CUR MTD FILE : '  DC08CR21
+00514            PRT-PREV-IBCHARGE-WRITTEN.                             DC08CR21
+00515                                                                   DC08CR21
+00516      ADD TOT-PREV-IBCHARGE-WRITTEN, TOT-700-PROCESSED             DC08CR21
+00517           TO TOT-MTD-IBCHARGE-WRITTEN.                            DC08CR21
+00518      MOVE TOT-MTD-IBCHARGE-WRITTEN TO PRT-MTD-IBCHARGE-WRITTEN.   DC08CR21
+00519      DISPLAY 'TOT NUM RCDS WRITTEN TO CUR IBCHARGE MTD FILE  : '  DC08CR21
+00520            PRT-MTD-IBCHARGE-WRITTEN.                              DC08CR21
+00521      DISPLAY ' '.                                                 DC08CR21
+00522                                                                   DC08CR21
+00523 ***CREDIT STATS***                                                DC08CR21
+00524      DISPLAY '***CREDIT (800) RECORD STATISTICS FOLLOW*** '.      DC08CR21
+00525      MOVE TOT-800-PROCESSED TO PRT-TOT-800-PROCESSED.             DC08CR21
+00526      DISPLAY 'TOT 800 RCDS PROCESSED FROM AR INPUT FILE      : '  DC08CR21
+00527           PRT-TOT-800-PROCESSED.                                  DC08CR21
+00528                                                                   DC08CR21
+00529      MOVE TOT-800-AR-TRAILER-COUNT TO PRT-TOT-800-TLR-COUNT.      DC08CR21
+00530      DISPLAY '800-AR-TRAILER-COUNT                           : '  DC08CR21
+00531           PRT-TOT-800-TLR-COUNT.                                  DC08CR21
+00532                                                                   DC08CR21
+00533      MOVE TOT-PREV-CREDIT-WRITTEN TO PRT-PREV-CREDIT-WRITTEN.     DC08CR21
+00534      DISPLAY 'TOT PREV CREDIT RCDS WRITTEN TO CUR MTD FILE   : '  DC08CR21
+00535            PRT-PREV-CREDIT-WRITTEN.                               DC08CR21
+00536                                                                   DC08CR21
+00537      ADD TOT-PREV-CREDIT-WRITTEN, TOT-800-PROCESSED               DC08CR21
+00538           TO TOT-MTD-CREDIT-WRITTEN.                              DC08CR21
+00539      MOVE TOT-MTD-CREDIT-WRITTEN TO PRT-MTD-CREDIT-WRITTEN.       DC08CR21
+00540      DISPLAY 'TOT NUM RCDS WRITTEN TO CUR CREDIT MTD FILE    : '  DC08CR21
+00541            PRT-MTD-CREDIT-WRITTEN.                                DC08CR21
+00542      DISPLAY ' '.                                                 DC08CR21
+00543                                                                   DC08CR21
+00544      CLOSE IN-ARACCT-FILE                                         DC08CR21
+00545            IN-WRITEOFF-FILE                                       DC08CR21
+00546            IN-IBPLAN-FILE                                         DC08CR21
+00547            IN-CHARGE-FILE                                         DC08CR21
+00548            IN-IBCHARGE-FILE                                       DC08CR21
+00549            IN-CREDIT-FILE                                         DC08CR21
+00550            IN-AR-FILE                                             DC08CR21
+00551            OUT-MTDARACCT-FILE                                     DC08CR21
+00552            OUT-MTDWRITEOFF-FILE                                   DC08CR21
+00553            OUT-MTDIBPLAN-FILE                                     DC08CR21
+00554            OUT-MTDCHARGE-FILE                                     DC08CR21
+00555            OUT-MTDIBCHARGE-FILE                                   DC08CR21
+00556            OUT-MTDCREDIT-FILE.                                    DC08CR21
+00557      DISPLAY 'END OF DC08CR21'.                                   DC08CR21
+00558      GOBACK.                                                      DC08CR21
+00559      EJECT                                                        DC08CR21
+00560                                                                   DC08CR21
+00561  1000-INITIALIZE.                                                 DC08CR21
+00562 ***************************************************************** DC08CR21
+00563 * 1000-INITIALIZE.                                              * DC08CR21
+00564 * THIS PARAGRAPH PERFORMS PRIMING READS OF ALL 7 INPUT FILES    * DC08CR21
+00565 * AND THEN VERIFIES THAT A HEADER RECORD EXISTS AS THE FIRST    * DC08CR21
+00566 * RECORD ON EACH OF THE FILES. IF IT DOES NOT, THE PROGRAM WILL * DC08CR21
+00567 * ABEND.  IF HEADER DOES EXIST, A PARAGRAPH IS CALLED THAT      * DC08CR21
+00568 * PERFORMS CYCLE NUMBER CHECKING.                               * DC08CR21
+00569 * CALLED BY: 0000-MAIN-CONTROL                                  * DC08CR21
+00570 * CALLS    : 9000-READ-PREV-ARACCT-FILE                         * DC08CR21
+00571 *            9100-READ-PREV-WRITEOFF-FILE                       * DC08CR21
+00572 *            9200-READ-PREV-IBPLAN-FILE                         * DC08CR21
+00573 *            9300-READ-PREV-CHARGE-FILE                         * DC08CR21
+00574 *            9400-READ-PREV-IBCHARGE-FILE                       * DC08CR21
+00575 *            9500-READ-PREV-CREDIT-FILE                         * DC08CR21
+00576 *            9600-READ-AR-FILE                                  * DC08CR21
+00577 *            2000-CYCLE-CHECK                                   * DC08CR21
+00578 ***************************************************************** DC08CR21
+00579      OPEN INPUT  IN-ARACCT-FILE                                   DC08CR21
+00580                  IN-WRITEOFF-FILE                                 DC08CR21
+00581                  IN-IBPLAN-FILE                                   DC08CR21
+00582                  IN-CHARGE-FILE                                   DC08CR21
+00583                  IN-IBCHARGE-FILE                                 DC08CR21
+00584                  IN-CREDIT-FILE                                   DC08CR21
+00585                  IN-AR-FILE                                       DC08CR21
+00586           OUTPUT OUT-MTDARACCT-FILE                               DC08CR21
+00587                  OUT-MTDWRITEOFF-FILE                             DC08CR21
+00588                  OUT-MTDIBPLAN-FILE                               DC08CR21
+00589                  OUT-MTDCHARGE-FILE                               DC08CR21
+00590                  OUT-MTDIBCHARGE-FILE                             DC08CR21
+00591                  OUT-MTDCREDIT-FILE.                              DC08CR21
+00592                                                                   DC08CR21
+00593      MOVE ZEROS TO   TOT-AR-RECS-READ                             DC08CR21
+00594                      TOT-300-PROCESSED                            DC08CR21
+00595                      TOT-400-PROCESSED                            DC08CR21
+00596                      TOT-500-PROCESSED                            DC08CR21
+00597                      TOT-600-PROCESSED                            DC08CR21
+00598                      TOT-700-PROCESSED                            DC08CR21
+00599                      TOT-800-PROCESSED                            DC08CR21
+00600                      TOT-300-AR-TRAILER-COUNT                     DC08CR21
+00601                      TOT-400-AR-TRAILER-COUNT                     DC08CR21
+00602                      TOT-500-AR-TRAILER-COUNT                     DC08CR21
+00603                      TOT-600-AR-TRAILER-COUNT                     DC08CR21
+00604                      TOT-700-AR-TRAILER-COUNT                     DC08CR21
+00605                      TOT-800-AR-TRAILER-COUNT                     DC08CR21
+00606                      TOT-PREV-ARACCT-WRITTEN                      DC08CR21
+00607                      TOT-PREV-WRITEOFF-WRITTEN                    DC08CR21
+00608                      TOT-PREV-IBPLAN-WRITTEN                      DC08CR21
+00609                      TOT-PREV-CHARGE-WRITTEN                      DC08CR21
+00610                      TOT-PREV-IBCHARGE-WRITTEN                    DC08CR21
+00611                      TOT-PREV-CREDIT-WRITTEN                      DC08CR21
+00612                      TOT-MTD-ARACCT-WRITTEN                       DC08CR21
+00613                      TOT-MTD-WRITEOFF-WRITTEN                     DC08CR21
+00614                      TOT-MTD-IBPLAN-WRITTEN                       DC08CR21
+00615                      TOT-MTD-CHARGE-WRITTEN                       DC08CR21
+00616                      TOT-MTD-IBCHARGE-WRITTEN                     DC08CR21
+00617                      TOT-MTD-CREDIT-WRITTEN.                      DC08CR21
+00618                                                                   DC08CR21
+00619      PERFORM 9000-READ-PREV-ARACCT-FILE.                          DC08CR21
+00620      IF INPUT-ARACCT-EOF                                          DC08CR21
+00621        DISPLAY '!-------------------------------!'                DC08CR21
+00622        DISPLAY '! NO RECORDS ON PREV ARACCT FILE!'                DC08CR21
+00623        DISPLAY '! THIS MESSAGE WILL CAUSE       !'                DC08CR21
+00624        DISPLAY '! USER ABEND CODE 901.          !'                DC08CR21
+00625        DISPLAY '!-------------------------------!'                DC08CR21
+00626        CALL SN01AAB USING ABEND-CODE-901                          DC08CR21
+00627      ELSE                                                         DC08CR21
+00628        IF ARACCT-ACCOUNT-NO OF IN-ARACCT-REC = LOW-VALUES         DC08CR21
+00629          MOVE ARACCT-CYCLE-NO OF IN-ARACCT-REC TO                 DC08CR21
+00630              HOLD-ARACCT-CYCLE-NUMBER                             DC08CR21
+00631        ELSE                                                       DC08CR21
+00632          DISPLAY '!-------------------------------!'              DC08CR21
+00633          DISPLAY '! 1ST RECORD ON PREV ARACCT FILE!'              DC08CR21
+00634          DISPLAY '! IS NOT A HEADER RECORD.       !'              DC08CR21
+00635          DISPLAY '! THIS MESSAGE RESULTS IN A     !'              DC08CR21
+00636          DISPLAY '! USER ABEND CODE 902.          !'              DC08CR21
+00637          DISPLAY '!-------------------------------!'              DC08CR21
+00638          CALL SN01AAB USING ABEND-CODE-902                        DC08CR21
+00639        END-IF                                                     DC08CR21
+00640      END-IF.                                                      DC08CR21
+00641                                                                   DC08CR21
+00642      PERFORM 9100-READ-PREV-WRITEOFF-FILE.                        DC08CR21
+00643      IF INPUT-WRITEOFF-EOF                                        DC08CR21
+00644        DISPLAY '!-------------------------------!'                DC08CR21
+00645        DISPLAY '! NO RECORDS ON PREV WRITEOFF   !'                DC08CR21
+00646        DISPLAY '! FILE. THIS MESSAGE WILL CAUSE !'                DC08CR21
+00647        DISPLAY '! USER ABEND CODE 907.          !'                DC08CR21
+00648        DISPLAY '!-------------------------------!'                DC08CR21
+00649        CALL SN01AAB USING ABEND-CODE-907                          DC08CR21
+00650      ELSE                                                         DC08CR21
+00651        IF WRITEOFF-ACCOUNT-NO OF IN-WRITEOFF-REC = LOW-VALUES     DC08CR21
+00652          MOVE WRITEOFF-CYCLE-NO OF IN-WRITEOFF-REC TO             DC08CR21
+00653              HOLD-WRITEOFF-CYCLE-NUMBER                           DC08CR21
+00654        ELSE                                                       DC08CR21
+00655          DISPLAY '!-------------------------------!'              DC08CR21
+00656          DISPLAY '! 1ST RECORD ON PREV WRITEOFF   !'              DC08CR21
+00657          DISPLAY '! FILE IS NOT A HEADER RECORD.  !'              DC08CR21
+00658          DISPLAY '! THIS MESSAGE RESULTS IN       !'              DC08CR21
+00659          DISPLAY '! USER ABEND CODE 908.          !'              DC08CR21
+00660          DISPLAY '!-------------------------------!'              DC08CR21
+00661          CALL SN01AAB USING ABEND-CODE-908                        DC08CR21
+00662        END-IF                                                     DC08CR21
+00663      END-IF.                                                      DC08CR21
+00664                                                                   DC08CR21
+00665      PERFORM 9200-READ-PREV-IBPLAN-FILE.                          DC08CR21
+00666      IF INPUT-IBPLAN-EOF                                          DC08CR21
+00667        DISPLAY '!-------------------------------!'                DC08CR21
+00668        DISPLAY '! NO RECORDS ON PREV IBPLAN     !'                DC08CR21
+00669        DISPLAY '! FILE. THIS MESSAGE WILL CAUSE !'                DC08CR21
+00670        DISPLAY '! USER ABEND CODE 911.          !'                DC08CR21
+00671        DISPLAY '!-------------------------------!'                DC08CR21
+00672        CALL SN01AAB USING ABEND-CODE-911                          DC08CR21
+00673      ELSE                                                         DC08CR21
+00674        IF IBPLAN-ACCOUNT-NO OF IN-IBPLAN-REC = LOW-VALUES         DC08CR21
+00675          MOVE IBPLAN-CYCLE-NO OF IN-IBPLAN-REC TO                 DC08CR21
+00676              HOLD-IBPLAN-CYCLE-NUMBER                             DC08CR21
+00677        ELSE                                                       DC08CR21
+00678          DISPLAY '!-------------------------------!'              DC08CR21
+00679          DISPLAY '! 1ST RECORD ON PREV IBPLAN     !'              DC08CR21
+00680          DISPLAY '! FILE IS NOT A HEADER RECORD.  !'              DC08CR21
+00681          DISPLAY '! THIS MESSAGE RESULTS IN       !'              DC08CR21
+00682          DISPLAY '! USER ABEND CODE 912.          !'              DC08CR21
+00683          DISPLAY '!-------------------------------!'              DC08CR21
+00684          CALL SN01AAB USING ABEND-CODE-912                        DC08CR21
+00685        END-IF                                                     DC08CR21
+00686      END-IF.                                                      DC08CR21
+00687                                                                   DC08CR21
+00688      PERFORM 9300-READ-PREV-CHARGE-FILE.                          DC08CR21
+00689      IF INPUT-CHARGE-EOF                                          DC08CR21
+00690        DISPLAY '!-------------------------------!'                DC08CR21
+00691        DISPLAY '! NO RECORDS ON PREV CHARGE     !'                DC08CR21
+00692        DISPLAY '! FILE. THIS MESSAGE WILL CAUSE !'                DC08CR21
+00693        DISPLAY '! USER ABEND CODE 913.          !'                DC08CR21
+00694        DISPLAY '!-------------------------------!'                DC08CR21
+00695        CALL SN01AAB USING ABEND-CODE-913                          DC08CR21
+00696      ELSE                                                         DC08CR21
+00697        IF CHARGE-ACCOUNT-NO OF IN-CHARGE-REC = LOW-VALUES         DC08CR21
+00698          MOVE CHARGE-CYCLE-NO OF IN-CHARGE-REC TO                 DC08CR21
+00699              HOLD-CHARGE-CYCLE-NUMBER                             DC08CR21
+00700        ELSE                                                       DC08CR21
+00701          DISPLAY '!-------------------------------!'              DC08CR21
+00702          DISPLAY '! 1ST RECORD ON PREV CHARGE     !'              DC08CR21
+00703          DISPLAY '! FILE IS NOT A HEADER RECORD.  !'              DC08CR21
+00704          DISPLAY '! THIS MESSAGE RESULTS IN       !'              DC08CR21
+00705          DISPLAY '! USER ABEND CODE 914.          !'              DC08CR21
+00706          DISPLAY '!-------------------------------!'              DC08CR21
+00707          CALL SN01AAB USING ABEND-CODE-914                        DC08CR21
+00708        END-IF                                                     DC08CR21
+00709      END-IF.                                                      DC08CR21
+00710                                                                   DC08CR21
+00711      PERFORM 9400-READ-PREV-IBCHARGE-FILE.                        DC08CR21
+00712      IF INPUT-IBCHARGE-EOF                                        DC08CR21
+00713        DISPLAY '!-------------------------------!'                DC08CR21
+00714        DISPLAY '! NO RECORDS ON PREV IBCHARGE   !'                DC08CR21
+00715        DISPLAY '! FILE. THIS MESSAGE WILL CAUSE !'                DC08CR21
+00716        DISPLAY '! USER ABEND CODE 915.          !'                DC08CR21
+00717        DISPLAY '!-------------------------------!'                DC08CR21
+00718        CALL SN01AAB USING ABEND-CODE-915                          DC08CR21
+00719      ELSE                                                         DC08CR21
+00720        IF IBCHARGE-ACCOUNT-NO OF IN-IBCHARGE-REC = LOW-VALUES     DC08CR21
+00721          MOVE IBCHARGE-CYCLE-NO OF IN-IBCHARGE-REC TO             DC08CR21
+00722              HOLD-IBCHARGE-CYCLE-NUMBER                           DC08CR21
+00723        ELSE                                                       DC08CR21
+00724          DISPLAY '!-------------------------------!'              DC08CR21
+00725          DISPLAY '! 1ST RECORD ON PREV IBCHARGE   !'              DC08CR21
+00726          DISPLAY '! FILE IS NOT A HEADER RECORD.  !'              DC08CR21
+00727          DISPLAY '! THIS MESSAGE RESULTS IN       !'              DC08CR21
+00728          DISPLAY '! USER ABEND CODE 916.          !'              DC08CR21
+00729          DISPLAY '!-------------------------------!'              DC08CR21
+00730          CALL SN01AAB USING ABEND-CODE-916                        DC08CR21
+00731        END-IF                                                     DC08CR21
+00732      END-IF.                                                      DC08CR21
+00733                                                                   DC08CR21
+00734      PERFORM 9500-READ-PREV-CREDIT-FILE.                          DC08CR21
+00735      IF INPUT-CREDIT-EOF                                          DC08CR21
+00736        DISPLAY '!-------------------------------!'                DC08CR21
+00737        DISPLAY '! NO RECORDS ON PREV CREDIT     !'                DC08CR21
+00738        DISPLAY '! FILE. THIS MESSAGE WILL CAUSE !'                DC08CR21
+00739        DISPLAY '! USER ABEND CODE 917.          !'                DC08CR21
+00740        DISPLAY '!-------------------------------!'                DC08CR21
+00741        CALL SN01AAB USING ABEND-CODE-917                          DC08CR21
+00742      ELSE                                                         DC08CR21
+00743        IF CREDIT-ACCOUNT-NO OF IN-CREDIT-REC = LOW-VALUES         DC08CR21
+00744          MOVE CREDIT-CYCLE-NO OF IN-CREDIT-REC TO                 DC08CR21
+00745              HOLD-CREDIT-CYCLE-NUMBER                             DC08CR21
+00746        ELSE                                                       DC08CR21
+00747          DISPLAY '!-------------------------------!'              DC08CR21
+00748          DISPLAY '! 1ST RECORD ON PREV CREDIT     !'              DC08CR21
+00749          DISPLAY '! FILE IS NOT A HEADER RECORD.  !'              DC08CR21
+00750          DISPLAY '! THIS MESSAGE RESULTS IN       !'              DC08CR21
+00751          DISPLAY '! USER ABEND CODE 918.          !'              DC08CR21
+00752          DISPLAY '!-------------------------------!'              DC08CR21
+00753          CALL SN01AAB USING ABEND-CODE-918                        DC08CR21
+00754        END-IF                                                     DC08CR21
+00755      END-IF.                                                      DC08CR21
+00756                                                                   DC08CR21
+00757      PERFORM 9600-READ-AR-FILE.                                   DC08CR21
+00758      IF INPUT-AR-EOF                                              DC08CR21
+00759        DISPLAY '!-------------------------------!'                DC08CR21
+00760        DISPLAY '! NO RECORDS ON INPUT AR        !'                DC08CR21
+00761        DISPLAY '! CHARGES FILE.                 !'                DC08CR21
+00762        DISPLAY '! THIS MESSAGE RESULTS IN A     !'                DC08CR21
+00763        DISPLAY '! USER ABEND CODE 903.          !'                DC08CR21
+00764        DISPLAY '!-------------------------------!'                DC08CR21
+00765        CALL SN01AAB USING ABEND-CODE-903                          DC08CR21
+00766      ELSE                                                         DC08CR21
+00767        IF AR-HEADER-REC                                           DC08CR21
+00768          MOVE HDTL-CYCLE-NUM TO HOLD-HDTL-CYCLE-NUMBER            DC08CR21
+00769          PERFORM 2000-CYCLE-CHECK                                 DC08CR21
+00770        ELSE                                                       DC08CR21
+00771          DISPLAY '!-------------------------------!'              DC08CR21
+00772          DISPLAY '! 1ST RECORD ON AR CHARGES      !'              DC08CR21
+00773          DISPLAY '! INPUT FILE IS NOT A 000 HEADER!'              DC08CR21
+00774          DISPLAY '! RECORD.                       !'              DC08CR21
+00775          DISPLAY '! THIS MESSAGE RESULTS IN       !'              DC08CR21
+00776          DISPLAY '! USER ABEND CODE 904.          !'              DC08CR21
+00777          DISPLAY '!-------------------------------!'              DC08CR21
+00778          CALL SN01AAB USING ABEND-CODE-904                        DC08CR21
+00779        END-IF                                                     DC08CR21
+00780      END-IF.                                                      DC08CR21
+00781                                                                   DC08CR21
+00782      IF HDTL-BP-1-DATE NOT EQUAL SPACES                           DC08CR21
+00783          MOVE HDTL-BP-1-DATE TO WS-000-BP-1-DATE                  DC08CR21
+00784      ELSE                                                         DC08CR21
+00785          MOVE HDTL-TODAYS-DATE TO WS-000-BP-1-DATE                DC08CR21
+00786      END-IF.                                                      DC08CR21
+00787      MOVE HDTL-TODAYS-DATE TO WS-000-TODAYS-DATE.                 DC08CR21
+00788                                                                   DC08CR21
+00789      PERFORM 9600-READ-AR-FILE.                                   DC08CR21
+00790                                                                   DC08CR21
+00791      EJECT                                                        DC08CR21
+00792                                                                   DC08CR21
+00793  2000-CYCLE-CHECK.                                                DC08CR21
+00794 ***************************************************************** DC08CR21
+00795 * 2000-CYCLE-CHECK.                                             * DC08CR21
+00796 * THIS PARAGRAPH PERFORMS CYCLE NUMBER CHECKING.  CHARGES       * DC08CR21
+00797 * AR HEADER RECORD SHOULD CONTAIN A CYCLE NUMBER THAT IS ONE    * DC08CR21
+00798 * GREATER THAN THE CYCLE NUMBERS FOUND ON THE HEADER RECORDS    * DC08CR21
+00799 * OF THE PREVIOUS ARACCT, WRITEOFF, IBPLAN, CHARGE, IBCHARGE    * DC08CR21
+00800 * AND CREDIT HEADER RECORDS.                                    * DC08CR21
+00801 * IF INVALID CYCLE NUMBER IS FOUND, THE PROGRAM WILL ABEND.     * DC08CR21
+00802 * CALLED BY: 1000-INITIALIZE                                    * DC08CR21
+00803 * CALLS: NONE                                                   * DC08CR21
+00804 ***************************************************************** DC08CR21
+00805 ***ARACCT CYCLE CHECK***                                          DC08CR21
+00806      IF WS-HDTL-CYCLE-NUM = WS-ARACCT-CYCLE-NUM  + 1              DC08CR21
+00807        MOVE LOW-VALUES TO ARACCT-ACCOUNT-NO OF OUT-MTDARACCT-REC  DC08CR21
+00808        MOVE HDTL-CYCLE-NUM TO ARACCT-CYCLE-NO OF OUT-MTDARACCT-RECDC08CR21
+00809        IF HDTL-BP-1-DAY = '29' OR HDTL-BP-2-DAY = '29'            DC08CR21
+00810          MOVE 'Y' TO ARACCT-29BP-IND OF OUT-MTDARACCT-REC         DC08CR21
+00811        ELSE                                                       DC08CR21
+00812          MOVE 'N' TO ARACCT-29BP-IND OF OUT-MTDARACCT-REC         DC08CR21
+00813        END-IF                                                     DC08CR21
+00814        DISPLAY '!-----------------------------!'                  DC08CR21
+00815        DISPLAY '! PREV ARACCT HEADER RECORD   !'                  DC08CR21
+00816        DISPLAY '! PROCESSED SUCCESSFULLY.     !'                  DC08CR21
+00817        DISPLAY '! STATISTICS FOLLOW:          !'                  DC08CR21
+00818        DISPLAY '!-----------------------------!'                  DC08CR21
+00819        DISPLAY 'AR CHARGES CYCLE      : ' HDTL-CYCLE-NUM          DC08CR21
+00820        DISPLAY 'HDTL BP-1-DAY         : ' HDTL-BP-1-DAY           DC08CR21
+00821        DISPLAY 'HDTL BP-2-DAY         : ' HDTL-BP-2-DAY           DC08CR21
+00822                                                                   DC08CR21
+00823        DISPLAY 'PREV ARACCT CYCLE     : '                         DC08CR21
+00824            ARACCT-CYCLE-NO OF IN-ARACCT-REC                       DC08CR21
+00825        DISPLAY 'NEW ARACCT HDR CYCLE  : '                         DC08CR21
+00826            ARACCT-CYCLE-NO OF OUT-MTDARACCT-REC                   DC08CR21
+00827 ***WRITE STATEMENT IS WITH LAST FILE PROCESSED SO THAT            DC08CR21
+00828 ***NO WRITES OCCUR UNTIL ALL CYCLE CHECKS HAVE BEEN COMPLETED.    DC08CR21
+00829      ELSE                                                         DC08CR21
+00830        DISPLAY '!-----------------------------!'                  DC08CR21
+00831        DISPLAY '! INPUT CYCLE FROM ACCOUNTS   !'                  DC08CR21
+00832        DISPLAY '! RECEIVABLE CHARGES FILE IS  !'                  DC08CR21
+00833        DISPLAY '! NOT 1 GREATER THAN HEADER   !'                  DC08CR21
+00834        DISPLAY '! FROM PREVIOUS ARACCT        !'                  DC08CR21
+00835        DISPLAY '! FILE.  THIS CONDITION       !'                  DC08CR21
+00836        DISPLAY '! RESULTS IN USER ABEND CODE  !'                  DC08CR21
+00837        DISPLAY '! 906.                        !'                  DC08CR21
+00838        DISPLAY '! ADDITIONAL INFO FOLLOWS     !'                  DC08CR21
+00839        DISPLAY '!-----------------------------!'                  DC08CR21
+00840        DISPLAY 'AR CHARGES CYCLE      : ' HDTL-CYCLE-NUM          DC08CR21
+00841        DISPLAY 'HDTL BP-1-DAY         : ' HDTL-BP-1-DAY           DC08CR21
+00842        DISPLAY 'HDTL BP-2-DAY         : ' HDTL-BP-2-DAY           DC08CR21
+00843        DISPLAY 'PREV ARACCT CYCLE NUM : '                         DC08CR21
+00844             ARACCT-CYCLE-NO OF IN-ARACCT-REC                      DC08CR21
+00845        DISPLAY 'PREV WRITEOFF CYCLE NUM : '                       DC08CR21
+00846            WRITEOFF-CYCLE-NO OF IN-WRITEOFF-REC                   DC08CR21
+00847        DISPLAY 'PREV IBPLAN CYCLE NUM : '                         DC08CR21
+00848            IBPLAN-CYCLE-NO OF IN-IBPLAN-REC                       DC08CR21
+00849        DISPLAY 'PREV CHARGE CYCLE NUM : '                         DC08CR21
+00850            CHARGE-CYCLE-NO OF IN-CHARGE-REC                       DC08CR21
+00851        DISPLAY 'PREV IBCHARGE CYCLE NUM : '                       DC08CR21
+00852            IBCHARGE-CYCLE-NO OF IN-IBCHARGE-REC                   DC08CR21
+00853        DISPLAY 'PREV CREDIT CYCLE NUM : '                         DC08CR21
+00854            CREDIT-CYCLE-NO OF IN-CREDIT-REC                       DC08CR21
+00855        CALL SN01AAB USING ABEND-CODE-906                          DC08CR21
+00856      END-IF.                                                      DC08CR21
+00857                                                                   DC08CR21
+00858 ***WRITEOFF CYCLE CHECK***                                        DC08CR21
+00859      IF WS-HDTL-CYCLE-NUM = WS-WRITEOFF-CYCLE-NUM  + 1            DC08CR21
+00860        MOVE LOW-VALUES TO                                         DC08CR21
+00861            WRITEOFF-ACCOUNT-NO OF OUT-MTDWRITEOFF-REC             DC08CR21
+00862        MOVE HDTL-CYCLE-NUM TO                                     DC08CR21
+00863            WRITEOFF-CYCLE-NO OF OUT-MTDWRITEOFF-REC               DC08CR21
+00864        IF HDTL-BP-1-DAY = '29' OR HDTL-BP-2-DAY = '29'            DC08CR21
+00865          MOVE 'Y' TO WRITEOFF-29BP-IND OF OUT-MTDWRITEOFF-REC     DC08CR21
+00866        ELSE                                                       DC08CR21
+00867          MOVE 'N' TO WRITEOFF-29BP-IND OF OUT-MTDWRITEOFF-REC     DC08CR21
+00868        END-IF                                                     DC08CR21
+00869        DISPLAY '!-----------------------------!'                  DC08CR21
+00870        DISPLAY '! PREV WRITEOFF HEADER RECORD !'                  DC08CR21
+00871        DISPLAY '! PROCESSED SUCCESSFULLY.     !'                  DC08CR21
+00872        DISPLAY '! STATISTICS FOLLOW:          !'                  DC08CR21
+00873        DISPLAY '!-----------------------------!'                  DC08CR21
+00874        DISPLAY 'AR CHARGES CYCLE      : ' HDTL-CYCLE-NUM          DC08CR21
+00875        DISPLAY 'HDTL BP-1-DAY         : ' HDTL-BP-1-DAY           DC08CR21
+00876        DISPLAY 'HDTL BP-2-DAY         : ' HDTL-BP-2-DAY           DC08CR21
+00877                                                                   DC08CR21
+00878        DISPLAY 'PREV WRITEOFF CYCLE   : '                         DC08CR21
+00879            WRITEOFF-CYCLE-NO OF IN-WRITEOFF-REC                   DC08CR21
+00880        DISPLAY 'NEW WRITEOFF HDR CYCLE: '                         DC08CR21
+00881            WRITEOFF-CYCLE-NO OF OUT-MTDWRITEOFF-REC               DC08CR21
+00882 ***WRITE STATEMENT IS WITH LAST FILE PROCESSED SO THAT            DC08CR21
+00883 ***NO WRITES OCCUR UNTIL ALL CYCLE CHECKS HAVE BEEN COMPLETED.    DC08CR21
+00884      ELSE                                                         DC08CR21
+00885        DISPLAY '!-----------------------------!'                  DC08CR21
+00886        DISPLAY '! INPUT CYCLE FROM ACCOUNTS   !'                  DC08CR21
+00887        DISPLAY '! RECEIVABLE CHARGES FILE IS  !'                  DC08CR21
+00888        DISPLAY '! NOT 1 GREATER THAN HEADER   !'                  DC08CR21
+00889        DISPLAY '! FROM PREVIOUS WRITEOFF      !'                  DC08CR21
+00890        DISPLAY '! FILE.  THIS CONDITION       !'                  DC08CR21
+00891        DISPLAY '! RESULTS IN USER ABEND CODE  !'                  DC08CR21
+00892        DISPLAY '! 919.                        !'                  DC08CR21
+00893        DISPLAY '! ADDITIONAL INFO FOLLOWS     !'                  DC08CR21
+00894        DISPLAY '!-----------------------------!'                  DC08CR21
+00895        DISPLAY 'AR CHARGES CYCLE      : ' HDTL-CYCLE-NUM          DC08CR21
+00896        DISPLAY 'HDTL BP-1-DAY         : ' HDTL-BP-1-DAY           DC08CR21
+00897        DISPLAY 'HDTL BP-2-DAY         : ' HDTL-BP-2-DAY           DC08CR21
+00898        DISPLAY 'PREV ARACCT CYCLE NUM : '                         DC08CR21
+00899             ARACCT-CYCLE-NO OF IN-ARACCT-REC                      DC08CR21
+00900        DISPLAY 'PREV WRITEOFF CYCLE NUM : '                       DC08CR21
+00901            WRITEOFF-CYCLE-NO OF IN-WRITEOFF-REC                   DC08CR21
+00902        DISPLAY 'PREV IBPLAN CYCLE NUM : '                         DC08CR21
+00903            IBPLAN-CYCLE-NO OF IN-IBPLAN-REC                       DC08CR21
+00904        DISPLAY 'PREV CHARGE CYCLE NUM : '                         DC08CR21
+00905            CHARGE-CYCLE-NO OF IN-CHARGE-REC                       DC08CR21
+00906        DISPLAY 'PREV IBCHARGE CYCLE NUM : '                       DC08CR21
+00907            IBCHARGE-CYCLE-NO OF IN-IBCHARGE-REC                   DC08CR21
+00908        DISPLAY 'PREV CREDIT CYCLE NUM : '                         DC08CR21
+00909            CREDIT-CYCLE-NO OF IN-CREDIT-REC                       DC08CR21
+00910        CALL SN01AAB USING ABEND-CODE-919                          DC08CR21
+00911      END-IF.                                                      DC08CR21
+00912                                                                   DC08CR21
+00913 ***IBPLAN CYCLE CHECK***                                          DC08CR21
+00914      IF WS-HDTL-CYCLE-NUM = WS-IBPLAN-CYCLE-NUM  + 1              DC08CR21
+00915        MOVE LOW-VALUES TO                                         DC08CR21
+00916            IBPLAN-ACCOUNT-NO OF OUT-MTDIBPLAN-REC                 DC08CR21
+00917        MOVE HDTL-CYCLE-NUM TO                                     DC08CR21
+00918            IBPLAN-CYCLE-NO OF OUT-MTDIBPLAN-REC                   DC08CR21
+00919        IF HDTL-BP-1-DAY = '29' OR HDTL-BP-2-DAY = '29'            DC08CR21
+00920          MOVE 'Y' TO IBPLAN-29BP-IND OF OUT-MTDIBPLAN-REC         DC08CR21
+00921        ELSE                                                       DC08CR21
+00922          MOVE 'N' TO IBPLAN-29BP-IND OF OUT-MTDIBPLAN-REC         DC08CR21
+00923        END-IF                                                     DC08CR21
+00924        DISPLAY '!-----------------------------!'                  DC08CR21
+00925        DISPLAY '! PREV IBPLAN HEADER RECORD   !'                  DC08CR21
+00926        DISPLAY '! PROCESSED SUCCESSFULLY.     !'                  DC08CR21
+00927        DISPLAY '! STATISTICS FOLLOW:          !'                  DC08CR21
+00928        DISPLAY '!-----------------------------!'                  DC08CR21
+00929        DISPLAY 'AR CHARGES CYCLE      : ' HDTL-CYCLE-NUM          DC08CR21
+00930        DISPLAY 'HDTL BP-1-DAY         : ' HDTL-BP-1-DAY           DC08CR21
+00931        DISPLAY 'HDTL BP-2-DAY         : ' HDTL-BP-2-DAY           DC08CR21
+00932                                                                   DC08CR21
+00933        DISPLAY 'PREV IBPLAN CYCLE     : '                         DC08CR21
+00934            IBPLAN-CYCLE-NO OF IN-IBPLAN-REC                       DC08CR21
+00935        DISPLAY 'NEW IBPLAN HDR CYCLE  : '                         DC08CR21
+00936            IBPLAN-CYCLE-NO OF OUT-MTDIBPLAN-REC                   DC08CR21
+00937 ***WRITE STATEMENT IS WITH LAST FILE PROCESSED SO THAT            DC08CR21
+00938 ***NO WRITES OCCUR UNTIL ALL CYCLE CHECKS HAVE BEEN COMPLETED.    DC08CR21
+00939      ELSE                                                         DC08CR21
+00940        DISPLAY '!-----------------------------!'                  DC08CR21
+00941        DISPLAY '! INPUT CYCLE FROM ACCOUNTS   !'                  DC08CR21
+00942        DISPLAY '! RECEIVABLE CHARGES FILE IS  !'                  DC08CR21
+00943        DISPLAY '! NOT 1 GREATER THAN HEADER   !'                  DC08CR21
+00944        DISPLAY '! FROM PREVIOUS IBPLAN        !'                  DC08CR21
+00945        DISPLAY '! FILE.  THIS CONDITION       !'                  DC08CR21
+00946        DISPLAY '! RESULTS IN USER ABEND CODE  !'                  DC08CR21
+00947        DISPLAY '! 920.                        !'                  DC08CR21
+00948        DISPLAY '! ADDITIONAL INFO FOLLOWS     !'                  DC08CR21
+00949        DISPLAY '!-----------------------------!'                  DC08CR21
+00950        DISPLAY 'AR CHARGES CYCLE      : ' HDTL-CYCLE-NUM          DC08CR21
+00951        DISPLAY 'HDTL BP-1-DAY         : ' HDTL-BP-1-DAY           DC08CR21
+00952        DISPLAY 'HDTL BP-2-DAY         : ' HDTL-BP-2-DAY           DC08CR21
+00953        DISPLAY 'PREV ARACCT CYCLE NUM : '                         DC08CR21
+00954             ARACCT-CYCLE-NO OF IN-ARACCT-REC                      DC08CR21
+00955        DISPLAY 'PREV WRITEOFF CYCLE NUM : '                       DC08CR21
+00956            WRITEOFF-CYCLE-NO OF IN-WRITEOFF-REC                   DC08CR21
+00957        DISPLAY 'PREV IBPLAN CYCLE NUM : '                         DC08CR21
+00958            IBPLAN-CYCLE-NO OF IN-IBPLAN-REC                       DC08CR21
+00959        DISPLAY 'PREV CHARGE CYCLE NUM : '                         DC08CR21
+00960            CHARGE-CYCLE-NO OF IN-CHARGE-REC                       DC08CR21
+00961        DISPLAY 'PREV IBCHARGE CYCLE NUM : '                       DC08CR21
+00962            IBCHARGE-CYCLE-NO OF IN-IBCHARGE-REC                   DC08CR21
+00963        DISPLAY 'PREV CREDIT CYCLE NUM : '                         DC08CR21
+00964            CREDIT-CYCLE-NO OF IN-CREDIT-REC                       DC08CR21
+00965        CALL SN01AAB USING ABEND-CODE-920                          DC08CR21
+00966      END-IF.                                                      DC08CR21
+00967                                                                   DC08CR21
+00968 ***CHARGE CYCLE CHECK***                                          DC08CR21
+00969      IF WS-HDTL-CYCLE-NUM = WS-CHARGE-CYCLE-NUM  + 1              DC08CR21
+00970        MOVE LOW-VALUES TO                                         DC08CR21
+00971            CHARGE-ACCOUNT-NO OF OUT-MTDCHARGE-REC                 DC08CR21
+00972        MOVE HDTL-CYCLE-NUM TO                                     DC08CR21
+00973            CHARGE-CYCLE-NO OF OUT-MTDCHARGE-REC                   DC08CR21
+00974        IF HDTL-BP-1-DAY = '29' OR HDTL-BP-2-DAY = '29'            DC08CR21
+00975          MOVE 'Y' TO CHARGE-29BP-IND OF OUT-MTDCHARGE-REC         DC08CR21
+00976        ELSE                                                       DC08CR21
+00977          MOVE 'N' TO CHARGE-29BP-IND OF OUT-MTDCHARGE-REC         DC08CR21
+00978        END-IF                                                     DC08CR21
+00979        DISPLAY '!-----------------------------!'                  DC08CR21
+00980        DISPLAY '! PREV CHARGE HEADER RECORD   !'                  DC08CR21
+00981        DISPLAY '! PROCESSED SUCCESSFULLY.     !'                  DC08CR21
+00982        DISPLAY '! STATISTICS FOLLOW:          !'                  DC08CR21
+00983        DISPLAY '!-----------------------------!'                  DC08CR21
+00984        DISPLAY 'AR CHARGES CYCLE      : ' HDTL-CYCLE-NUM          DC08CR21
+00985        DISPLAY 'HDTL BP-1-DAY         : ' HDTL-BP-1-DAY           DC08CR21
+00986        DISPLAY 'HDTL BP-2-DAY         : ' HDTL-BP-2-DAY           DC08CR21
+00987                                                                   DC08CR21
+00988        DISPLAY 'PREV CHARGE CYCLE     : '                         DC08CR21
+00989            CHARGE-CYCLE-NO OF IN-CHARGE-REC                       DC08CR21
+00990        DISPLAY 'NEW CHARGE HDR CYCLE  : '                         DC08CR21
+00991            CHARGE-CYCLE-NO OF OUT-MTDCHARGE-REC                   DC08CR21
+00992 ***WRITE STATEMENT IS WITH LAST FILE PROCESSED SO THAT            DC08CR21
+00993 ***NO WRITES OCCUR UNTIL ALL CYCLE CHECKS HAVE BEEN COMPLETED.    DC08CR21
+00994      ELSE                                                         DC08CR21
+00995        DISPLAY '!-----------------------------!'                  DC08CR21
+00996        DISPLAY '! INPUT CYCLE FROM ACCOUNTS   !'                  DC08CR21
+00997        DISPLAY '! RECEIVABLE CHARGES FILE IS  !'                  DC08CR21
+00998        DISPLAY '! NOT 1 GREATER THAN HEADER   !'                  DC08CR21
+00999        DISPLAY '! FROM PREVIOUS CHARGE        !'                  DC08CR21
+01000        DISPLAY '! FILE.  THIS CONDITION       !'                  DC08CR21
+01001        DISPLAY '! RESULTS IN USER ABEND CODE  !'                  DC08CR21
+01002        DISPLAY '! 921.                        !'                  DC08CR21
+01003        DISPLAY '! ADDITIONAL INFO FOLLOWS     !'                  DC08CR21
+01004        DISPLAY '!-----------------------------!'                  DC08CR21
+01005        DISPLAY 'AR CHARGES CYCLE      : ' HDTL-CYCLE-NUM          DC08CR21
+01006        DISPLAY 'HDTL BP-1-DAY         : ' HDTL-BP-1-DAY           DC08CR21
+01007        DISPLAY 'HDTL BP-2-DAY         : ' HDTL-BP-2-DAY           DC08CR21
+01008        DISPLAY 'PREV ARACCT CYCLE NUM : '                         DC08CR21
+01009             ARACCT-CYCLE-NO OF IN-ARACCT-REC                      DC08CR21
+01010        DISPLAY 'PREV WRITEOFF CYCLE NUM : '                       DC08CR21
+01011            WRITEOFF-CYCLE-NO OF IN-WRITEOFF-REC                   DC08CR21
+01012        DISPLAY 'PREV IBPLAN CYCLE NUM : '                         DC08CR21
+01013            IBPLAN-CYCLE-NO OF IN-IBPLAN-REC                       DC08CR21
+01014        DISPLAY 'PREV CHARGE CYCLE NUM : '                         DC08CR21
+01015            CHARGE-CYCLE-NO OF IN-CHARGE-REC                       DC08CR21
+01016        DISPLAY 'PREV IBCHARGE CYCLE NUM : '                       DC08CR21
+01017            IBCHARGE-CYCLE-NO OF IN-IBCHARGE-REC                   DC08CR21
+01018        DISPLAY 'PREV CREDIT CYCLE NUM : '                         DC08CR21
+01019            CREDIT-CYCLE-NO OF IN-CREDIT-REC                       DC08CR21
+01020        CALL SN01AAB USING ABEND-CODE-921                          DC08CR21
+01021      END-IF.                                                      DC08CR21
+01022                                                                   DC08CR21
+01023 ***IBCHARGE CYCLE CHECK***                                        DC08CR21
+01024      IF WS-HDTL-CYCLE-NUM = WS-IBCHARGE-CYCLE-NUM  + 1            DC08CR21
+01025        MOVE LOW-VALUES TO                                         DC08CR21
+01026            IBCHARGE-ACCOUNT-NO OF OUT-MTDIBCHARGE-REC             DC08CR21
+01027        MOVE HDTL-CYCLE-NUM TO                                     DC08CR21
+01028            IBCHARGE-CYCLE-NO OF OUT-MTDIBCHARGE-REC               DC08CR21
+01029        IF HDTL-BP-1-DAY = '29' OR HDTL-BP-2-DAY = '29'            DC08CR21
+01030          MOVE 'Y' TO IBCHARGE-29BP-IND OF OUT-MTDIBCHARGE-REC     DC08CR21
+01031        ELSE                                                       DC08CR21
+01032          MOVE 'N' TO IBCHARGE-29BP-IND OF OUT-MTDIBCHARGE-REC     DC08CR21
+01033        END-IF                                                     DC08CR21
+01034        DISPLAY '!-----------------------------!'                  DC08CR21
+01035        DISPLAY '! PREV IBCHARGE HEADER RECORD !'                  DC08CR21
+01036        DISPLAY '! PROCESSED SUCCESSFULLY.     !'                  DC08CR21
+01037        DISPLAY '! STATISTICS FOLLOW:          !'                  DC08CR21
+01038        DISPLAY '!-----------------------------!'                  DC08CR21
+01039        DISPLAY 'AR CHARGES CYCLE      : ' HDTL-CYCLE-NUM          DC08CR21
+01040        DISPLAY 'HDTL BP-1-DAY         : ' HDTL-BP-1-DAY           DC08CR21
+01041        DISPLAY 'HDTL BP-2-DAY         : ' HDTL-BP-2-DAY           DC08CR21
+01042                                                                   DC08CR21
+01043        DISPLAY 'PREV IBCHARGE CYCLE   : '                         DC08CR21
+01044            IBCHARGE-CYCLE-NO OF IN-IBCHARGE-REC                   DC08CR21
+01045        DISPLAY 'NEW IBCHARGE HDR CYCLE: '                         DC08CR21
+01046            IBCHARGE-CYCLE-NO OF OUT-MTDIBCHARGE-REC               DC08CR21
+01047 ***WRITE STATEMENT IS WITH LAST FILE PROCESSED SO THAT            DC08CR21
+01048 ***NO WRITES OCCUR UNTIL ALL CYCLE CHECKS HAVE BEEN COMPLETED.    DC08CR21
+01049      ELSE                                                         DC08CR21
+01050        DISPLAY '!-----------------------------!'                  DC08CR21
+01051        DISPLAY '! INPUT CYCLE FROM ACCOUNTS   !'                  DC08CR21
+01052        DISPLAY '! RECEIVABLE CHARGES FILE IS  !'                  DC08CR21
+01053        DISPLAY '! NOT 1 GREATER THAN HEADER   !'                  DC08CR21
+01054        DISPLAY '! FROM PREVIOUS IBCHARGE      !'                  DC08CR21
+01055        DISPLAY '! FILE.  THIS CONDITION       !'                  DC08CR21
+01056        DISPLAY '! RESULTS IN USER ABEND CODE  !'                  DC08CR21
+01057        DISPLAY '! 922.                        !'                  DC08CR21
+01058        DISPLAY '! ADDITIONAL INFO FOLLOWS     !'                  DC08CR21
+01059        DISPLAY '!-----------------------------!'                  DC08CR21
+01060        DISPLAY 'AR CHARGES CYCLE      : ' HDTL-CYCLE-NUM          DC08CR21
+01061        DISPLAY 'HDTL BP-1-DAY         : ' HDTL-BP-1-DAY           DC08CR21
+01062        DISPLAY 'HDTL BP-2-DAY         : ' HDTL-BP-2-DAY           DC08CR21
+01063        DISPLAY 'PREV ARACCT CYCLE NUM : '                         DC08CR21
+01064             ARACCT-CYCLE-NO OF IN-ARACCT-REC                      DC08CR21
+01065        DISPLAY 'PREV WRITEOFF CYCLE NUM : '                       DC08CR21
+01066            WRITEOFF-CYCLE-NO OF IN-WRITEOFF-REC                   DC08CR21
+01067        DISPLAY 'PREV IBPLAN CYCLE NUM : '                         DC08CR21
+01068            IBPLAN-CYCLE-NO OF IN-IBPLAN-REC                       DC08CR21
+01069        DISPLAY 'PREV CHARGE CYCLE NUM : '                         DC08CR21
+01070            CHARGE-CYCLE-NO OF IN-CHARGE-REC                       DC08CR21
+01071        DISPLAY 'PREV IBCHARGE CYCLE NUM : '                       DC08CR21
+01072            IBCHARGE-CYCLE-NO OF IN-IBCHARGE-REC                   DC08CR21
+01073        DISPLAY 'PREV CREDIT CYCLE NUM : '                         DC08CR21
+01074            CREDIT-CYCLE-NO OF IN-CREDIT-REC                       DC08CR21
+01075        CALL SN01AAB USING ABEND-CODE-922                          DC08CR21
+01076      END-IF.                                                      DC08CR21
+01077                                                                   DC08CR21
+01078 ***CREDIT CYCLE CHECK***                                          DC08CR21
+01079      IF WS-HDTL-CYCLE-NUM = WS-CREDIT-CYCLE-NUM + 1               DC08CR21
+01080        MOVE LOW-VALUES TO CREDIT-ACCOUNT-NO OF OUT-MTDCREDIT-REC  DC08CR21
+01081        MOVE HDTL-CYCLE-NUM TO CREDIT-CYCLE-NO OF OUT-MTDCREDIT-RECDC08CR21
+01082        IF HDTL-BP-1-DAY = '29' OR HDTL-BP-2-DAY = '29'            DC08CR21
+01083          MOVE 'Y' TO CREDIT-29BP-IND OF OUT-MTDCREDIT-REC         DC08CR21
+01084        ELSE                                                       DC08CR21
+01085          MOVE 'N' TO CREDIT-29BP-IND OF OUT-MTDCREDIT-REC         DC08CR21
+01086        END-IF                                                     DC08CR21
+01087        DISPLAY '!-----------------------------!'                  DC08CR21
+01088        DISPLAY '! PREV CREDIT HEADER RECORD   !'                  DC08CR21
+01089        DISPLAY '! PROCESSED SUCCESSFULLY.     !'                  DC08CR21
+01090        DISPLAY '! STATISTICS FOLLOW:          !'                  DC08CR21
+01091        DISPLAY '!-----------------------------!'                  DC08CR21
+01092        DISPLAY 'AR CHARGES CYCLE      : ' HDTL-CYCLE-NUM          DC08CR21
+01093        DISPLAY 'HDTL BP-1-DAY         : ' HDTL-BP-1-DAY           DC08CR21
+01094        DISPLAY 'HDTL BP-2-DAY         : ' HDTL-BP-2-DAY           DC08CR21
+01095                                                                   DC08CR21
+01096        DISPLAY 'PREV CREDIT CYCLE     : '                         DC08CR21
+01097            CREDIT-CYCLE-NO OF IN-CREDIT-REC                       DC08CR21
+01098        DISPLAY 'NEW CREDIT HDR CYCLE  : '                         DC08CR21
+01099             CREDIT-CYCLE-NO OF OUT-MTDCREDIT-REC                  DC08CR21
+01100 ****ALL 6 WRITES PERFORMED AFTER ALL CYCLE CHECKING HAS BEEN      DC08CR21
+01101 ****COMPLETED SUCCESSFULLY.                                       DC08CR21
+01102        WRITE OUT-MTDARACCT-REC                                    DC08CR21
+01103        ADD 1 TO TOT-MTD-ARACCT-WRITTEN                            DC08CR21
+01104        WRITE OUT-MTDWRITEOFF-REC                                  DC08CR21
+01105        ADD 1 TO TOT-MTD-WRITEOFF-WRITTEN                          DC08CR21
+01106        WRITE OUT-MTDIBPLAN-REC                                    DC08CR21
+01107        ADD 1 TO TOT-MTD-IBPLAN-WRITTEN                            DC08CR21
+01108        WRITE OUT-MTDCHARGE-REC                                    DC08CR21
+01109        ADD 1 TO TOT-MTD-CHARGE-WRITTEN                            DC08CR21
+01110        WRITE OUT-MTDIBCHARGE-REC                                  DC08CR21
+01111        ADD 1 TO TOT-MTD-IBCHARGE-WRITTEN                          DC08CR21
+01112        WRITE OUT-MTDCREDIT-REC                                    DC08CR21
+01113        ADD 1 TO TOT-MTD-CREDIT-WRITTEN                            DC08CR21
+01114      ELSE                                                         DC08CR21
+01115        DISPLAY '!-----------------------------!'                  DC08CR21
+01116        DISPLAY '! INPUT CYCLE FROM ACCOUNTS   !'                  DC08CR21
+01117        DISPLAY '! RECEIVABLE CHARGES FILE IS  !'                  DC08CR21
+01118        DISPLAY '! NOT 1 GREATER THAN HEADER   !'                  DC08CR21
+01119        DISPLAY '! FROM PREVIOUS CREDIT        !'                  DC08CR21
+01120        DISPLAY '! FILE.  THIS CONDITION       !'                  DC08CR21
+01121        DISPLAY '! RESULTS IN USER ABEND CODE  !'                  DC08CR21
+01122        DISPLAY '! 909.                        !'                  DC08CR21
+01123        DISPLAY '! ADDITIONAL INFO FOLLOWS     !'                  DC08CR21
+01124        DISPLAY '!-----------------------------!'                  DC08CR21
+01125        DISPLAY 'AR CHARGES CYCLE      : ' HDTL-CYCLE-NUM          DC08CR21
+01126        DISPLAY 'HDTL BP-1-DAY         : ' HDTL-BP-1-DAY           DC08CR21
+01127        DISPLAY 'HDTL BP-2-DAY         : ' HDTL-BP-2-DAY           DC08CR21
+01128        DISPLAY 'PREV ARACCT CYCLE NUM : '                         DC08CR21
+01129             ARACCT-CYCLE-NO OF IN-ARACCT-REC                      DC08CR21
+01130        DISPLAY 'PREV WRITEOFF CYCLE NUM : '                       DC08CR21
+01131            WRITEOFF-CYCLE-NO OF IN-WRITEOFF-REC                   DC08CR21
+01132        DISPLAY 'PREV IBPLAN CYCLE NUM : '                         DC08CR21
+01133            IBPLAN-CYCLE-NO OF IN-IBPLAN-REC                       DC08CR21
+01134        DISPLAY 'PREV CHARGE CYCLE NUM : '                         DC08CR21
+01135            CHARGE-CYCLE-NO OF IN-CHARGE-REC                       DC08CR21
+01136        DISPLAY 'PREV IBCHARGE CYCLE NUM : '                       DC08CR21
+01137            IBCHARGE-CYCLE-NO OF IN-IBCHARGE-REC                   DC08CR21
+01138        DISPLAY 'PREV CREDIT CYCLE NUM : '                         DC08CR21
+01139            CREDIT-CYCLE-NO OF IN-CREDIT-REC                       DC08CR21
+01140        CALL SN01AAB USING ABEND-CODE-909                          DC08CR21
+01141      END-IF.                                                      DC08CR21
+01142                                                                   DC08CR21
+01143      EJECT                                                        DC08CR21
+01144                                                                   DC08CR21
+01145  3000-PROCESS-AR-RECORDS.                                         DC08CR21
+01146 ***************************************************************** DC08CR21
+01147 * 3000-PROCESS-AR-RECORDS.                                      * DC08CR21
+01148 * THIS PARAGRAPH PROCESSES THE INPUT AR CHARGE RECORDS FOR      * DC08CR21
+01149 * RECORD NUM 300 (ARACCT), 400 (WRITEOFF), 500 (IBPLAN),        * DC08CR21
+01150 * 600 (CHARGE), 700 (IBCHARGE), AND 800 (CREDIT).               * DC08CR21
+01151 * ALL OTHER RECORD NUMBER TYPES ON FILE (IF ANY) ARE IGNORED.   * DC08CR21
+01152 *                                                               * DC08CR21
+01153 * CALLED BY: 0000-MAIN-CONTROL                                  * DC08CR21
+01154 * CALLS    : 3300-PROCESS-300-REC                               * DC08CR21
+01155 *            3400-PROCESS-400-REC                               * DC08CR21
+01156 *            3500-PROCESS-500-REC                               * DC08CR21
+01157 *            3600-PROCESS-600-REC                               * DC08CR21
+01158 *            3700-PROCESS-700-REC                               * DC08CR21
+01159 *            3800-PROCESS-800-REC                               * DC08CR21
+01160 *            3100-PROCESS-TRAILER-REC                           * DC08CR21
+01161 *            9600-READ-AR-FILE                                  * DC08CR21
+01162 ***************************************************************** DC08CR21
+01163                                                                   DC08CR21
+01164      IF 300-REC                                                   DC08CR21
+01165        PERFORM 3300-PROCESS-300-REC                               DC08CR21
+01166      ELSE                                                         DC08CR21
+01167        IF 400-REC                                                 DC08CR21
+01168          PERFORM 3400-PROCESS-400-REC                             DC08CR21
+01169        ELSE                                                       DC08CR21
+01170          IF 500-REC                                               DC08CR21
+01171            PERFORM 3500-PROCESS-500-REC                           DC08CR21
+01172          ELSE                                                     DC08CR21
+01173            IF 600-REC                                             DC08CR21
+01174              PERFORM 3600-PROCESS-600-REC                         DC08CR21
+01175            ELSE                                                   DC08CR21
+01176              IF 700-REC                                           DC08CR21
+01177                PERFORM 3700-PROCESS-700-REC                       DC08CR21
+01178              ELSE                                                 DC08CR21
+01179                IF 800-REC                                         DC08CR21
+01180                  PERFORM 3800-PROCESS-800-REC                     DC08CR21
+01181                ELSE                                               DC08CR21
+01182                  IF AR-TRAILER-REC                                DC08CR21
+01183                    PERFORM 3100-PROCESS-TRAILER-REC               DC08CR21
+01184                  END-IF                                           DC08CR21
+01185                END-IF                                             DC08CR21
+01186              END-IF                                               DC08CR21
+01187            END-IF                                                 DC08CR21
+01188          END-IF                                                   DC08CR21
+01189        END-IF                                                     DC08CR21
+01190      END-IF.                                                      DC08CR21
+01191                                                                   DC08CR21
+01192      PERFORM 9600-READ-AR-FILE.                                   DC08CR21
+01193                                                                   DC08CR21
+01194      EJECT                                                        DC08CR21
+01195                                                                   DC08CR21
+01196  3300-PROCESS-300-REC.                                            DC08CR21
+01197 ***************************************************************** DC08CR21
+01198 * 3300-PROCESS-300-REC.                                         * DC08CR21
+01199 * THIS PARAGRAPH PROCESSES ALL AR ACCT RECORDS.                 * DC08CR21
+01200 * ARACCT RECORDS HAVE RECORD TYPE OF 300.                       * DC08CR21
+01201 *                                                               * DC08CR21
+01202 * THE ARACCT-BILL-DT IS CHECKED FOR A DATE OF FEB 29 IN NON-    * DC08CR21
+01203 * LEAP YEARS AND CHANGED TO MAR 1, IF FOUND. THE BILL DAY       * DC08CR21
+01204 * PORTIONS OF THE DATE IS NOT CHANGED SINCE IT IS USED AS THE   * DC08CR21
+01205 * BILLING PERIOD.                                               * DC08CR21
+01206 *                                                               * DC08CR21
+01207 * CALLED BY: 3000-PROCESS-AR-RECORDS                            * DC08CR21
+01208 * CALLS    : NONE                                               * DC08CR21
+01209 ***************************************************************** DC08CR21
+01210                                                                   DC08CR21
+01211      MOVE 300-ACCOUNT-ID-GRP TO                                   DC08CR21
+01212          ARACCT-ACCOUNT-NO OF OUT-MTDARACCT-REC.                  DC08CR21
+01213      MOVE ZERO TO ARACCT-PREV-CYCLE-CD OF OUT-MTDARACCT-REC.      DC08CR21
+01214      MOVE 300-ACCOUNT-TYPE TO                                     DC08CR21
+01215          ARACCT-BILL-TYPE-CD OF OUT-MTDARACCT-REC.                DC08CR21
+01216      MOVE 300-ACCOUNT-TYPE TO WS-ARACCT-BILL-TYPE-CD.             DC08CR21
+01217      MOVE 300-WRITE-OFF-IND TO                                    DC08CR21
+01218          ARACCT-WRITE-OFF-IND OF OUT-MTDARACCT-REC.               DC08CR21
+01219      MOVE 300-SYNC-IND TO                                         DC08CR21
+01220          ARACCT-IN-SYNC-IND OF OUT-MTDARACCT-REC.                 DC08CR21
+01221      MOVE 300-LIFELINE-IND TO                                     DC08CR21
+01222          ARACCT-LIFELINE-IND OF OUT-MTDARACCT-REC.                DC08CR21
+01223      MOVE 300-BALANCE-DUE-GRP TO                                  DC08CR21
+01224          ARACCT-BAL-DUE-AMT OF OUT-MTDARACCT-REC.                 DC08CR21
+01225      MOVE 300-URB-GRP TO ARACCT-URB-AMT OF OUT-MTDARACCT-REC.     DC08CR21
+01226      MOVE 300-RESELLER-ID TO                                      DC08CR21
+01227          ARACCT-RESELLER-ID OF OUT-MTDARACCT-REC.                 DC08CR21
+01228      MOVE 300-BUSINESS-UNIT TO                                    DC08CR21
+01229          ARACCT-BUS-UNIT-CD OF OUT-MTDARACCT-REC.                 DC08CR21
+01230                                                                   DC08CR21
+01231      IF 300-ACCOUNT-TYPE NOT EQUAL 'X'                            DC08CR21
+01232          MOVE WS-000-BP-1-DATE TO                                 DC08CR21
+01233               ARACCT-BILL-DT OF OUT-MTDARACCT-REC                 DC08CR21
+01234          MOVE WS-000-BP-1-DAY TO                                  DC08CR21
+01235               ARACCT-BILL-DAY OF OUT-MTDARACCT-REC                DC08CR21
+01236      ELSE                                                         DC08CR21
+01237          MOVE WS-000-TODAYS-DATE TO                               DC08CR21
+01238               ARACCT-BILL-DT OF OUT-MTDARACCT-REC                 DC08CR21
+01239          MOVE WS-000-TODAYS-DAY TO                                DC08CR21
+01240               ARACCT-BILL-DAY OF OUT-MTDARACCT-REC                DC08CR21
+01241      END-IF.                                                      DC08CR21
+01242 ***** START D02-0072 CHANGES ************************************ DC08CR21
+01243      MOVE ARACCT-BILL-DT OF OUT-MTDARACCT-REC TO                  DC08CR21
+01244           DC08CPD3-INPUT-DATE.                                    DC08CR21
+01245      PERFORM DC08CPD4.                                            DC08CR21
+01246      MOVE DC08CPD3-OUTPUT-DATE  TO                                DC08CR21
+01247           ARACCT-BILL-DT OF OUT-MTDARACCT-REC.                    DC08CR21
+01248 *****  END  D02-0072 CHANGES ************************************ DC08CR21
+01249      MOVE ARACCT-BILL-DT OF OUT-MTDARACCT-REC TO                  DC08CR21
+01250           WS-ARACCT-BILL-DT.                                      DC08CR21
+01251      MOVE ARACCT-BILL-DAY OF OUT-MTDARACCT-REC TO                 DC08CR21
+01252           WS-ARACCT-BILL-DAY.                                     DC08CR21
+01253                                                                   DC08CR21
+01254      WRITE OUT-MTDARACCT-REC.                                     DC08CR21
+01255                                                                   DC08CR21
+01256      ADD 1 TO TOT-300-PROCESSED.                                  DC08CR21
+01257                                                                   DC08CR21
+01258      EJECT                                                        DC08CR21
+01259 ***** START D02-0072 CHANGES ************************************ DC08CR21
+01260      COPY DC08CPD4.                                               DC08CR21
+01261 *****  END  D02-0072 CHANGES ************************************ DC08CR21
+01262                                                                   DC08CR21
+01263      EJECT                                                        DC08CR21
+01264  3400-PROCESS-400-REC.                                            DC08CR21
+01265 ***************************************************************** DC08CR21
+01266 * 3400-PROCESS-400-REC.                                         * DC08CR21
+01267 * THIS PARAGRAPH PROCESSES ALL WRITE OFF RECORDS.               * DC08CR21
+01268 * WRITE OFF RECORDS HAVE A RECORD TYPE OF 400.                  * DC08CR21
+01269 *                                                               * DC08CR21
+01270 * CALLED BY: 3000-PROCESS-AR-RECORDS                            * DC08CR21
+01271 * CALLS    : NONE                                               * DC08CR21
+01272 ***************************************************************** DC08CR21
+01273                                                                   DC08CR21
+01274      MOVE 400-ACCOUNT-ID-GRP TO                                   DC08CR21
+01275          WRITEOFF-ACCOUNT-NO OF OUT-MTDWRITEOFF-REC.              DC08CR21
+01276      MOVE ZERO TO WRITEOFF-PREV-CYCLE-CD OF OUT-MTDWRITEOFF-REC.  DC08CR21
+01277      MOVE 400-TRANSACTION-TYPE TO                                 DC08CR21
+01278          WRITEOFF-TRANS-TYPE OF OUT-MTDWRITEOFF-REC.              DC08CR21
+01279      MOVE 400-BUSINESS-OFFICE TO                                  DC08CR21
+01280          WRITEOFF-BUSINESS-OFFICE OF OUT-MTDWRITEOFF-REC.         DC08CR21
+01281      MOVE 400-POSTED-DATE TO                                      DC08CR21
+01282           WRITEOFF-POSTED-DT OF OUT-MTDWRITEOFF-REC.              DC08CR21
+01283      IF 400-BILL-DATE EQUAL SPACES                                DC08CR21
+01284          MOVE WS-ARACCT-BILL-DT TO                                DC08CR21
+01285               WRITEOFF-BILL-DT OF OUT-MTDWRITEOFF-REC             DC08CR21
+01286          MOVE WS-ARACCT-BILL-DAY TO                               DC08CR21
+01287               WRITEOFF-BILL-DAY OF OUT-MTDWRITEOFF-REC            DC08CR21
+01288      ELSE                                                         DC08CR21
+01289          MOVE 400-BILL-DATE TO                                    DC08CR21
+01290               WRITEOFF-BILL-DT OF OUT-MTDWRITEOFF-REC             DC08CR21
+01291          MOVE 400-BILL-DAY TO                                     DC08CR21
+01292               WRITEOFF-BILL-DAY OF OUT-MTDWRITEOFF-REC            DC08CR21
+01293      END-IF.                                                      DC08CR21
+01294      MOVE WS-ARACCT-BILL-TYPE-CD TO                               DC08CR21
+01295           WRITEOFF-BILL-TYPE-CD OF OUT-MTDWRITEOFF-REC.           DC08CR21
+01296      MOVE 400-PROVIDER TO                                         DC08CR21
+01297           WRITEOFF-PROVIDER-CD OF OUT-MTDWRITEOFF-REC.            DC08CR21
+01298      IF 400-PEND-CLAIM-NUM NOT EQUAL SPACES                       DC08CR21
+01299        MOVE 'Y' TO                                                DC08CR21
+01300            WRITEOFF-PENDING-CLAIM-IND OF OUT-MTDWRITEOFF-REC      DC08CR21
+01301      ELSE                                                         DC08CR21
+01302        MOVE 'N' TO                                                DC08CR21
+01303            WRITEOFF-PENDING-CLAIM-IND OF OUT-MTDWRITEOFF-REC      DC08CR21
+01304      END-IF.                                                      DC08CR21
+01305      MOVE 400-VOUCHER-TOTAL-AMT-GRP TO                            DC08CR21
+01306          WRITEOFF-VOUCHER-AMT OF OUT-MTDWRITEOFF-REC.             DC08CR21
+01307      MOVE 400-EARNING-NUM TO                                      DC08CR21
+01308          WRITEOFF-EARNING-ACCOUNT OF OUT-MTDWRITEOFF-REC.         DC08CR21
+01309                                                                   DC08CR21
+01310      WRITE OUT-MTDWRITEOFF-REC.                                   DC08CR21
+01311                                                                   DC08CR21
+01312      ADD 1 TO TOT-400-PROCESSED.                                  DC08CR21
+01313                                                                   DC08CR21
+01314      EJECT                                                        DC08CR21
+01315                                                                   DC08CR21
+01316  3500-PROCESS-500-REC.                                            DC08CR21
+01317 ***************************************************************** DC08CR21
+01318 * 3500-PROCESS-500-REC.                                         * DC08CR21
+01319 * THIS PARAGRAPH PROCESSES ALL IBPLAN RECORDS.                  * DC08CR21
+01320 * IBPLAN RECORDS HAVE A RECORD TYPE OF 500.                     * DC08CR21
+01321 *                                                               * DC08CR21
+01322 * CALLED BY: 3000-PROCESS-AR-RECORDS                            * DC08CR21
+01323 * CALLS    : NONE                                               * DC08CR21
+01324 ***************************************************************** DC08CR21
+01325                                                                   DC08CR21
+01326      MOVE 500-ACCOUNT-ID-GRP TO                                   DC08CR21
+01327          IBPLAN-ACCOUNT-NO OF OUT-MTDIBPLAN-REC.                  DC08CR21
+01328      MOVE ZERO TO IBPLAN-PREV-CYCLE-CD OF OUT-MTDIBPLAN-REC.      DC08CR21
+01329      MOVE 500-PLAN-ID TO                                          DC08CR21
+01330          IBPLAN-INSTALL-BILL-PLAN-ID OF OUT-MTDIBPLAN-REC.        DC08CR21
+01331      MOVE 500-MONTHS TO                                           DC08CR21
+01332          IBPLAN-INSTALL-BILL-MONTHS OF OUT-MTDIBPLAN-REC.         DC08CR21
+01333      MOVE 500-PROVIDER TO                                         DC08CR21
+01334          IBPLAN-PROVIDER-CD OF OUT-MTDIBPLAN-REC.                 DC08CR21
+01335      MOVE  500-ACCOUNT-CODE TO                                    DC08CR21
+01336          IBPLAN-REV-ACCT-CD OF OUT-MTDIBPLAN-REC.                 DC08CR21
+01337      MOVE 500-DENIABILITY TO                                      DC08CR21
+01338          IBPLAN-DENIABILITY-IND OF OUT-MTDIBPLAN-REC.             DC08CR21
+01339      MOVE 500-LOCAL-SVC-IND TO                                    DC08CR21
+01340          IBPLAN-LOCAL-SVC-IND OF OUT-MTDIBPLAN-REC.               DC08CR21
+01341      MOVE 500-CHARGE-AMOUNT-GRP TO                                DC08CR21
+01342          IBPLAN-INSTALL-BILL-CHRG-AMT OF OUT-MTDIBPLAN-REC.       DC08CR21
+01343      MOVE 500-EARNING-NUM TO                                      DC08CR21
+01344          IBPLAN-EARNING-ACCT OF OUT-MTDIBPLAN-REC.                DC08CR21
+01345      MOVE WS-ARACCT-BILL-DT TO                                    DC08CR21
+01346          IBPLAN-BILL-DT OF OUT-MTDIBPLAN-REC.                     DC08CR21
+01347      MOVE WS-ARACCT-BILL-DAY TO                                   DC08CR21
+01348          IBPLAN-BILL-DAY OF OUT-MTDIBPLAN-REC.                    DC08CR21
+01349      MOVE WS-ARACCT-BILL-TYPE-CD TO                               DC08CR21
+01350          IBPLAN-BILL-TYPE-CD OF OUT-MTDIBPLAN-REC.                DC08CR21
+01351                                                                   DC08CR21
+01352      WRITE OUT-MTDIBPLAN-REC.                                     DC08CR21
+01353                                                                   DC08CR21
+01354      ADD 1 TO TOT-500-PROCESSED.                                  DC08CR21
+01355                                                                   DC08CR21
+01356      EJECT                                                        DC08CR21
+01357                                                                   DC08CR21
+01358  3600-PROCESS-600-REC.                                            DC08CR21
+01359 ***************************************************************** DC08CR21
+01360 * 3600-PROCESS-600-REC.                                         * DC08CR21
+01361 * THIS PARAGRAPH PROCESSES ALL CHARGE RECORDS.                  * DC08CR21
+01362 * CHARGE RECORDS HAVE A RECORD TYPE OF 600.                     * DC08CR21
+01363 *                                                               * DC08CR21
+01364 * CALLED BY: 3000-PROCESS-AR-RECORDS                            * DC08CR21
+01365 * CALLS    : NONE                                               * DC08CR21
+01366 ***************************************************************** DC08CR21
+01367                                                                   DC08CR21
+01368      MOVE 600-ACCOUNT-ID-GRP TO                                   DC08CR21
+01369          CHARGE-ACCOUNT-NO OF OUT-MTDCHARGE-REC.                  DC08CR21
+01370      MOVE ZERO TO CHARGE-PREV-CYCLE-CD OF OUT-MTDCHARGE-REC.      DC08CR21
+01371 ******  W01-0026 START ** 05-09-03  ***************************** DC08CR21
+01372      MOVE 600-BILL-DATE TO                                        DC08CR21
+01373          CHARGE-BILL-DATE OF OUT-MTDCHARGE-REC.                   DC08CR21
+01374 ******  W01-0026  END  ** 05-09-03  ***************************** DC08CR21
+01375      MOVE 600-PROVIDER TO                                         DC08CR21
+01376          CHARGE-PROVIDER-CD OF OUT-MTDCHARGE-REC.                 DC08CR21
+01377      MOVE  600-ACCOUNT-CODE TO                                    DC08CR21
+01378          CHARGE-REV-ACCT-CD OF OUT-MTDCHARGE-REC.                 DC08CR21
+01379      MOVE 600-DENIABILITY TO                                      DC08CR21
+01380          CHARGE-DENIABILITY-IND OF OUT-MTDCHARGE-REC.             DC08CR21
+01381      MOVE 600-LOCAL-SVC-IND TO                                    DC08CR21
+01382          CHARGE-LOCAL-SVC-IND OF OUT-MTDCHARGE-REC.               DC08CR21
+01383      MOVE 600-CHARGE-AMT-GRP TO                                   DC08CR21
+01384          CHARGE-BILL-CHRG-AMT OF OUT-MTDCHARGE-REC.               DC08CR21
+01385      MOVE 600-EARNING-NUMBER TO                                   DC08CR21
+01386          CHARGE-EARNING-ACCT OF OUT-MTDCHARGE-REC.                DC08CR21
+01387      MOVE WS-ARACCT-BILL-TYPE-CD TO                               DC08CR21
+01388          CHARGE-BILL-TYPE-CD OF OUT-MTDCHARGE-REC.                DC08CR21
+01389                                                                   DC08CR21
+01390      WRITE OUT-MTDCHARGE-REC.                                     DC08CR21
+01391                                                                   DC08CR21
+01392      ADD 1 TO TOT-600-PROCESSED.                                  DC08CR21
+01393                                                                   DC08CR21
+01394      EJECT                                                        DC08CR21
+01395                                                                   DC08CR21
+01396  3700-PROCESS-700-REC.                                            DC08CR21
+01397 ***************************************************************** DC08CR21
+01398 * 3700-PROCESS-700-REC.                                         * DC08CR21
+01399 * THIS PARAGRAPH PROCESSES ALL IBCHARGE RECORDS.                * DC08CR21
+01400 * IBCHARGE RECORDS HAVE A RECORD TYPE OF 700.                   * DC08CR21
+01401 *                                                               * DC08CR21
+01402 * THE IBCHARGE-BILL-DT IS CHECKED FOR A DATE OF FEB 29 IN NON-  * DC08CR21
+01403 * LEAP YEARS AND CHANGED TO MAR 1, IF FOUND. THE BILL DAY       * DC08CR21
+01404 * PORTIONS OF THE DATE IS NOT CHANGED SINCE IT IS USED AS THE   * DC08CR21
+01405 * BILLING PERIOD.                                               * DC08CR21
+01406 *                                                               * DC08CR21
+01407 * CALLED BY: 3000-PROCESS-AR-RECORDS                            * DC08CR21
+01408 * CALLS    : NONE                                               * DC08CR21
+01409 ***************************************************************** DC08CR21
+01410                                                                   DC08CR21
+01411      MOVE 700-ACCOUNT-ID-GRP TO                                   DC08CR21
+01412          IBCHARGE-ACCOUNT-NO OF OUT-MTDIBCHARGE-REC.              DC08CR21
+01413      MOVE ZERO TO IBCHARGE-PREV-CYCLE-CD OF OUT-MTDIBCHARGE-REC.  DC08CR21
+01414      MOVE 700-BILL-DATE TO                                        DC08CR21
+01415          IBCHARGE-BILL-DT OF OUT-MTDIBCHARGE-REC.                 DC08CR21
+01416 ***** START D02-0072 CHANGES ************************************ DC08CR21
+01417      MOVE IBCHARGE-BILL-DT OF OUT-MTDIBCHARGE-REC TO              DC08CR21
+01418           DC08CPD3-INPUT-DATE.                                    DC08CR21
+01419      PERFORM DC08CPD4.                                            DC08CR21
+01420      MOVE DC08CPD3-OUTPUT-DATE  TO                                DC08CR21
+01421           IBCHARGE-BILL-DT OF OUT-MTDIBCHARGE-REC.                DC08CR21
+01422 *****  END  D02-0072 CHANGES ************************************ DC08CR21
+01423      MOVE 700-BILL-DAY TO                                         DC08CR21
+01424          IBCHARGE-BILL-DAY OF OUT-MTDIBCHARGE-REC.                DC08CR21
+01425      MOVE 700-PROVIDER TO                                         DC08CR21
+01426          IBCHARGE-PROVIDER-CD OF OUT-MTDIBCHARGE-REC.             DC08CR21
+01427      MOVE  700-ACCOUNT-CODE TO                                    DC08CR21
+01428          IBCHARGE-REV-ACCT-CD OF OUT-MTDIBCHARGE-REC.             DC08CR21
+01429      MOVE 700-DENIABILITY TO                                      DC08CR21
+01430          IBCHARGE-DENIABILITY-IND OF OUT-MTDIBCHARGE-REC.         DC08CR21
+01431      MOVE 700-PLAN-ID TO                                          DC08CR21
+01432          IBCHARGE-INSTALL-BILL-PLAN-ID OF OUT-MTDIBCHARGE-REC.    DC08CR21
+01433      MOVE 700-INSTALLMENT-NUM TO                                  DC08CR21
+01434          IBCHARGE-INSTALLMENT-NO OF OUT-MTDIBCHARGE-REC.          DC08CR21
+01435      MOVE 700-CHARGE-AMT-GRP TO                                   DC08CR21
+01436          IBCHARGE-INSTALL-BILL-AMT OF OUT-MTDIBCHARGE-REC.        DC08CR21
+01437      MOVE WS-ARACCT-BILL-TYPE-CD TO                               DC08CR21
+01438          IBCHARGE-BILL-TYPE-CD OF OUT-MTDIBCHARGE-REC.            DC08CR21
+01439                                                                   DC08CR21
+01440      WRITE OUT-MTDIBCHARGE-REC.                                   DC08CR21
+01441                                                                   DC08CR21
+01442      ADD 1 TO TOT-700-PROCESSED.                                  DC08CR21
+01443                                                                   DC08CR21
+01444      EJECT                                                        DC08CR21
+01445                                                                   DC08CR21
+01446  3800-PROCESS-800-REC.                                            DC08CR21
+01447 ***************************************************************** DC08CR21
+01448 * 3800-PROCESS-800-REC.                                         * DC08CR21
+01449 * THIS PARAGRAPH PROCESSES ALL CREDIT RECORDS.                  * DC08CR21
+01450 * CREDIT RECORDS HAVE A RECORD TYPE OF 800.                     * DC08CR21
+01451 *                                                               * DC08CR21
+01452 * THE CREDIT-BILL-DT IS CHECKED FOR A DATE OF FEB 29 IN NON-    * DC08CR21
+01453 * LEAP YEARS AND CHANGED TO MAR 1, IF FOUND. THE BILL DAY       * DC08CR21
+01454 * PORTIONS OF THE DATE IS NOT CHANGED SINCE IT IS USED AS THE   * DC08CR21
+01455 * BILLING PERIOD.                                               * DC08CR21
+01456 *                                                               * DC08CR21
+01457 * CALLED BY: 3000-PROCESS-AR-RECORDS                            * DC08CR21
+01458 * CALLS    : NONE                                               * DC08CR21
+01459 ***************************************************************** DC08CR21
+01460                                                                   DC08CR21
+01461      MOVE 800-ACCOUNT-ID-GRP TO                                   DC08CR21
+01462          CREDIT-ACCOUNT-NO OF OUT-MTDCREDIT-REC.                  DC08CR21
+01463      MOVE ZERO TO CREDIT-PREV-CYCLE-CD OF OUT-MTDCREDIT-REC.      DC08CR21
+01464      MOVE 800-BILL-DATE TO                                        DC08CR21
+01465          CREDIT-BILL-DT OF OUT-MTDCREDIT-REC.                     DC08CR21
+01466 ***** START D02-0072 CHANGES ************************************ DC08CR21
+01467      MOVE CREDIT-BILL-DT OF OUT-MTDCREDIT-REC TO                  DC08CR21
+01468           DC08CPD3-INPUT-DATE.                                    DC08CR21
+01469      PERFORM DC08CPD4.                                            DC08CR21
+01470      MOVE DC08CPD3-OUTPUT-DATE  TO                                DC08CR21
+01471           CREDIT-BILL-DT OF OUT-MTDCREDIT-REC.                    DC08CR21
+01472 *****  END  D02-0072 CHANGES ************************************ DC08CR21
+01473      MOVE 800-BILL-DAY TO                                         DC08CR21
+01474          CREDIT-BILL-DAY OF OUT-MTDCREDIT-REC.                    DC08CR21
+01475      MOVE 800-PROVIDER TO                                         DC08CR21
+01476          CREDIT-PROVIDER-CD OF OUT-MTDCREDIT-REC.                 DC08CR21
+01477      MOVE  800-ACCOUNT-CODE TO                                    DC08CR21
+01478          CREDIT-REV-ACCT-CD OF OUT-MTDCREDIT-REC.                 DC08CR21
+01479      MOVE 800-DENIABILITY TO                                      DC08CR21
+01480          CREDIT-DENIABILITY-IND OF OUT-MTDCREDIT-REC.             DC08CR21
+01481      MOVE 800-LOCAL-SVC-IND TO                                    DC08CR21
+01482          CREDIT-LOCAL-SVC-IND OF OUT-MTDCREDIT-REC.               DC08CR21
+01483      MOVE 800-CHARGE-AMT-GRP TO                                   DC08CR21
+01484          CREDIT-BILL-CREDIT-AMT OF OUT-MTDCREDIT-REC.             DC08CR21
+01485      MOVE 800-EARNING-NUMBER TO                                   DC08CR21
+01486          CREDIT-EARNING-ACCT OF OUT-MTDCREDIT-REC.                DC08CR21
+01487      MOVE WS-ARACCT-BILL-TYPE-CD TO                               DC08CR21
+01488          CREDIT-BILL-TYPE-CD OF OUT-MTDCREDIT-REC.                DC08CR21
+01489                                                                   DC08CR21
+01490      WRITE OUT-MTDCREDIT-REC.                                     DC08CR21
+01491                                                                   DC08CR21
+01492      ADD 1 TO TOT-800-PROCESSED.                                  DC08CR21
+01493                                                                   DC08CR21
+01494      EJECT                                                        DC08CR21
+01495                                                                   DC08CR21
+01496  3100-PROCESS-TRAILER-REC.                                        DC08CR21
+01497 ***************************************************************** DC08CR21
+01498 * 3100-PROCESS-TRAILER-REC.                                     * DC08CR21
+01499 * THIS PARAGRAPH CALCULATES THE TOTAL NUMBER OF 300, 400, 500,  * DC08CR21
+01500 * 600, 700 AND 800 RECORDS ON THE AR CHARGES INPUT FILE.        * DC08CR21
+01501 * THIS IS DONE BY ADDING TOGETHER THE TRAILER RECORD COUNTS.    * DC08CR21
+01502 * THE COUNTS FOR THE 300-800 RECORDS MAY BE STORED IN MORE THAN * DC08CR21
+01503 * ONE RECORD-CNT FIELD.                                         * DC08CR21
+01504 *                                                               * DC08CR21
+01505 * NOTE: TRAILER RECORD IS IDENTIFIED BY RECORD NUM OF 999.      * DC08CR21
+01506 *                                                               * DC08CR21
+01507 * CALLED BY: 3000-PROCESS-AR-RECORDS                            * DC08CR21
+01508 * CALLS    : NONE                                               * DC08CR21
+01509 ***************************************************************** DC08CR21
+01510                                                                   DC08CR21
+01511      IF HDTL-RECORD-TYPE-1 = '300'                                DC08CR21
+01512          ADD HDTL-RECORD-CNT-1 TO TOT-300-AR-TRAILER-COUNT        DC08CR21
+01513      ELSE                                                         DC08CR21
+01514       IF HDTL-RECORD-TYPE-1 = '400'                               DC08CR21
+01515         ADD HDTL-RECORD-CNT-1 TO TOT-400-AR-TRAILER-COUNT         DC08CR21
+01516       ELSE                                                        DC08CR21
+01517        IF HDTL-RECORD-TYPE-1 = '500'                              DC08CR21
+01518          ADD HDTL-RECORD-CNT-1 TO TOT-500-AR-TRAILER-COUNT        DC08CR21
+01519        ELSE                                                       DC08CR21
+01520         IF HDTL-RECORD-TYPE-1 = '600'                             DC08CR21
+01521           ADD HDTL-RECORD-CNT-1 TO TOT-600-AR-TRAILER-COUNT       DC08CR21
+01522         ELSE                                                      DC08CR21
+01523          IF HDTL-RECORD-TYPE-1 = '700'                            DC08CR21
+01524            ADD HDTL-RECORD-CNT-1 TO TOT-700-AR-TRAILER-COUNT      DC08CR21
+01525          ELSE                                                     DC08CR21
+01526           IF HDTL-RECORD-TYPE-1 = '800'                           DC08CR21
+01527             ADD HDTL-RECORD-CNT-1 TO TOT-800-AR-TRAILER-COUNT     DC08CR21
+01528           END-IF                                                  DC08CR21
+01529          END-IF                                                   DC08CR21
+01530         END-IF                                                    DC08CR21
+01531        END-IF                                                     DC08CR21
+01532       END-IF                                                      DC08CR21
+01533      END-IF.                                                      DC08CR21
+01534                                                                   DC08CR21
+01535      IF HDTL-RECORD-TYPE-2 = '300'                                DC08CR21
+01536          ADD HDTL-RECORD-CNT-2 TO TOT-300-AR-TRAILER-COUNT        DC08CR21
+01537      ELSE                                                         DC08CR21
+01538       IF HDTL-RECORD-TYPE-2 = '400'                               DC08CR21
+01539         ADD HDTL-RECORD-CNT-2 TO TOT-400-AR-TRAILER-COUNT         DC08CR21
+01540       ELSE                                                        DC08CR21
+01541        IF HDTL-RECORD-TYPE-2 = '500'                              DC08CR21
+01542          ADD HDTL-RECORD-CNT-2 TO TOT-500-AR-TRAILER-COUNT        DC08CR21
+01543        ELSE                                                       DC08CR21
+01544         IF HDTL-RECORD-TYPE-2 = '600'                             DC08CR21
+01545           ADD HDTL-RECORD-CNT-2 TO TOT-600-AR-TRAILER-COUNT       DC08CR21
+01546         ELSE                                                      DC08CR21
+01547          IF HDTL-RECORD-TYPE-2 = '700'                            DC08CR21
+01548            ADD HDTL-RECORD-CNT-2 TO TOT-700-AR-TRAILER-COUNT      DC08CR21
+01549          ELSE                                                     DC08CR21
+01550           IF HDTL-RECORD-TYPE-2 = '800'                           DC08CR21
+01551             ADD HDTL-RECORD-CNT-2 TO TOT-800-AR-TRAILER-COUNT     DC08CR21
+01552           END-IF                                                  DC08CR21
+01553          END-IF                                                   DC08CR21
+01554         END-IF                                                    DC08CR21
+01555        END-IF                                                     DC08CR21
+01556       END-IF                                                      DC08CR21
+01557      END-IF.                                                      DC08CR21
+01558                                                                   DC08CR21
+01559      IF HDTL-RECORD-TYPE-3 = '300'                                DC08CR21
+01560          ADD HDTL-RECORD-CNT-3 TO TOT-300-AR-TRAILER-COUNT        DC08CR21
+01561      ELSE                                                         DC08CR21
+01562       IF HDTL-RECORD-TYPE-3 = '400'                               DC08CR21
+01563         ADD HDTL-RECORD-CNT-3 TO TOT-400-AR-TRAILER-COUNT         DC08CR21
+01564       ELSE                                                        DC08CR21
+01565        IF HDTL-RECORD-TYPE-3 = '500'                              DC08CR21
+01566          ADD HDTL-RECORD-CNT-3 TO TOT-500-AR-TRAILER-COUNT        DC08CR21
+01567        ELSE                                                       DC08CR21
+01568         IF HDTL-RECORD-TYPE-3 = '600'                             DC08CR21
+01569           ADD HDTL-RECORD-CNT-3 TO TOT-600-AR-TRAILER-COUNT       DC08CR21
+01570         ELSE                                                      DC08CR21
+01571          IF HDTL-RECORD-TYPE-3 = '700'                            DC08CR21
+01572            ADD HDTL-RECORD-CNT-3 TO TOT-700-AR-TRAILER-COUNT      DC08CR21
+01573          ELSE                                                     DC08CR21
+01574           IF HDTL-RECORD-TYPE-3 = '800'                           DC08CR21
+01575             ADD HDTL-RECORD-CNT-3 TO TOT-800-AR-TRAILER-COUNT     DC08CR21
+01576           END-IF                                                  DC08CR21
+01577          END-IF                                                   DC08CR21
+01578         END-IF                                                    DC08CR21
+01579        END-IF                                                     DC08CR21
+01580       END-IF                                                      DC08CR21
+01581      END-IF.                                                      DC08CR21
+01582                                                                   DC08CR21
+01583      IF HDTL-RECORD-TYPE-4 = '300'                                DC08CR21
+01584          ADD HDTL-RECORD-CNT-4 TO TOT-300-AR-TRAILER-COUNT        DC08CR21
+01585      ELSE                                                         DC08CR21
+01586       IF HDTL-RECORD-TYPE-4 = '400'                               DC08CR21
+01587         ADD HDTL-RECORD-CNT-4 TO TOT-400-AR-TRAILER-COUNT         DC08CR21
+01588       ELSE                                                        DC08CR21
+01589        IF HDTL-RECORD-TYPE-4 = '500'                              DC08CR21
+01590          ADD HDTL-RECORD-CNT-4 TO TOT-500-AR-TRAILER-COUNT        DC08CR21
+01591        ELSE                                                       DC08CR21
+01592         IF HDTL-RECORD-TYPE-4 = '600'                             DC08CR21
+01593           ADD HDTL-RECORD-CNT-4 TO TOT-600-AR-TRAILER-COUNT       DC08CR21
+01594         ELSE                                                      DC08CR21
+01595          IF HDTL-RECORD-TYPE-4 = '700'                            DC08CR21
+01596            ADD HDTL-RECORD-CNT-4 TO TOT-700-AR-TRAILER-COUNT      DC08CR21
+01597          ELSE                                                     DC08CR21
+01598           IF HDTL-RECORD-TYPE-4 = '800'                           DC08CR21
+01599             ADD HDTL-RECORD-CNT-4 TO TOT-800-AR-TRAILER-COUNT     DC08CR21
+01600           END-IF                                                  DC08CR21
+01601          END-IF                                                   DC08CR21
+01602         END-IF                                                    DC08CR21
+01603        END-IF                                                     DC08CR21
+01604       END-IF                                                      DC08CR21
+01605      END-IF.                                                      DC08CR21
+01606                                                                   DC08CR21
+01607      IF HDTL-RECORD-TYPE-5 = '300'                                DC08CR21
+01608          ADD HDTL-RECORD-CNT-5 TO TOT-300-AR-TRAILER-COUNT        DC08CR21
+01609      ELSE                                                         DC08CR21
+01610       IF HDTL-RECORD-TYPE-5 = '400'                               DC08CR21
+01611         ADD HDTL-RECORD-CNT-5 TO TOT-400-AR-TRAILER-COUNT         DC08CR21
+01612       ELSE                                                        DC08CR21
+01613        IF HDTL-RECORD-TYPE-5 = '500'                              DC08CR21
+01614          ADD HDTL-RECORD-CNT-5 TO TOT-500-AR-TRAILER-COUNT        DC08CR21
+01615        ELSE                                                       DC08CR21
+01616         IF HDTL-RECORD-TYPE-5 = '600'                             DC08CR21
+01617           ADD HDTL-RECORD-CNT-5 TO TOT-600-AR-TRAILER-COUNT       DC08CR21
+01618         ELSE                                                      DC08CR21
+01619          IF HDTL-RECORD-TYPE-5 = '700'                            DC08CR21
+01620            ADD HDTL-RECORD-CNT-5 TO TOT-700-AR-TRAILER-COUNT      DC08CR21
+01621          ELSE                                                     DC08CR21
+01622           IF HDTL-RECORD-TYPE-5 = '800'                           DC08CR21
+01623             ADD HDTL-RECORD-CNT-5 TO TOT-800-AR-TRAILER-COUNT     DC08CR21
+01624           END-IF                                                  DC08CR21
+01625          END-IF                                                   DC08CR21
+01626         END-IF                                                    DC08CR21
+01627        END-IF                                                     DC08CR21
+01628       END-IF                                                      DC08CR21
+01629      END-IF.                                                      DC08CR21
+01630                                                                   DC08CR21
+01631      IF HDTL-RECORD-TYPE-6 = '300'                                DC08CR21
+01632          ADD HDTL-RECORD-CNT-6 TO TOT-300-AR-TRAILER-COUNT        DC08CR21
+01633      ELSE                                                         DC08CR21
+01634       IF HDTL-RECORD-TYPE-6 = '400'                               DC08CR21
+01635         ADD HDTL-RECORD-CNT-6 TO TOT-400-AR-TRAILER-COUNT         DC08CR21
+01636       ELSE                                                        DC08CR21
+01637        IF HDTL-RECORD-TYPE-6 = '500'                              DC08CR21
+01638          ADD HDTL-RECORD-CNT-6 TO TOT-500-AR-TRAILER-COUNT        DC08CR21
+01639        ELSE                                                       DC08CR21
+01640         IF HDTL-RECORD-TYPE-6 = '600'                             DC08CR21
+01641           ADD HDTL-RECORD-CNT-6 TO TOT-600-AR-TRAILER-COUNT       DC08CR21
+01642         ELSE                                                      DC08CR21
+01643          IF HDTL-RECORD-TYPE-6 = '700'                            DC08CR21
+01644            ADD HDTL-RECORD-CNT-6 TO TOT-700-AR-TRAILER-COUNT      DC08CR21
+01645          ELSE                                                     DC08CR21
+01646           IF HDTL-RECORD-TYPE-6 = '800'                           DC08CR21
+01647             ADD HDTL-RECORD-CNT-6 TO TOT-800-AR-TRAILER-COUNT     DC08CR21
+01648           END-IF                                                  DC08CR21
+01649          END-IF                                                   DC08CR21
+01650         END-IF                                                    DC08CR21
+01651        END-IF                                                     DC08CR21
+01652       END-IF                                                      DC08CR21
+01653      END-IF.                                                      DC08CR21
+01654                                                                   DC08CR21
+01655      IF HDTL-RECORD-TYPE-7 = '300'                                DC08CR21
+01656          ADD HDTL-RECORD-CNT-7 TO TOT-300-AR-TRAILER-COUNT        DC08CR21
+01657      ELSE                                                         DC08CR21
+01658       IF HDTL-RECORD-TYPE-7 = '400'                               DC08CR21
+01659         ADD HDTL-RECORD-CNT-7 TO TOT-400-AR-TRAILER-COUNT         DC08CR21
+01660       ELSE                                                        DC08CR21
+01661        IF HDTL-RECORD-TYPE-7 = '500'                              DC08CR21
+01662          ADD HDTL-RECORD-CNT-7 TO TOT-500-AR-TRAILER-COUNT        DC08CR21
+01663        ELSE                                                       DC08CR21
+01664         IF HDTL-RECORD-TYPE-7 = '600'                             DC08CR21
+01665           ADD HDTL-RECORD-CNT-7 TO TOT-600-AR-TRAILER-COUNT       DC08CR21
+01666         ELSE                                                      DC08CR21
+01667          IF HDTL-RECORD-TYPE-7 = '700'                            DC08CR21
+01668            ADD HDTL-RECORD-CNT-7 TO TOT-700-AR-TRAILER-COUNT      DC08CR21
+01669          ELSE                                                     DC08CR21
+01670           IF HDTL-RECORD-TYPE-7 = '800'                           DC08CR21
+01671             ADD HDTL-RECORD-CNT-7 TO TOT-800-AR-TRAILER-COUNT     DC08CR21
+01672           END-IF                                                  DC08CR21
+01673          END-IF                                                   DC08CR21
+01674         END-IF                                                    DC08CR21
+01675        END-IF                                                     DC08CR21
+01676       END-IF                                                      DC08CR21
+01677      END-IF.                                                      DC08CR21
+01678                                                                   DC08CR21
+01679      IF HDTL-RECORD-TYPE-8 = '300'                                DC08CR21
+01680          ADD HDTL-RECORD-CNT-8 TO TOT-300-AR-TRAILER-COUNT        DC08CR21
+01681      ELSE                                                         DC08CR21
+01682       IF HDTL-RECORD-TYPE-8 = '400'                               DC08CR21
+01683         ADD HDTL-RECORD-CNT-8 TO TOT-400-AR-TRAILER-COUNT         DC08CR21
+01684       ELSE                                                        DC08CR21
+01685        IF HDTL-RECORD-TYPE-8 = '500'                              DC08CR21
+01686          ADD HDTL-RECORD-CNT-8 TO TOT-500-AR-TRAILER-COUNT        DC08CR21
+01687        ELSE                                                       DC08CR21
+01688         IF HDTL-RECORD-TYPE-8 = '600'                             DC08CR21
+01689           ADD HDTL-RECORD-CNT-8 TO TOT-600-AR-TRAILER-COUNT       DC08CR21
+01690         ELSE                                                      DC08CR21
+01691          IF HDTL-RECORD-TYPE-8 = '700'                            DC08CR21
+01692            ADD HDTL-RECORD-CNT-8 TO TOT-700-AR-TRAILER-COUNT      DC08CR21
+01693          ELSE                                                     DC08CR21
+01694           IF HDTL-RECORD-TYPE-8 = '800'                           DC08CR21
+01695             ADD HDTL-RECORD-CNT-8 TO TOT-800-AR-TRAILER-COUNT     DC08CR21
+01696           END-IF                                                  DC08CR21
+01697          END-IF                                                   DC08CR21
+01698         END-IF                                                    DC08CR21
+01699        END-IF                                                     DC08CR21
+01700       END-IF                                                      DC08CR21
+01701      END-IF.                                                      DC08CR21
+01702                                                                   DC08CR21
+01703      IF HDTL-RECORD-TYPE-9 = '300'                                DC08CR21
+01704          ADD HDTL-RECORD-CNT-9 TO TOT-300-AR-TRAILER-COUNT        DC08CR21
+01705      ELSE                                                         DC08CR21
+01706       IF HDTL-RECORD-TYPE-9 = '400'                               DC08CR21
+01707         ADD HDTL-RECORD-CNT-9 TO TOT-400-AR-TRAILER-COUNT         DC08CR21
+01708       ELSE                                                        DC08CR21
+01709        IF HDTL-RECORD-TYPE-9 = '500'                              DC08CR21
+01710          ADD HDTL-RECORD-CNT-9 TO TOT-500-AR-TRAILER-COUNT        DC08CR21
+01711        ELSE                                                       DC08CR21
+01712         IF HDTL-RECORD-TYPE-9 = '600'                             DC08CR21
+01713           ADD HDTL-RECORD-CNT-9 TO TOT-600-AR-TRAILER-COUNT       DC08CR21
+01714         ELSE                                                      DC08CR21
+01715          IF HDTL-RECORD-TYPE-9 = '700'                            DC08CR21
+01716            ADD HDTL-RECORD-CNT-9 TO TOT-700-AR-TRAILER-COUNT      DC08CR21
+01717          ELSE                                                     DC08CR21
+01718           IF HDTL-RECORD-TYPE-9 = '800'                           DC08CR21
+01719             ADD HDTL-RECORD-CNT-9 TO TOT-800-AR-TRAILER-COUNT     DC08CR21
+01720           END-IF                                                  DC08CR21
+01721          END-IF                                                   DC08CR21
+01722         END-IF                                                    DC08CR21
+01723        END-IF                                                     DC08CR21
+01724       END-IF                                                      DC08CR21
+01725      END-IF.                                                      DC08CR21
+01726                                                                   DC08CR21
+01727      IF HDTL-RECORD-TYPE-10 = '300'                               DC08CR21
+01728          ADD HDTL-RECORD-CNT-10 TO TOT-300-AR-TRAILER-COUNT       DC08CR21
+01729      ELSE                                                         DC08CR21
+01730       IF HDTL-RECORD-TYPE-10 = '400'                              DC08CR21
+01731         ADD HDTL-RECORD-CNT-10 TO TOT-400-AR-TRAILER-COUNT        DC08CR21
+01732       ELSE                                                        DC08CR21
+01733        IF HDTL-RECORD-TYPE-10 = '500'                             DC08CR21
+01734          ADD HDTL-RECORD-CNT-10 TO TOT-500-AR-TRAILER-COUNT       DC08CR21
+01735        ELSE                                                       DC08CR21
+01736         IF HDTL-RECORD-TYPE-10 = '600'                            DC08CR21
+01737           ADD HDTL-RECORD-CNT-10 TO TOT-600-AR-TRAILER-COUNT      DC08CR21
+01738         ELSE                                                      DC08CR21
+01739          IF HDTL-RECORD-TYPE-10 = '700'                           DC08CR21
+01740            ADD HDTL-RECORD-CNT-10 TO TOT-700-AR-TRAILER-COUNT     DC08CR21
+01741          ELSE                                                     DC08CR21
+01742           IF HDTL-RECORD-TYPE-10 = '800'                          DC08CR21
+01743             ADD HDTL-RECORD-CNT-10 TO TOT-800-AR-TRAILER-COUNT    DC08CR21
+01744           END-IF                                                  DC08CR21
+01745          END-IF                                                   DC08CR21
+01746         END-IF                                                    DC08CR21
+01747        END-IF                                                     DC08CR21
+01748       END-IF                                                      DC08CR21
+01749      END-IF.                                                      DC08CR21
+01750                                                                   DC08CR21
+01751      EJECT                                                        DC08CR21
+01752                                                                   DC08CR21
+01753  4000-END-OF-JOB.                                                 DC08CR21
+01754 ***************************************************************** DC08CR21
+01755 * 4000-END-OF-JOB.                                              * DC08CR21
+01756 * THIS PARAGRAPH EVALUATES THE RECORD COUNTS FROM THE AR TRAILER* DC08CR21
+01757 * RECORD AGAINST THE RECORD COUNTS CALCULATED DURING PROGRAM    * DC08CR21
+01758 * PROCESSING.  THIS PARAGRAPH ALSO APPENDS THE RECORDS          * DC08CR21
+01759 * PROCESSED FROM ALL PREVIOUS CYCLES TO THE MTD OUTPUT FILE IF  * DC08CR21
+01760 * THE 29BP-IND = N. IF 29BP-IND = Y, NO PREVIOUS RECORDS ARE    * DC08CR21
+01761 * APPENDED. THIS RESULTS IN A NEW MTD FILE BEING CREATED.       * DC08CR21
+01762 *                                                               * DC08CR21
+01763 * CALLED BY: 0000-MAIN-CONTROL                                  * DC08CR21
+01764 * CALLS    :  9000-READ-PREV-ARACCT-FILE                        * DC08CR21
+01765 *             5000-WRITE-PREV-ARACCT-RCDS                       * DC08CR21
+01766 *             9100-READ-PREV-WRITEOFF-FILE                      * DC08CR21
+01767 *             5100-WRITE-PREV-WRITEOFF-RCDS                     * DC08CR21
+01768 *             9200-READ-PREV-IBPLAN-FILE                        * DC08CR21
+01769 *             5200-WRITE-PREV-IBPLAN-RECORDS                    * DC08CR21
+01770 *             9300-READ-PREV-CHARGE-FILE                        * DC08CR21
+01771 *             5300-WRITE-PREV-CHARGE-RECORDS                    * DC08CR21
+01772 *             9400-READ-PREV-IBCHARGE-FILE                      * DC08CR21
+01773 *             5400-WRITE-PREV-IBCHARGE-RCDS                     * DC08CR21
+01774 *             9500-READ-PREV-CREDIT-FILE                        * DC08CR21
+01775 *             5500-WRITE-PREV-CREDIT-RECORDS                    * DC08CR21
+01776 ***************************************************************** DC08CR21
+01777                                                                   DC08CR21
+01778      IF TOT-300-PROCESSED = TOT-300-AR-TRAILER-COUNT AND          DC08CR21
+01779         TOT-400-PROCESSED = TOT-400-AR-TRAILER-COUNT AND          DC08CR21
+01780         TOT-500-PROCESSED = TOT-500-AR-TRAILER-COUNT AND          DC08CR21
+01781         TOT-600-PROCESSED = TOT-600-AR-TRAILER-COUNT AND          DC08CR21
+01782         TOT-700-PROCESSED = TOT-700-AR-TRAILER-COUNT AND          DC08CR21
+01783         TOT-800-PROCESSED = TOT-800-AR-TRAILER-COUNT              DC08CR21
+01784             NEXT SENTENCE                                         DC08CR21
+01785      ELSE                                                         DC08CR21
+01786          DISPLAY '!-------------------------------!'              DC08CR21
+01787          DISPLAY '! TOTAL RECORDS PROCESSED       !'              DC08CR21
+01788          DISPLAY '! DOES NOT EQUAL TRAILER COUNT. !'              DC08CR21
+01789          DISPLAY '! USER ABEND CODE 910 RETURNED. !'              DC08CR21
+01790          DISPLAY '!-------------------------------!'              DC08CR21
+01791          MOVE TOT-300-PROCESSED TO PRT-TOT-300-PROCESSED          DC08CR21
+01792          DISPLAY '300 RECORDS PROCESSED: ' PRT-TOT-300-PROCESSED  DC08CR21
+01793          MOVE TOT-300-AR-TRAILER-COUNT TO PRT-TOT-300-TLR-COUNT   DC08CR21
+01794          DISPLAY '300-AR-TRAILER-COUNT:  ' PRT-TOT-300-TLR-COUNT  DC08CR21
+01795          DISPLAY ' '                                              DC08CR21
+01796          MOVE TOT-400-PROCESSED TO PRT-TOT-400-PROCESSED          DC08CR21
+01797          DISPLAY '400 RECORDS PROCESSED: ' PRT-TOT-400-PROCESSED  DC08CR21
+01798          MOVE TOT-400-AR-TRAILER-COUNT TO PRT-TOT-400-TLR-COUNT   DC08CR21
+01799          DISPLAY '400-AR-TRAILER-COUNT:  ' PRT-TOT-400-TLR-COUNT  DC08CR21
+01800                                                                   DC08CR21
+01801          DISPLAY ' '                                              DC08CR21
+01802          MOVE TOT-500-PROCESSED TO PRT-TOT-500-PROCESSED          DC08CR21
+01803          DISPLAY '500 RECORDS PROCESSED: ' PRT-TOT-500-PROCESSED  DC08CR21
+01804          MOVE TOT-500-AR-TRAILER-COUNT TO PRT-TOT-500-TLR-COUNT   DC08CR21
+01805          DISPLAY '500-AR-TRAILER-COUNT:  ' PRT-TOT-500-TLR-COUNT  DC08CR21
+01806                                                                   DC08CR21
+01807          DISPLAY ' '                                              DC08CR21
+01808          MOVE TOT-600-PROCESSED TO PRT-TOT-600-PROCESSED          DC08CR21
+01809          DISPLAY '600 RECORDS PROCESSED: ' PRT-TOT-600-PROCESSED  DC08CR21
+01810          MOVE TOT-600-AR-TRAILER-COUNT TO PRT-TOT-600-TLR-COUNT   DC08CR21
+01811          DISPLAY '600-AR-TRAILER-COUNT:  ' PRT-TOT-600-TLR-COUNT  DC08CR21
+01812                                                                   DC08CR21
+01813          DISPLAY ' '                                              DC08CR21
+01814          MOVE TOT-700-PROCESSED TO PRT-TOT-700-PROCESSED          DC08CR21
+01815          DISPLAY '700 RECORDS PROCESSED: ' PRT-TOT-700-PROCESSED  DC08CR21
+01816          MOVE TOT-700-AR-TRAILER-COUNT TO PRT-TOT-700-TLR-COUNT   DC08CR21
+01817          DISPLAY '700-AR-TRAILER-COUNT:  ' PRT-TOT-700-TLR-COUNT  DC08CR21
+01818                                                                   DC08CR21
+01819          DISPLAY ' '                                              DC08CR21
+01820          MOVE TOT-800-PROCESSED TO PRT-TOT-800-PROCESSED          DC08CR21
+01821          DISPLAY '800 RECORDS PROCESSED: ' PRT-TOT-800-PROCESSED  DC08CR21
+01822          MOVE TOT-800-AR-TRAILER-COUNT TO PRT-TOT-800-TLR-COUNT   DC08CR21
+01823          DISPLAY '800-AR-TRAILER-COUNT:  ' PRT-TOT-800-TLR-COUNT  DC08CR21
+01824                                                                   DC08CR21
+01825          CALL SN01AAB USING ABEND-CODE-910                        DC08CR21
+01826      END-IF.                                                      DC08CR21
+01827                                                                   DC08CR21
+01828 ***IF ONE OF THE PREVIOUS FILES HAS 29TH BP (BILL PERIOD) IND   * DC08CR21
+01829 ***EQUAL TO Y, THEN ALL FILES INDICATORS SHOULD BE EQUAL TO Y.  * DC08CR21
+01830 ***IF THEY ARE NOT, THEN PROGRAM SHOULD ABEND.                  * DC08CR21
+01831      IF (ARACCT-29BP-IND OF IN-ARACCT-REC = 'Y' AND               DC08CR21
+01832         WRITEOFF-29BP-IND OF IN-WRITEOFF-REC = 'Y' AND            DC08CR21
+01833         IBPLAN-29BP-IND OF IN-IBPLAN-REC = 'Y' AND                DC08CR21
+01834         CHARGE-29BP-IND OF IN-CHARGE-REC = 'Y' AND                DC08CR21
+01835         IBCHARGE-29BP-IND OF IN-IBCHARGE-REC = 'Y' AND            DC08CR21
+01836         CREDIT-29BP-IND OF IN-CREDIT-REC = 'Y') OR                DC08CR21
+01837         (ARACCT-29BP-IND OF IN-ARACCT-REC = 'N' AND               DC08CR21
+01838         WRITEOFF-29BP-IND OF IN-WRITEOFF-REC = 'N' AND            DC08CR21
+01839         IBPLAN-29BP-IND OF IN-IBPLAN-REC = 'N' AND                DC08CR21
+01840         CHARGE-29BP-IND OF IN-CHARGE-REC = 'N' AND                DC08CR21
+01841         IBCHARGE-29BP-IND OF IN-IBCHARGE-REC = 'N' AND            DC08CR21
+01842         CREDIT-29BP-IND OF IN-CREDIT-REC = 'N')                   DC08CR21
+01843           NEXT SENTENCE                                           DC08CR21
+01844      ELSE                                                         DC08CR21
+01845        DISPLAY '!-------------------------------!'                DC08CR21
+01846        DISPLAY '! 29TH BILL PERIOD MISMATCH     !'                DC08CR21
+01847        DISPLAY '! BETWEEN PREVIOUS MTD FILES.   !'                DC08CR21
+01848        DISPLAY '! USER ABEND CODE 905 RETURNED. !'                DC08CR21
+01849        DISPLAY '!-------------------------------!'                DC08CR21
+01850        DISPLAY 'ARACCT-29BP-IND EQUALS:  '                        DC08CR21
+01851             ARACCT-29BP-IND OF IN-ARACCT-REC                      DC08CR21
+01852        DISPLAY 'WRITEOFF-29BP-IND EQUALS:  '                      DC08CR21
+01853             WRITEOFF-29BP-IND OF IN-WRITEOFF-REC                  DC08CR21
+01854        DISPLAY 'IBPLAN-29BP-IND EQUALS:  '                        DC08CR21
+01855             IBPLAN-29BP-IND OF IN-IBPLAN-REC                      DC08CR21
+01856        DISPLAY 'CHARGE-29BP-IND EQUALS:  '                        DC08CR21
+01857             CHARGE-29BP-IND OF IN-CHARGE-REC                      DC08CR21
+01858        DISPLAY 'IBCHARGE-29BP-IND EQUALS:  '                      DC08CR21
+01859             IBCHARGE-29BP-IND OF IN-IBCHARGE-REC                  DC08CR21
+01860        DISPLAY 'CREDIT-29BP-IND EQUALS:  '                        DC08CR21
+01861             CREDIT-29BP-IND OF IN-CREDIT-REC                      DC08CR21
+01862                                                                   DC08CR21
+01863        CALL SN01AAB USING ABEND-CODE-905                          DC08CR21
+01864      END-IF.                                                      DC08CR21
+01865                                                                   DC08CR21
+01866 ***ARACCT-29BP-IND = Y; THIS MEANS WE WILL BE STARTING A NEW MTD  DC08CR21
+01867 ***FILE AND WILL NOT WRITE PREVIOUS RECORDS TO OUTPUT FILE.       DC08CR21
+01868 ***IF 29BP-IND = N, PREVIOUS RECORDS ARE APPENDED TO THE MTD FILE.DC08CR21
+01869      IF ARACCT-29BP-IND OF IN-ARACCT-REC = 'Y'                    DC08CR21
+01870        NEXT SENTENCE                                              DC08CR21
+01871      ELSE                                                         DC08CR21
+01872        PERFORM 9000-READ-PREV-ARACCT-FILE                         DC08CR21
+01873        PERFORM 5000-WRITE-PREV-ARACCT-RCDS UNTIL                  DC08CR21
+01874             INPUT-ARACCT-EOF                                      DC08CR21
+01875      END-IF.                                                      DC08CR21
+01876                                                                   DC08CR21
+01877 ***WRITEOFF-29BP-IND = Y;THIS MEANS WE WILL BE STARTING A NEW MTD DC08CR21
+01878 ***FILE AND WILL NOT WRITE PREVIOUS RECORDS TO OUTPUT FILE.       DC08CR21
+01879 ***IF 29BP-IND = N, PREVIOUS RECORDS ARE APPENDED TO THE MTD FILE.DC08CR21
+01880      IF WRITEOFF-29BP-IND OF IN-WRITEOFF-REC = 'Y'                DC08CR21
+01881        NEXT SENTENCE                                              DC08CR21
+01882      ELSE                                                         DC08CR21
+01883        PERFORM 9100-READ-PREV-WRITEOFF-FILE                       DC08CR21
+01884        PERFORM 5100-WRITE-PREV-WRITEOFF-RCDS UNTIL                DC08CR21
+01885             INPUT-WRITEOFF-EOF                                    DC08CR21
+01886      END-IF.                                                      DC08CR21
+01887                                                                   DC08CR21
+01888 ***IBPLAN-29BP-IND = Y;THIS MEANS WE WILL BE STARTING A NEW MTD   DC08CR21
+01889 ***FILE AND WILL NOT WRITE PREVIOUS RECORDS TO OUTPUT FILE.       DC08CR21
+01890 ***IF 29BP-IND = N, PREVIOUS RECORDS ARE APPENDED TO THE MTD FILE.DC08CR21
+01891      IF IBPLAN-29BP-IND OF IN-IBPLAN-REC = 'Y'                    DC08CR21
+01892        NEXT SENTENCE                                              DC08CR21
+01893      ELSE                                                         DC08CR21
+01894        PERFORM 9200-READ-PREV-IBPLAN-FILE                         DC08CR21
+01895        PERFORM 5200-WRITE-PREV-IBPLAN-RECORDS UNTIL               DC08CR21
+01896             INPUT-IBPLAN-EOF                                      DC08CR21
+01897      END-IF.                                                      DC08CR21
+01898                                                                   DC08CR21
+01899 ***CHARGE-29BP-IND = Y;THIS MEANS WE WILL BE STARTING A NEW MTD   DC08CR21
+01900 ***FILE AND WILL NOT WRITE PREVIOUS RECORDS TO OUTPUT FILE.       DC08CR21
+01901 ***IF 29BP-IND = N, PREVIOUS RECORDS ARE APPENDED TO THE MTD FILE.DC08CR21
+01902      IF CHARGE-29BP-IND OF IN-CHARGE-REC = 'Y'                    DC08CR21
+01903        NEXT SENTENCE                                              DC08CR21
+01904      ELSE                                                         DC08CR21
+01905        PERFORM 9300-READ-PREV-CHARGE-FILE                         DC08CR21
+01906        PERFORM 5300-WRITE-PREV-CHARGE-RECORDS UNTIL               DC08CR21
+01907             INPUT-CHARGE-EOF                                      DC08CR21
+01908      END-IF.                                                      DC08CR21
+01909                                                                   DC08CR21
+01910 ***IBCHARGE-29BP-IND = Y;THIS MEANS WE WILL BE STARTING A NEW MTD DC08CR21
+01911 ***FILE AND WILL NOT WRITE PREVIOUS RECORDS TO OUTPUT FILE.       DC08CR21
+01912 ***IF 29BP-IND = N, PREVIOUS RECORDS ARE APPENDED TO THE MTD FILE.DC08CR21
+01913      IF IBCHARGE-29BP-IND OF IN-IBCHARGE-REC = 'Y'                DC08CR21
+01914        NEXT SENTENCE                                              DC08CR21
+01915      ELSE                                                         DC08CR21
+01916        PERFORM 9400-READ-PREV-IBCHARGE-FILE                       DC08CR21
+01917        PERFORM 5400-WRITE-PREV-IBCHARGE-RCDS UNTIL                DC08CR21
+01918             INPUT-IBCHARGE-EOF                                    DC08CR21
+01919      END-IF.                                                      DC08CR21
+01920                                                                   DC08CR21
+01921 ***CREDIT-29BP-IND = Y;THIS MEANS WE WILL BE STARTING A NEW MTD   DC08CR21
+01922 ***FILE AND WILL NOT WRITE PREVIOUS RECORDS TO OUTPUT FILE.       DC08CR21
+01923 ***IF 29BP-IND = N, PREVIOUS RECORDS ARE APPENDED TO THE MTD FILE.DC08CR21
+01924      IF CREDIT-29BP-IND OF IN-CREDIT-REC = 'Y'                    DC08CR21
+01925        NEXT SENTENCE                                              DC08CR21
+01926      ELSE                                                         DC08CR21
+01927        PERFORM 9500-READ-PREV-CREDIT-FILE                         DC08CR21
+01928        PERFORM 5500-WRITE-PREV-CREDIT-RECORDS UNTIL               DC08CR21
+01929             INPUT-CREDIT-EOF                                      DC08CR21
+01930      END-IF.                                                      DC08CR21
+01931                                                                   DC08CR21
+01932      EJECT                                                        DC08CR21
+01933                                                                   DC08CR21
+01934  5000-WRITE-PREV-ARACCT-RCDS.                                     DC08CR21
+01935 ***************************************************************** DC08CR21
+01936 * 5000-WRITE-PREV-ARACCT-RCDS.                                  * DC08CR21
+01937 * THIS PARAGRAPH WRITES THE PREVIOUS ARACCT RECORDS TO THE      * DC08CR21
+01938 * CURRENT MONTH TO DATE FILE (MTD).                             * DC08CR21
+01939 *                                                               * DC08CR21
+01940 * CALLED BY: 4000-END-OF-JOB                                    * DC08CR21
+01941 * CALLS    : 9000-READ-PREV-ARACCT-FILE                         * DC08CR21
+01942 ***************************************************************** DC08CR21
+01943                                                                   DC08CR21
+01944      MOVE ARACCT-ACCOUNT-NO OF IN-ARACCT-REC TO                   DC08CR21
+01945          ARACCT-ACCOUNT-NO OF OUT-MTDARACCT-REC.                  DC08CR21
+01946      MOVE ARACCT-BILL-DT OF IN-ARACCT-REC TO                      DC08CR21
+01947           ARACCT-BILL-DT OF OUT-MTDARACCT-REC.                    DC08CR21
+01948      MOVE ARACCT-BILL-DAY OF IN-ARACCT-REC TO                     DC08CR21
+01949           ARACCT-BILL-DAY OF OUT-MTDARACCT-REC.                   DC08CR21
+01950      MOVE ARACCT-PREV-CYCLE-CD OF IN-ARACCT-REC TO                DC08CR21
+01951          ARACCT-PREV-CYCLE-CD OF OUT-MTDARACCT-REC.               DC08CR21
+01952      MOVE ARACCT-BILL-TYPE-CD OF IN-ARACCT-REC TO                 DC08CR21
+01953           ARACCT-BILL-TYPE-CD OF OUT-MTDARACCT-REC.               DC08CR21
+01954      MOVE ARACCT-WRITE-OFF-IND OF IN-ARACCT-REC TO                DC08CR21
+01955          ARACCT-WRITE-OFF-IND OF OUT-MTDARACCT-REC.               DC08CR21
+01956      MOVE ARACCT-IN-SYNC-IND OF IN-ARACCT-REC TO                  DC08CR21
+01957          ARACCT-IN-SYNC-IND OF OUT-MTDARACCT-REC.                 DC08CR21
+01958      MOVE ARACCT-LIFELINE-IND OF IN-ARACCT-REC TO                 DC08CR21
+01959          ARACCT-LIFELINE-IND OF OUT-MTDARACCT-REC.                DC08CR21
+01960      MOVE ARACCT-BAL-DUE-AMT OF IN-ARACCT-REC TO                  DC08CR21
+01961          ARACCT-BAL-DUE-AMT OF OUT-MTDARACCT-REC.                 DC08CR21
+01962      MOVE ARACCT-URB-AMT OF IN-ARACCT-REC TO                      DC08CR21
+01963          ARACCT-URB-AMT OF OUT-MTDARACCT-REC.                     DC08CR21
+01964      MOVE ARACCT-RESELLER-ID OF IN-ARACCT-REC TO                  DC08CR21
+01965          ARACCT-RESELLER-ID OF OUT-MTDARACCT-REC.                 DC08CR21
+01966      MOVE ARACCT-BUS-UNIT-CD OF IN-ARACCT-REC TO                  DC08CR21
+01967          ARACCT-BUS-UNIT-CD OF OUT-MTDARACCT-REC.                 DC08CR21
+01968                                                                   DC08CR21
+01969      WRITE OUT-MTDARACCT-REC.                                     DC08CR21
+01970                                                                   DC08CR21
+01971      ADD 1 TO TOT-PREV-ARACCT-WRITTEN.                            DC08CR21
+01972                                                                   DC08CR21
+01973      PERFORM 9000-READ-PREV-ARACCT-FILE.                          DC08CR21
+01974                                                                   DC08CR21
+01975      EJECT                                                        DC08CR21
+01976                                                                   DC08CR21
+01977  5100-WRITE-PREV-WRITEOFF-RCDS.                                   DC08CR21
+01978 ***************************************************************** DC08CR21
+01979 * 5100-WRITE-PREV-WRITEOFF-RCDS.                                * DC08CR21
+01980 * THIS PARAGRAPH WRITES THE PREVIOUS WRITEOFF RECORDS TO THE    * DC08CR21
+01981 * CURRENT MONTH TO DATE FILE (MTD).                             * DC08CR21
+01982 *                                                               * DC08CR21
+01983 * CALLED BY: 4000-END-OF-JOB                                    * DC08CR21
+01984 * CALLS    : 9100-READ-PREV-WRITEOFF-FILE                       * DC08CR21
+01985 ***************************************************************** DC08CR21
+01986                                                                   DC08CR21
+01987      MOVE WRITEOFF-ACCOUNT-NO OF IN-WRITEOFF-REC TO               DC08CR21
+01988          WRITEOFF-ACCOUNT-NO OF OUT-MTDWRITEOFF-REC.              DC08CR21
+01989      MOVE WRITEOFF-PREV-CYCLE-CD OF IN-WRITEOFF-REC TO            DC08CR21
+01990          WRITEOFF-PREV-CYCLE-CD OF OUT-MTDWRITEOFF-REC.           DC08CR21
+01991      MOVE WRITEOFF-BILL-TYPE-CD OF IN-WRITEOFF-REC TO             DC08CR21
+01992           WRITEOFF-BILL-TYPE-CD OF OUT-MTDWRITEOFF-REC.           DC08CR21
+01993      MOVE WRITEOFF-TRANS-TYPE OF IN-WRITEOFF-REC TO               DC08CR21
+01994          WRITEOFF-TRANS-TYPE OF OUT-MTDWRITEOFF-REC.              DC08CR21
+01995      MOVE WRITEOFF-BUSINESS-OFFICE OF IN-WRITEOFF-REC TO          DC08CR21
+01996          WRITEOFF-BUSINESS-OFFICE OF OUT-MTDWRITEOFF-REC.         DC08CR21
+01997      MOVE WRITEOFF-POSTED-DT OF IN-WRITEOFF-REC TO                DC08CR21
+01998          WRITEOFF-POSTED-DT OF OUT-MTDWRITEOFF-REC.               DC08CR21
+01999      MOVE WRITEOFF-BILL-DT OF IN-WRITEOFF-REC TO                  DC08CR21
+02000          WRITEOFF-BILL-DT OF OUT-MTDWRITEOFF-REC.                 DC08CR21
+02001      MOVE WRITEOFF-BILL-DAY OF IN-WRITEOFF-REC TO                 DC08CR21
+02002           WRITEOFF-BILL-DAY OF OUT-MTDWRITEOFF-REC.               DC08CR21
+02003      MOVE WRITEOFF-PROVIDER-CD OF IN-WRITEOFF-REC TO              DC08CR21
+02004          WRITEOFF-PROVIDER-CD OF OUT-MTDWRITEOFF-REC.             DC08CR21
+02005      MOVE WRITEOFF-PENDING-CLAIM-IND OF IN-WRITEOFF-REC TO        DC08CR21
+02006          WRITEOFF-PENDING-CLAIM-IND OF OUT-MTDWRITEOFF-REC.       DC08CR21
+02007      MOVE WRITEOFF-VOUCHER-AMT OF IN-WRITEOFF-REC TO              DC08CR21
+02008          WRITEOFF-VOUCHER-AMT OF OUT-MTDWRITEOFF-REC.             DC08CR21
+02009      MOVE WRITEOFF-EARNING-ACCOUNT OF IN-WRITEOFF-REC TO          DC08CR21
+02010          WRITEOFF-EARNING-ACCOUNT OF OUT-MTDWRITEOFF-REC.         DC08CR21
+02011                                                                   DC08CR21
+02012      WRITE OUT-MTDWRITEOFF-REC.                                   DC08CR21
+02013                                                                   DC08CR21
+02014      ADD 1 TO TOT-PREV-WRITEOFF-WRITTEN.                          DC08CR21
+02015                                                                   DC08CR21
+02016      PERFORM 9100-READ-PREV-WRITEOFF-FILE.                        DC08CR21
+02017                                                                   DC08CR21
+02018      EJECT                                                        DC08CR21
+02019                                                                   DC08CR21
+02020  5200-WRITE-PREV-IBPLAN-RECORDS.                                  DC08CR21
+02021 ***************************************************************** DC08CR21
+02022 * 5200-WRITE-PREV-IBPLAN-RECORDS                                * DC08CR21
+02023 * THIS PARAGRAPH WRITES THE PREVIOUS IBPLAN RECORDS TO THE      * DC08CR21
+02024 * CURRENT MONTH TO DATE FILE (MTD).                             * DC08CR21
+02025 *                                                               * DC08CR21
+02026 * CALLED BY: 4000-END-OF-JOB                                    * DC08CR21
+02027 * CALLS    : 9200-READ-PREV-IBPLAN-FILE                         * DC08CR21
+02028 ***************************************************************** DC08CR21
+02029                                                                   DC08CR21
+02030      MOVE IBPLAN-ACCOUNT-NO OF IN-IBPLAN-REC TO                   DC08CR21
+02031          IBPLAN-ACCOUNT-NO OF OUT-MTDIBPLAN-REC.                  DC08CR21
+02032      MOVE IBPLAN-BILL-DT OF IN-IBPLAN-REC TO                      DC08CR21
+02033           IBPLAN-BILL-DT OF OUT-MTDIBPLAN-REC.                    DC08CR21
+02034      MOVE IBPLAN-BILL-DAY OF IN-IBPLAN-REC TO                     DC08CR21
+02035           IBPLAN-BILL-DAY OF OUT-MTDIBPLAN-REC.                   DC08CR21
+02036      MOVE IBPLAN-PREV-CYCLE-CD OF IN-IBPLAN-REC TO                DC08CR21
+02037          IBPLAN-PREV-CYCLE-CD OF OUT-MTDIBPLAN-REC.               DC08CR21
+02038      MOVE IBPLAN-BILL-TYPE-CD OF IN-IBPLAN-REC TO                 DC08CR21
+02039           IBPLAN-BILL-TYPE-CD OF OUT-MTDIBPLAN-REC.               DC08CR21
+02040      MOVE IBPLAN-INSTALL-BILL-PLAN-ID OF IN-IBPLAN-REC TO         DC08CR21
+02041          IBPLAN-INSTALL-BILL-PLAN-ID OF OUT-MTDIBPLAN-REC.        DC08CR21
+02042      MOVE IBPLAN-INSTALL-BILL-MONTHS OF IN-IBPLAN-REC TO          DC08CR21
+02043          IBPLAN-INSTALL-BILL-MONTHS OF OUT-MTDIBPLAN-REC.         DC08CR21
+02044      MOVE IBPLAN-PROVIDER-CD OF IN-IBPLAN-REC TO                  DC08CR21
+02045          IBPLAN-PROVIDER-CD OF OUT-MTDIBPLAN-REC.                 DC08CR21
+02046      MOVE IBPLAN-REV-ACCT-CD OF IN-IBPLAN-REC TO                  DC08CR21
+02047          IBPLAN-REV-ACCT-CD OF OUT-MTDIBPLAN-REC.                 DC08CR21
+02048      MOVE IBPLAN-DENIABILITY-IND OF IN-IBPLAN-REC TO              DC08CR21
+02049          IBPLAN-DENIABILITY-IND OF OUT-MTDIBPLAN-REC.             DC08CR21
+02050      MOVE IBPLAN-LOCAL-SVC-IND OF IN-IBPLAN-REC TO                DC08CR21
+02051          IBPLAN-LOCAL-SVC-IND OF OUT-MTDIBPLAN-REC.               DC08CR21
+02052      MOVE IBPLAN-INSTALL-BILL-CHRG-AMT OF IN-IBPLAN-REC TO        DC08CR21
+02053          IBPLAN-INSTALL-BILL-CHRG-AMT OF OUT-MTDIBPLAN-REC.       DC08CR21
+02054      MOVE IBPLAN-EARNING-ACCT OF IN-IBPLAN-REC TO                 DC08CR21
+02055          IBPLAN-EARNING-ACCT OF OUT-MTDIBPLAN-REC.                DC08CR21
+02056                                                                   DC08CR21
+02057      WRITE OUT-MTDIBPLAN-REC.                                     DC08CR21
+02058                                                                   DC08CR21
+02059      ADD 1 TO TOT-PREV-IBPLAN-WRITTEN.                            DC08CR21
+02060                                                                   DC08CR21
+02061      PERFORM 9200-READ-PREV-IBPLAN-FILE.                          DC08CR21
+02062                                                                   DC08CR21
+02063      EJECT                                                        DC08CR21
+02064                                                                   DC08CR21
+02065  5300-WRITE-PREV-CHARGE-RECORDS.                                  DC08CR21
+02066 ***************************************************************** DC08CR21
+02067 * 5300-WRITE-PREV-CHARGE-RECORDS                                * DC08CR21
+02068 * THIS PARAGRAPH WRITES THE PREVIOUS CHARGE RECORDS TO THE      * DC08CR21
+02069 * CURRENT MONTH TO DATE FILE (MTD).                             * DC08CR21
+02070 *                                                               * DC08CR21
+02071 * CALLED BY: 4000-END-OF-JOB                                    * DC08CR21
+02072 * CALLS    : 9300-READ-PREV-CHARGE-FILE                         * DC08CR21
+02073 ***************************************************************** DC08CR21
+02074                                                                   DC08CR21
+02075      MOVE CHARGE-ACCOUNT-NO OF IN-CHARGE-REC TO                   DC08CR21
+02076          CHARGE-ACCOUNT-NO OF OUT-MTDCHARGE-REC.                  DC08CR21
+02077      MOVE CHARGE-EARNING-ACCT OF IN-CHARGE-REC TO                 DC08CR21
+02078          CHARGE-EARNING-ACCT OF OUT-MTDCHARGE-REC.                DC08CR21
+02079      MOVE CHARGE-PREV-CYCLE-CD OF IN-CHARGE-REC TO                DC08CR21
+02080          CHARGE-PREV-CYCLE-CD OF OUT-MTDCHARGE-REC.               DC08CR21
+02081      MOVE CHARGE-BILL-TYPE-CD OF IN-CHARGE-REC TO                 DC08CR21
+02082           CHARGE-BILL-TYPE-CD OF OUT-MTDCHARGE-REC.               DC08CR21
+02083 ******  W01-0026 START ** 05-09-03  ***************************** DC08CR21
+02084      MOVE CHARGE-BILL-DATE OF IN-CHARGE-REC TO                    DC08CR21
+02085          CHARGE-BILL-DATE OF OUT-MTDCHARGE-REC.                   DC08CR21
+02086 ******  W01-0026  END  ** 05-09-03  ***************************** DC08CR21
+02087      MOVE CHARGE-PROVIDER-CD OF IN-CHARGE-REC TO                  DC08CR21
+02088          CHARGE-PROVIDER-CD OF OUT-MTDCHARGE-REC.                 DC08CR21
+02089      MOVE CHARGE-REV-ACCT-CD OF IN-CHARGE-REC TO                  DC08CR21
+02090          CHARGE-REV-ACCT-CD OF OUT-MTDCHARGE-REC.                 DC08CR21
+02091      MOVE CHARGE-DENIABILITY-IND OF IN-CHARGE-REC TO              DC08CR21
+02092          CHARGE-DENIABILITY-IND OF OUT-MTDCHARGE-REC.             DC08CR21
+02093      MOVE CHARGE-LOCAL-SVC-IND OF IN-CHARGE-REC TO                DC08CR21
+02094          CHARGE-LOCAL-SVC-IND OF OUT-MTDCHARGE-REC.               DC08CR21
+02095      MOVE CHARGE-BILL-CHRG-AMT OF IN-CHARGE-REC TO                DC08CR21
+02096          CHARGE-BILL-CHRG-AMT OF OUT-MTDCHARGE-REC.               DC08CR21
+02097                                                                   DC08CR21
+02098      WRITE OUT-MTDCHARGE-REC.                                     DC08CR21
+02099                                                                   DC08CR21
+02100      ADD 1 TO TOT-PREV-CHARGE-WRITTEN.                            DC08CR21
+02101                                                                   DC08CR21
+02102      PERFORM 9300-READ-PREV-CHARGE-FILE.                          DC08CR21
+02103                                                                   DC08CR21
+02104      EJECT                                                        DC08CR21
+02105                                                                   DC08CR21
+02106  5400-WRITE-PREV-IBCHARGE-RCDS.                                   DC08CR21
+02107 ***************************************************************** DC08CR21
+02108 * 5400-WRITE-PREV-IBCHARGE-RCDS                                 * DC08CR21
+02109 * THIS PARAGRAPH WRITES THE PREVIOUS IBCHARGE RECORDS TO THE    * DC08CR21
+02110 * CURRENT MONTH TO DATE FILE (MTD).                             * DC08CR21
+02111 *                                                               * DC08CR21
+02112 * CALLED BY: 4000-END-OF-JOB                                    * DC08CR21
+02113 * CALLS    : 9400-READ-PREV-IBCHARGE-FILE                       * DC08CR21
+02114 ***************************************************************** DC08CR21
+02115                                                                   DC08CR21
+02116      MOVE IBCHARGE-ACCOUNT-NO OF IN-IBCHARGE-REC TO               DC08CR21
+02117          IBCHARGE-ACCOUNT-NO OF OUT-MTDIBCHARGE-REC.              DC08CR21
+02118      MOVE IBCHARGE-PREV-CYCLE-CD OF IN-IBCHARGE-REC TO            DC08CR21
+02119          IBCHARGE-PREV-CYCLE-CD OF OUT-MTDIBCHARGE-REC.           DC08CR21
+02120      MOVE IBCHARGE-BILL-TYPE-CD OF IN-IBCHARGE-REC TO             DC08CR21
+02121           IBCHARGE-BILL-TYPE-CD OF OUT-MTDIBCHARGE-REC.           DC08CR21
+02122      MOVE IBCHARGE-BILL-DT OF IN-IBCHARGE-REC TO                  DC08CR21
+02123          IBCHARGE-BILL-DT OF OUT-MTDIBCHARGE-REC.                 DC08CR21
+02124      MOVE IBCHARGE-BILL-DAY OF IN-IBCHARGE-REC TO                 DC08CR21
+02125           IBCHARGE-BILL-DAY OF OUT-MTDIBCHARGE-REC.               DC08CR21
+02126      MOVE IBCHARGE-PROVIDER-CD OF IN-IBCHARGE-REC TO              DC08CR21
+02127          IBCHARGE-PROVIDER-CD OF OUT-MTDIBCHARGE-REC.             DC08CR21
+02128      MOVE IBCHARGE-REV-ACCT-CD OF IN-IBCHARGE-REC TO              DC08CR21
+02129          IBCHARGE-REV-ACCT-CD OF OUT-MTDIBCHARGE-REC.             DC08CR21
+02130      MOVE IBCHARGE-DENIABILITY-IND OF IN-IBCHARGE-REC TO          DC08CR21
+02131          IBCHARGE-DENIABILITY-IND OF OUT-MTDIBCHARGE-REC.         DC08CR21
+02132      MOVE IBCHARGE-INSTALL-BILL-PLAN-ID OF IN-IBCHARGE-REC TO     DC08CR21
+02133          IBCHARGE-INSTALL-BILL-PLAN-ID OF OUT-MTDIBCHARGE-REC.    DC08CR21
+02134      MOVE IBCHARGE-INSTALLMENT-NO OF IN-IBCHARGE-REC TO           DC08CR21
+02135          IBCHARGE-INSTALLMENT-NO OF OUT-MTDIBCHARGE-REC.          DC08CR21
+02136      MOVE IBCHARGE-INSTALL-BILL-AMT OF IN-IBCHARGE-REC TO         DC08CR21
+02137          IBCHARGE-INSTALL-BILL-AMT OF OUT-MTDIBCHARGE-REC.        DC08CR21
+02138                                                                   DC08CR21
+02139      WRITE OUT-MTDIBCHARGE-REC.                                   DC08CR21
+02140                                                                   DC08CR21
+02141      ADD 1 TO TOT-PREV-IBCHARGE-WRITTEN.                          DC08CR21
+02142                                                                   DC08CR21
+02143      PERFORM 9400-READ-PREV-IBCHARGE-FILE.                        DC08CR21
+02144                                                                   DC08CR21
+02145      EJECT                                                        DC08CR21
+02146                                                                   DC08CR21
+02147  5500-WRITE-PREV-CREDIT-RECORDS.                                  DC08CR21
+02148 ***************************************************************** DC08CR21
+02149 * 5500-WRITE-PREV-CREDIT-RECORDS                                * DC08CR21
+02150 * THIS PARAGRAPH WRITES THE PREVIOUS CREDIT RECORDS TO THE      * DC08CR21
+02151 * CURRENT MONTH TO DATE FILE (MTD).                             * DC08CR21
+02152 *                                                               * DC08CR21
+02153 * CALLED BY: 4000-END-OF-JOB                                    * DC08CR21
+02154 * CALLS    : 9500-READ-PREV-CREDIT-FILE                         * DC08CR21
+02155 ***************************************************************** DC08CR21
+02156                                                                   DC08CR21
+02157      MOVE CREDIT-ACCOUNT-NO OF IN-CREDIT-REC TO                   DC08CR21
+02158          CREDIT-ACCOUNT-NO OF OUT-MTDCREDIT-REC.                  DC08CR21
+02159      MOVE CREDIT-PREV-CYCLE-CD OF IN-CREDIT-REC TO                DC08CR21
+02160          CREDIT-PREV-CYCLE-CD OF OUT-MTDCREDIT-REC.               DC08CR21
+02161      MOVE CREDIT-BILL-TYPE-CD OF IN-CREDIT-REC TO                 DC08CR21
+02162           CREDIT-BILL-TYPE-CD OF OUT-MTDCREDIT-REC.               DC08CR21
+02163      MOVE CREDIT-BILL-DT OF IN-CREDIT-REC TO                      DC08CR21
+02164          CREDIT-BILL-DT OF OUT-MTDCREDIT-REC.                     DC08CR21
+02165      MOVE CREDIT-BILL-DAY OF IN-CREDIT-REC TO                     DC08CR21
+02166           CREDIT-BILL-DAY OF OUT-MTDCREDIT-REC.                   DC08CR21
+02167      MOVE CREDIT-PROVIDER-CD OF IN-CREDIT-REC TO                  DC08CR21
+02168          CREDIT-PROVIDER-CD OF OUT-MTDCREDIT-REC.                 DC08CR21
+02169      MOVE CREDIT-REV-ACCT-CD OF IN-CREDIT-REC TO                  DC08CR21
+02170          CREDIT-REV-ACCT-CD OF OUT-MTDCREDIT-REC.                 DC08CR21
+02171      MOVE CREDIT-DENIABILITY-IND OF IN-CREDIT-REC TO              DC08CR21
+02172          CREDIT-DENIABILITY-IND OF OUT-MTDCREDIT-REC.             DC08CR21
+02173      MOVE CREDIT-LOCAL-SVC-IND OF IN-CREDIT-REC TO                DC08CR21
+02174          CREDIT-LOCAL-SVC-IND OF OUT-MTDCREDIT-REC.               DC08CR21
+02175      MOVE CREDIT-BILL-CREDIT-AMT OF IN-CREDIT-REC TO              DC08CR21
+02176          CREDIT-BILL-CREDIT-AMT OF OUT-MTDCREDIT-REC.             DC08CR21
+02177      MOVE CREDIT-EARNING-ACCT OF IN-CREDIT-REC TO                 DC08CR21
+02178          CREDIT-EARNING-ACCT OF OUT-MTDCREDIT-REC.                DC08CR21
+02179                                                                   DC08CR21
+02180      WRITE OUT-MTDCREDIT-REC.                                     DC08CR21
+02181                                                                   DC08CR21
+02182      ADD 1 TO TOT-PREV-CREDIT-WRITTEN.                            DC08CR21
+02183                                                                   DC08CR21
+02184      PERFORM 9500-READ-PREV-CREDIT-FILE.                          DC08CR21
+02185                                                                   DC08CR21
+02186      EJECT                                                        DC08CR21
+02187                                                                   DC08CR21
+02188  9000-READ-PREV-ARACCT-FILE.                                      DC08CR21
+02189 ***************************************************************** DC08CR21
+02190 * 9000-READ-PREV-ARACCT-FILE.                                   * DC08CR21
+02191 * THIS PARAGRAPH READS THE PREVIOUS ARACCT FILE.                * DC08CR21
+02192 *                                                               * DC08CR21
+02193 * CALLED BY: 1000-INITIALIZE                                    * DC08CR21
+02194 *            4000-END-OF-JOB                                    * DC08CR21
+02195 *            5000-WRITE-PREV-ARACCT-RCDS                        * DC08CR21
+02196 ***************************************************************** DC08CR21
+02197                                                                   DC08CR21
+02198      READ IN-ARACCT-FILE AT END                                   DC08CR21
+02199           MOVE 'Y' TO INPUT-ARACCT-EOF-IND.                       DC08CR21
+02200                                                                   DC08CR21
+02201      EJECT                                                        DC08CR21
+02202                                                                   DC08CR21
+02203  9100-READ-PREV-WRITEOFF-FILE.                                    DC08CR21
+02204 ***************************************************************** DC08CR21
+02205 * 9100-READ-PREV-WRITEOFF-FILE.                                 * DC08CR21
+02206 * THIS PARAGRAPH READS THE PREVIOUS WRITEOFF FILE.              * DC08CR21
+02207 *                                                               * DC08CR21
+02208 * CALLED BY: 1000-INITIALIZE                                    * DC08CR21
+02209 *            4000-END-OF-JOB                                    * DC08CR21
+02210 *            5100-WRITE-PREV-WRITEOFF-RCDS                      * DC08CR21
+02211 ***************************************************************** DC08CR21
+02212                                                                   DC08CR21
+02213      READ IN-WRITEOFF-FILE AT END                                 DC08CR21
+02214           MOVE 'Y' TO INPUT-WRITEOFF-EOF-IND.                     DC08CR21
+02215                                                                   DC08CR21
+02216      EJECT                                                        DC08CR21
+02217                                                                   DC08CR21
+02218  9200-READ-PREV-IBPLAN-FILE.                                      DC08CR21
+02219 ***************************************************************** DC08CR21
+02220 * 9200-READ-PREV-IBPLAN-FILE.                                   * DC08CR21
+02221 * THIS PARAGRAPH READS THE PREVIOUS IBPLAN FILE.                * DC08CR21
+02222 *                                                               * DC08CR21
+02223 * CALLED BY: 1000-INITIALIZE                                    * DC08CR21
+02224 *            4000-END-OF-JOB                                    * DC08CR21
+02225 *            5200-WRITE-PREV-IBPLAN-RECORDS                     * DC08CR21
+02226 ***************************************************************** DC08CR21
+02227                                                                   DC08CR21
+02228      READ IN-IBPLAN-FILE AT END                                   DC08CR21
+02229           MOVE 'Y' TO INPUT-IBPLAN-EOF-IND.                       DC08CR21
+02230                                                                   DC08CR21
+02231      EJECT                                                        DC08CR21
+02232                                                                   DC08CR21
+02233  9300-READ-PREV-CHARGE-FILE.                                      DC08CR21
+02234 ***************************************************************** DC08CR21
+02235 * 9300-READ-PREV-CHARGE-FILE.                                   * DC08CR21
+02236 * THIS PARAGRAPH READS THE PREVIOUS CHARGE FILE.                * DC08CR21
+02237 *                                                               * DC08CR21
+02238 * CALLED BY: 1000-INITIALIZE                                    * DC08CR21
+02239 *            4000-END-OF-JOB                                    * DC08CR21
+02240 *            5300-WRITE-PREV-CHARGE-RECORDS                     * DC08CR21
+02241 ***************************************************************** DC08CR21
+02242                                                                   DC08CR21
+02243      READ IN-CHARGE-FILE AT END                                   DC08CR21
+02244           MOVE 'Y' TO INPUT-CHARGE-EOF-IND.                       DC08CR21
+02245                                                                   DC08CR21
+02246      EJECT                                                        DC08CR21
+02247                                                                   DC08CR21
+02248  9400-READ-PREV-IBCHARGE-FILE.                                    DC08CR21
+02249 ***************************************************************** DC08CR21
+02250 * 9400-READ-PREV-IBCHARGE-FILE.                                 * DC08CR21
+02251 * THIS PARAGRAPH READS THE PREVIOUS IBCHARGE FILE.              * DC08CR21
+02252 *                                                               * DC08CR21
+02253 * CALLED BY: 1000-INITIALIZE                                    * DC08CR21
+02254 *            4000-END-OF-JOB                                    * DC08CR21
+02255 *            5400-WRITE-PREV-IBCHARGE-RCDS                      * DC08CR21
+02256 ***************************************************************** DC08CR21
+02257                                                                   DC08CR21
+02258      READ IN-IBCHARGE-FILE AT END                                 DC08CR21
+02259           MOVE 'Y' TO INPUT-IBCHARGE-EOF-IND.                     DC08CR21
+02260                                                                   DC08CR21
+02261      EJECT                                                        DC08CR21
+02262                                                                   DC08CR21
+02263  9500-READ-PREV-CREDIT-FILE.                                      DC08CR21
+02264 ***************************************************************** DC08CR21
+02265 * 9500-READ-PREV-CREDIT-FILE.                                   * DC08CR21
+02266 * THIS PARAGRAPH READS THE PREVIOUS CREDIT FILE.                * DC08CR21
+02267 *                                                               * DC08CR21
+02268 * CALLED BY: 1000-INITIALIZE                                    * DC08CR21
+02269 *            4000-END-OF-JOB                                    * DC08CR21
+02270 *            5500-WRITE-PREV-CREDIT-RECORDS                     * DC08CR21
+02271 ***************************************************************** DC08CR21
+02272                                                                   DC08CR21
+02273      READ IN-CREDIT-FILE AT END                                   DC08CR21
+02274           MOVE 'Y' TO INPUT-CREDIT-EOF-IND.                       DC08CR21
+02275                                                                   DC08CR21
+02276      EJECT                                                        DC08CR21
+02277                                                                   DC08CR21
+02278  9600-READ-AR-FILE.                                               DC08CR21
+02279 ***************************************************************** DC08CR21
+02280 * 9600-READ-AR-FILE.                                            * DC08CR21
+02281 * THIS PARAGRAPH READS THE ACCOUNTS RECEIVABLE CHARGES INPUT    * DC08CR21
+02282 * FILE.                                                         * DC08CR21
+02283 *                                                               * DC08CR21
+02284 * CALLED BY: 1000-INITIALIZE                                    * DC08CR21
+02285 *            3000-PROCESS-AR-RECORDS                            * DC08CR21
+02286 ***************************************************************** DC08CR21
+02287                                                                   DC08CR21
+02288      READ IN-AR-FILE AT END                                       DC08CR21
+02289           MOVE 'Y' TO INPUT-AR-EOF-IND.                           DC08CR21
+02290                                                                   DC08CR21
+02291      MOVE HDTL-RECORD-NUM TO AR-MY-REC-NUM.                       DC08CR21
+02292                                                                   DC08CR21
+02293      IF NOT INPUT-AR-EOF                                          DC08CR21
+02294        ADD 1 TO TOT-AR-RECS-READ                                  DC08CR21
+02295      END-IF.                                                      DC08CR21
+02296                                                                   DC08CR21

@@ -1,0 +1,736 @@
+                                                                        03/26/04
+                                                                        DC08J152
+                                                                           LV036
+00001  IDENTIFICATION DIVISION.                                         08/29/02
+00002                                                                           
+00003  PROGRAM-ID.       DC08J152.                                         LV023
+00004                                                                           
+00005  INSTALLATION.     BST.                                                   
+00006                                                                           
+00007  DATE-WRITTEN.     MARCH 2004.                                            
+00008                                                                           
+00009  DATE-COMPILED.                                                           
+00010                                                                           
+00011 *REMARKS.                                                                 
+00012 *                                                                         
+00013 * PROGRAM FUNCTION:                                                       
+00012 *                                                                         
+00014 *    THIS PROGRAM READS A FILE OF EXPORTED RECORDS FROM TEMPORARY         
+00015 *    TABLE ICSMABS.FSP_TMP1_AUDIT_DETAIL CONTAINING SUMMED FSP            
+00016 *    CREDIT AMOUNTS. THESE AMOUNTS ARE APPLIED TO ROWS IN TABLE           
+      *    ICSMABSR.SLA_AUDIT_DETAIL BASED ON MATCHING FIELDS BILL_DATE,        
+00021 *    BAN, AND CIRCUIT. AMOUNTS ARE ALLOCATED BASED ON PERCENT TO          
+      *    TOTAL OF TOTAL REVENUE.                                              
+00021 *                                                                         
+00022 *    THIS PROGRAM WAS WRITTEN IN MARCH 2004 AS PART OF WORK               
+00023 *    REQUEST 0401221-E.                                                   
+00024 *                                                                         
+00025 *    USER ABEND CODES FOLLOW:                                             
+00026 *    3501 - TERADATA CALL ERROR                                           
+00024 *                                                                         
+00025 *    USER RETURN CODES FOLLOW:                                            
+00026 *    3502 - TABLE OVERFLOW                                                
+00031 *                                                                         
+00032 * CALLS:                                                                  
+00033 *    SN01AAB  - STD. ABEND ROUTINE                                        
+00033 *    TERADATA                                                             
+00034 *                                                                         
+00035 *                                                                         
+00036 * REVISIONS:                                                              
+00040 *                                                                         
+00040 * 03/04 MW INITIAL CREATION.                                              
+00041  EJECT                                                                    
+00043                                                                           
+00042  ENVIRONMENT DIVISION.                                                    
+00043                                                                           
+00044                                                                           
+00045  CONFIGURATION SECTION.                                                   
+00046                                                                           
+00047  SOURCE-COMPUTER.  IBM-370.                                               
+00048  OBJECT-COMPUTER.  IBM-370.                                               
+00049                                                                           
+00050                                                                           
+00051  INPUT-OUTPUT SECTION.                                                    
+00052                                                                           
+00053  FILE-CONTROL.                                                            
+00054                                                                           
+00055      SELECT IN-FSPXPORT-FILE  ASSIGN TO UT-S-INFILE1.                     
+00057  EJECT                                                                    
+00059                                                                           
+00058  DATA DIVISION.                                                           
+00059                                                                           
+00060                                                                           
+00061  FILE SECTION.                                                            
+00062                                                                           
+00064                                                                           
+00065  FD  IN-FSPXPORT-FILE                                                     
+00066      RECORDING MODE F                                                     
+00067      RECORD CONTAINS 78 CHARACTERS                                        
+00068      BLOCK CONTAINS 0 RECORDS                                             
+00069      LABEL RECORDS ARE STANDARD                                           
+00070      DATA RECORD IS IN-FSPXPORT-RECORD.                                   
+00071                                                                           
+00072  01  IN-FSPXPORT-RECORD       PIC X(78).                                  
+00083  EJECT                                                                    
+00059                                                                           
+00084  WORKING-STORAGE SECTION.                                                 
+00085                                                                           
+00086 *****************************************************************         
+00087 *                        WORK AREAS                             *         
+00088 *****************************************************************         
+00089                                                                           
+00090  01  FILLER                             PIC X(40) VALUE                   
+00091      'WORKING STORAGE FOR DC08J152 BEGINS HERE'.                          
+00092                                                                           
+00093  01  SN01AAB                            PIC X(8)  VALUE                   
+00094                                                   'SN01AAB '.             
+00115                                                                           
+00116  01  USER-ABEND-CODE                    PIC S9(9) VALUE ZERO              
+00117                                                   COMP SYNC.              
+00095                                                                           
+00096  01  PPRTEXT                            PIC X(7)  VALUE                   
+00097                                                   'PPRTEXT'.              
+00098  01  LOGON-STRING.                                                        
+00099      49  FILLER                         PIC S9(4) COMP                    
+00100                                                   VALUE +0007.            
+00101      49  FILLER                         PIC X(7)  VALUE 'ICSLOAD'.        
+00102                                                                           
+00103  01  ERROR-MSG.                                                           
+00104      49  FILLER                         PIC S9(4) COMP                    
+00105                                                   VALUE ZERO.             
+00106      49  ERROR-TXT                      PIC X(255)                        
+00107                                                   VALUE SPACES.           
+00108                                                                           
+00109  01  ERROR-CODE                         PIC S9(9) COMP                    
+00110                                                   VALUE ZERO.             
+00111  01  MAX-LENGTH                         PIC S9(4) COMP                    
+00112                                                   VALUE +255.             
+00113  01  OUT-CODE                           PIC -(15)9.                       
+00114  01  REQUEST-TYPE                       PIC X(16) VALUE SPACES.           
+00059                                                                           
+00083  EJECT                                                                    
+00059                                                                           
+00119  01  INPUT-FILE1-IND                    PIC X     VALUE 'N'.              
+00120      88  END-INPUT-FILE1                          VALUE 'Y'.              
+00115                                                                           
+00119  01  END-AUDIT-DETAILS-IND              PIC X     VALUE 'N'.              
+00120      88  END-AUDIT-DETAILS                        VALUE 'Y'.              
+00124                                                                           
+00125  01  WS-INPUT-RECORD-COUNT              PIC 9(9)  VALUE ZERO.             
+00125  01  WS-UNMATCHED-RECORD-COUNT          PIC 9(9)  VALUE ZERO.             
+00125  01  WS-SINGLE-MATCH-RECORD-COUNT       PIC 9(9)  VALUE ZERO.             
+00125  01  WS-MULTIPLE-MATCH-RECORD-COUNT     PIC 9(9)  VALUE ZERO.             
+                                                                                
+00128  01  FILLER.                                                              
+00128      05  WS-ZERO                        PIC S9(9)    VALUE ZERO           
+                                                           COMP-3.              
+                                                                                
+00128  01  WS-DIFFERENCE                      PIC S9(9)V99 VALUE ZERO           
+                                                           COMP-3.              
+00124                                                                           
+00125  01  WS-DISPLAY-IDX                     PIC 9(9)  VALUE ZERO.             
+00124                                                                           
+00125  01  WS-FETCH-COUNT                     PIC 9(9)  VALUE ZERO.             
+                                                                                
+00128  01  WS-FETCH-ACCUM-REVENUE             PIC S9(9)V99 VALUE ZERO           
+                                                           COMP-3.              
+                                                                                
+00128  01  WS-TOTAL-PCT                       PIC S9V99    VALUE ZERO           
+                                                           COMP-3.              
+                                                                                
+00128  01  WS-TOTAL-ALLOCATED                 PIC S9(8)V99 VALUE ZERO           
+                                                           COMP-3.              
+                                                                                
+00128  01  WS-FETCH-TABLE.                                                      
+           05  WS-TBL-ENTRIES                 OCCURS 50 TIMES                   
+                                              INDEXED BY IDX1, IDX2.            
+               10  WS-TBL-ACADC-BILL-DATE     PIC X(8).                         
+               10  WS-TBL-BAN                 PIC X(10).                        
+               10  WS-TBL-CIRCUIT             PIC X(20).                        
+               10  WS-TBL-TOTAL-REVENUE       PIC S9(8)V99 COMP-3.              
+               10  WS-TBL-PCT-TO-TOTAL        PIC S9V99    COMP-3.              
+               10  WS-TBL-FSP-CREDIT          PIC S9(8)V99 COMP-3.              
+               10  WS-TBL-TAR-CODE            PIC X(6).                         
+                                                                                
+00150  01  WS-HOLD-TBL-VALUES.                                                  
+00151      05  WS-HOLD-BILL-DATE-UNF.                                           
+               10  WS-HOLD-BILL-DATE-UNF-MM   PIC XX    VALUE SPACES.           
+               10  FILLER                     PIC X     VALUE SPACES.           
+               10  WS-HOLD-BILL-DATE-UNF-DD   PIC XX    VALUE SPACES.           
+               10  FILLER                     PIC X     VALUE SPACES.           
+               10  WS-HOLD-BILL-DATE-UNF-YY   PIC XX    VALUE SPACES.           
+                                                                                
+00151      05  WS-HOLD-BILL-DATE-FORMATTED.                                     
+00151          10  FILLER                     PIC XX    VALUE '20'.             
+00151          10  WS-HOLD-BILL-DATE-YY       PIC XX    VALUE SPACES.           
+00151          10  WS-HOLD-BILL-DATE-MM       PIC XX    VALUE SPACES.           
+00151          10  WS-HOLD-BILL-DATE-DD       PIC XX    VALUE SPACES.           
+                                                                                
+00151      05  WS-HOLD-ACADC-BILL-DATE        PIC X(8)  VALUE SPACES.           
+00151      05  WS-HOLD-BAN                    PIC X(10) VALUE SPACES.           
+00151      05  WS-HOLD-CIRCUIT                PIC X(20) VALUE SPACES.           
+00151      05  WS-HOLD-TAR-CODE               PIC X(6)  VALUE SPACES.           
+00151      05  WS-HOLD-FSP-CREDIT             PIC S9(8)V99 COMP-3               
+                                                        VALUE ZERO.             
+                                                                                
+00150  01  CUR-TIME.                                                            
+00151      05  CUR-HOUR                       PIC 99    VALUE ZERO.             
+00152      05  CUR-MINUTE                     PIC 99    VALUE ZERO.             
+00153      05  CUR-SECOND                     PIC 99    VALUE ZERO.             
+00154      05  CUR-HUNDRED                    PIC 99    VALUE ZERO.             
+00155                                                                           
+00156  01  FORMAT-TIME.                                                         
+00157      05  CUR-HOUR                       PIC 99    VALUE ZERO.             
+00158      05  FILLER                         PIC X     VALUE ':'.              
+00159      05  CUR-MINUTE                     PIC 99    VALUE ZERO.             
+00160      05  FILLER                         PIC X     VALUE ':'.              
+00161      05  CUR-SECOND                     PIC 99    VALUE ZERO.             
+00162      05  FILLER                         PIC X     VALUE ':'.              
+00163      05  CUR-HUNDRED                    PIC 99    VALUE ZERO.             
+00164                                                                           
+00165  01  RUN-TIME.                                                            
+00166      05  IN-TIME-HH                     PIC 99    VALUE ZERO.             
+00167      05  IN-TIME-MM                     PIC 99    VALUE ZERO.             
+00168      05  IN-TIME-SS                     PIC 99    VALUE ZERO.             
+00169                                                                           
+00170  01  RUN-DATE.                                                            
+00171      05  IN-YEAR                        PIC 99    VALUE ZERO.             
+00172      05  IN-MONTH                       PIC 99    VALUE ZERO.             
+00173      05  IN-DAY                         PIC 99    VALUE ZERO.             
+00169                                                                           
+00170  01  PROCESS-DATE.                                                        
+00171      05  PROCESS-YEAR-CENTURY           PIC 99    VALUE 20.               
+00172      05  REFORMAT-RUN-DATE.                                               
+00172          10  PROCESS-DATE-YY            PIC 9(2)  VALUE ZERO.             
+00172          10  PROCESS-DATE-MM            PIC 9(2)  VALUE ZERO.             
+00172          10  PROCESS-DATE-DD            PIC 9(2)  VALUE ZERO.             
+00174  EJECT                                                                    
+                                                                                
+00178 *****************************************************************         
+00179 *    INPUT FSPXPORT RECORD LAYOUT                               *         
+00180 *****************************************************************         
+00169                                                                           
+00175  01  WS-FSP-RECORD.                                                       
+           05  WS-FSP-BILL-DATE               PIC X(08)  VALUE SPACES.          
+00176      05  WS-FSP-BAN-1-13.                                               6A
+00176          10  WS-FSP-BAN                 PIC X(10)  VALUE SPACES.        6A
+00176          10  FILLER                     PIC X(03)  VALUE SPACES.        6A
+00176      05  WS-FSP-USOC-REV                PIC S9(9)V99 COMP-3             6A
+                                                         VALUE ZERO.            
+00176      05  WS-FSP-CIRCUIT-1-45.                                           6A
+00176          10  WS-FSP-CIRCUIT             PIC X(20)  VALUE SPACES.        6A
+00176          10  FILLER                     PIC X(25)  VALUE SPACES.        6A
+00176      05  WS-FSP-CREDIT                  PIC S9(9)V99 COMP-3             6A
+                                                         VALUE ZERO.            
+00174  EJECT                                                                    
+                                                                                
+00178 *****************************************************************         
+00179 *   TABLE HOST VARIABLES                                        *         
+00180 *****************************************************************         
+00181  01  AUDIT-TABLE-FIELDS.                                                  
+           05  AUDIT-TABLE-BILL-DATE          PIC X(08)  VALUE SPACES.          
+00176      05  AUDIT-TABLE-BAN                PIC X(10)  VALUE SPACES.        6A
+00176      05  AUDIT-TABLE-CIRCUIT            PIC X(20)  VALUE SPACES.          
+00176      05  AUDIT-TABLE-TOTAL-REVENUE      PIC S9(8)V99 VALUE ZERO           
+                                                           COMP-3.              
+00176      05  AUDIT-TABLE-TAR-CODE           PIC X(06)  VALUE SPACES.          
+                                                                                
+                                                                                
+00176      05  AUDIT-TABLE-COUNT              PIC S9(9)  VALUE ZERO             
+                                                           COMP-3.              
+00209  EJECT                                                                    
+                                                                                
+00178 *****************************************************************         
+00179 *    DECLARE CURSOR                                             *         
+00180 *****************************************************************         
+00210      EXEC SQL                                                             
+             DECLARE AUDCSR CURSOR FOR                                          
+                SELECT ACADC_BILL_DATE,                                         
+                       BAN,                                                     
+                       CIRCUIT,                                                 
+                       TOTAL_REVENUE,                                           
+                       TAR_CODE                                                 
+                FROM ICSMABSR.SLA_AUDIT_DETAIL                                  
+                WHERE ACADC_BILL_DATE = :WS-FSP-BILL-DATE                       
+                  AND BAN             = :WS-FSP-BAN                             
+                  AND CIRCUIT         = :WS-FSP-CIRCUIT                         
+00212      END-EXEC.                                                            
+                                                                                
+00209  EJECT                                                                    
+                                                                                
+00210      EXEC SQL                                                             
+00211         INCLUDE SQLCA                                                     
+00212      END-EXEC.                                                            
+00213  EJECT                                                                    
+                                                                                
+00214  PROCEDURE DIVISION.                                                      
+00215                                                                           
+00216                                                                           
+00217 *****************************************************************         
+00218 *                                                               *         
+00219 *                     0000-MAINLINE                             *         
+00220 *                                                               *         
+00221 *****************************************************************         
+00222                                                                           
+00223  0000-MAINLINE.                                                           
+00225                                                                           
+00226      ACCEPT RUN-DATE FROM DATE.                                           
+00227      ACCEPT RUN-TIME FROM TIME.                                           
+00225                                                                           
+00291      MOVE RUN-DATE TO REFORMAT-RUN-DATE.                                  
+00225                                                                           
+00291      INITIALIZE WS-FETCH-TABLE.                                           
+00225                                                                           
+00291      PERFORM 0030-TERADATA-LOGON.                                         
+00228                                                                           
+00229      OPEN INPUT IN-FSPXPORT-FILE.                                         
+00233                                                                           
+00234      READ IN-FSPXPORT-FILE INTO WS-FSP-RECORD                             
+00235         AT END                                                            
+00236            MOVE 'Y' TO INPUT-FILE1-IND.                                   
+00237                                                                           
+00238      IF NOT END-INPUT-FILE1                                               
+              ADD 1 TO WS-INPUT-RECORD-COUNT                                    
+                                                                                
+00240         PERFORM 1000-PROCESS-INPUT                                        
+00241            UNTIL END-INPUT-FILE1                                          
+                                                                                
+           ELSE                                                                 
+              DISPLAY 'INPUT FILE OF FSP CREDIT INFO EMPTY'                     
+00242      END-IF.                                                              
+00228                                                                           
+00217 *****************************************************************         
+00228                                                                           
+00244      DISPLAY '************************************************'.          
+00244      DISPLAY '***  RECORD COUNTS FROM PROCESSING:  ***********'.          
+00245      DISPLAY 'INPUT FSP CREDIT RECORD COUNT = '.                          
+00245      DISPLAY WS-INPUT-RECORD-COUNT.                                       
+00247      DISPLAY '************************************************'.          
+00245      DISPLAY 'UNMATCHED FSP CREDIT RECORD COUNT = '.                      
+00245      DISPLAY WS-UNMATCHED-RECORD-COUNT.                                   
+00247      DISPLAY '************************************************'.          
+00245      DISPLAY 'SINGLE MATCH FSP CREDIT RECORD COUNT = '.                   
+00245      DISPLAY WS-SINGLE-MATCH-RECORD-COUNT.                                
+00247      DISPLAY '************************************************'.          
+00245      DISPLAY 'MULTIPLE MATCH FSP CREDIT RECORD COUNT = '.                 
+00245      DISPLAY WS-MULTIPLE-MATCH-RECORD-COUNT.                              
+00247      DISPLAY '************************************************'.          
+00277                                                                           
+00278      PERFORM 0040-TERADATA-LOGOFF.                                        
+00277                                                                           
+00229      CLOSE IN-FSPXPORT-FILE.                                              
+00277                                                                           
+00281      GOBACK.                                                              
+00320  EJECT                                                                    
+                                                                                
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0010-READ-FSPXPORT                          *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0010-READ-FSPXPORT.                                                      
+00352                                                                           
+00234      READ IN-FSPXPORT-FILE INTO WS-FSP-RECORD                             
+00235         AT END                                                            
+00236            MOVE 'Y' TO INPUT-FILE1-IND.                                   
+00352                                                                           
+00238      IF NOT END-INPUT-FILE1                                               
+              ADD 1 TO WS-INPUT-RECORD-COUNT                                    
+           END-IF.                                                              
+00320  EJECT                                                                    
+00283 *****************************************************************         
+00284 *                                                               *         
+00285 *                   0030-TERADATA-LOGON                         *         
+00286 *                                                               *         
+00287 *****************************************************************         
+00288                                                                           
+00289  0030-TERADATA-LOGON.                                                     
+00290                                                                           
+00291      MOVE 'LOGON' TO REQUEST-TYPE.                                        
+00292                                                                           
+00293      EXEC SQL                                                             
+00294           LOGON :LOGON-STRING                                             
+00295      END-EXEC.                                                            
+00296                                                                           
+00297      PERFORM C990-ERROR-CHECK.                                            
+00298                                                                           
+00299      PERFORM C980-FORMAT-CUR-TIME.                                        
+00300      DISPLAY FORMAT-TIME, ' LOGON TERADATA'.                              
+00320  EJECT                                                                    
+00301                                                                         80
+00302 *****************************************************************         
+00303 *                                                               *         
+00304 *                   0040-TERADATA-LOGOFF                        *         
+00305 *                                                               *         
+00306 *****************************************************************         
+00307                                                                           
+00308  0040-TERADATA-LOGOFF.                                                    
+00309                                                                           
+00310      MOVE 'LOGOFF' TO REQUEST-TYPE.                                       
+00311                                                                           
+00312      EXEC SQL                                                             
+00313           LOGOFF                                                          
+00314      END-EXEC.                                                            
+00315                                                                           
+00316      PERFORM C990-ERROR-CHECK.                                            
+00317                                                                           
+00318      PERFORM C980-FORMAT-CUR-TIME.                                        
+00319      DISPLAY FORMAT-TIME, ' LOGOFF TERADATA'.                             
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   1000-PROCESS-INPUT                          *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  1000-PROCESS-INPUT.                                                      
+00328                                                                           
+00329      PERFORM 1100-QUERY-SLA-TABLE.                                        
+00328                                                                           
+00329      PERFORM 0010-READ-FSPXPORT.                                          
+00352                                                                           
+00374  EJECT                                                                    
+00315                                                                           
+00375 *****************************************************************         
+00376 *                                                               *         
+00377 *                   1100-QUERY-SLA-TABLE                        *         
+00378 *                                                               *         
+00379 *****************************************************************         
+00380                                                                           
+00381  1100-QUERY-SLA-TABLE.                                                    
+00374                                                                           
+00355      MOVE 'COUNT QUERY' TO REQUEST-TYPE.                                  
+00356                                                                           
+00357      EXEC SQL                                                             
+00358           SELECT COUNT(*)                                                 
+00358           FROM ICSMABSR.SLA_AUDIT_DETAIL                                  
+                INTO :AUDIT-TABLE-COUNT                                         
+                WHERE ICSMABSR.SLA_AUDIT_DETAIL.ACADC_BILL_DATE =               
+                      :WS-FSP-BILL-DATE                                         
+                AND                                                             
+                      ICSMABSR.SLA_AUDIT_DETAIL.BAN =                           
+                      :WS-FSP-BAN                                               
+                AND                                                             
+                      ICSMABSR.SLA_AUDIT_DETAIL.CIRCUIT =                       
+                      :WS-FSP-CIRCUIT                                           
+00362      END-EXEC.                                                            
+00363                                                                           
+00364      PERFORM C990-ERROR-CHECK.                                            
+00363                                                                           
+00364      IF SQLCODE = 0                                                       
+              IF AUDIT-TABLE-COUNT = 0                                          
+                 ADD 1 TO WS-UNMATCHED-RECORD-COUNT                             
+              ELSE                                                              
+              IF AUDIT-TABLE-COUNT = 1                                          
+                 ADD 1 TO WS-SINGLE-MATCH-RECORD-COUNT                          
+                 PERFORM 1110-UPDATE-AUDIT-1                                    
+              ELSE                                                              
+              IF AUDIT-TABLE-COUNT > 1                                          
+                 ADD 1 TO WS-MULTIPLE-MATCH-RECORD-COUNT                        
+00291            INITIALIZE WS-FETCH-TABLE                                      
+                 SET IDX1, IDX2 TO 1                                            
+                 PERFORM 1120-FETCH-MATCHING-DETAILS                            
+              END-IF                                                            
+              END-IF                                                            
+              END-IF                                                            
+           END-IF.                                                              
+00344  EJECT                                                                    
+00315                                                                           
+00375 *****************************************************************         
+00376 *                                                               *         
+00377 *                   1110-UPDATE-AUDIT-1                         *         
+00378 *                                                               *         
+00379 *****************************************************************         
+00380                                                                           
+00381  1110-UPDATE-AUDIT-1.                                                     
+00374                                                                           
+00355      MOVE 'UPDATE SLA 1 ' TO REQUEST-TYPE.                                
+00356                                                                           
+00357      EXEC SQL                                                             
+00358           UPDATE ICSMABSR.SLA_AUDIT_DETAIL                                
+00359           SET FSP_CREDIT = :WS-FSP-CREDIT                                 
+                WHERE ICSMABSR.SLA_AUDIT_DETAIL.ACADC_BILL_DATE =               
+                      :WS-FSP-BILL-DATE                                         
+                AND                                                             
+                      ICSMABSR.SLA_AUDIT_DETAIL.BAN =                           
+                      :WS-FSP-BAN                                               
+                AND                                                             
+                      ICSMABSR.SLA_AUDIT_DETAIL.CIRCUIT =                       
+                      :WS-FSP-CIRCUIT                                           
+                AND                                                             
+                      ICSMABSR.SLA_AUDIT_DETAIL.ADJUSTED_REVENUE =              
+                      :WS-ZERO                                                  
+00362      END-EXEC.                                                            
+00363                                                                           
+00364      PERFORM C990-ERROR-CHECK.                                            
+00344  EJECT                                                                    
+00315                                                                           
+00375 *****************************************************************         
+00376 *                                                               *         
+00377 *                   1120-FETCH-MATCHING-DETAILS                 *         
+00378 *                                                               *         
+00379 *****************************************************************         
+00380                                                                           
+00381  1120-FETCH-MATCHING-DETAILS.                                             
+00374                                                                           
+00355      PERFORM 1120A-OPEN-CURSOR.                                           
+                                                                                
+           IF SQLCODE = 0                                                       
+              MOVE 'N' TO END-AUDIT-DETAILS-IND                                 
+                                                                                
+              MOVE ZERO TO WS-FETCH-COUNT                                       
+                           WS-FETCH-ACCUM-REVENUE                               
+                           WS-TOTAL-PCT                                         
+                           WS-TOTAL-ALLOCATED                                   
+                                                                                
+              PERFORM 1121-FETCH-AUDIT-DETAILS                                  
+                 UNTIL END-AUDIT-DETAILS                                        
+                                                                                
+              PERFORM 1120B-CLOSE-CURSOR                                        
+                                                                                
+              SET IDX2 TO 1                                                     
+              PERFORM 1122-ALLOCATE-FSP-CREDIT                                  
+                 UNTIL IDX2 = IDX1                                              
+                                                                                
+              IF WS-FSP-CREDIT = WS-TOTAL-ALLOCATED                             
+                 CONTINUE                                                       
+              ELSE                                                              
+                 IF WS-FSP-CREDIT GREATER THAN WS-TOTAL-ALLOCATED               
+                    COMPUTE WS-DIFFERENCE =                                     
+                      WS-FSP-CREDIT - WS-TOTAL-ALLOCATED                        
+                    ADD WS-DIFFERENCE TO WS-TBL-FSP-CREDIT (1)                  
+                 ELSE                                                           
+                    COMPUTE WS-DIFFERENCE =                                     
+                      WS-TOTAL-ALLOCATED - WS-FSP-CREDIT                        
+                      SUBTRACT WS-DIFFERENCE FROM                               
+                               WS-TBL-FSP-CREDIT (1)                            
+                 END-IF                                                         
+              END-IF                                                            
+                                                                                
+              SET IDX2 TO 1                                                     
+              PERFORM 1123-UPDATE-AUDIT-DETAILS                                 
+                 UNTIL IDX2 = IDX1                                              
+                                                                                
+           END-IF.                                                              
+                                                                                
+00344  EJECT                                                                    
+00315                                                                           
+00375 *****************************************************************         
+00376 *                                                               *         
+00377 *                   1120A-OPEN-CURSOR                           *         
+00378 *                                                               *         
+00379 *****************************************************************         
+00380                                                                           
+00381  1120A-OPEN-CURSOR.                                                       
+                                                                                
+00355      MOVE 'OPEN CURSOR' TO REQUEST-TYPE.                                  
+                                                                                
+           EXEC SQL                                                             
+                OPEN AUDCSR                                                     
+           END-EXEC.                                                            
+                                                                                
+           PERFORM C990-ERROR-CHECK.                                            
+00344                                                                           
+00315                                                                           
+00315                                                                           
+00375 *****************************************************************         
+00376 *                                                               *         
+00377 *                   1120B-CLOSE-CURSOR                          *         
+00378 *                                                               *         
+00379 *****************************************************************         
+00380                                                                           
+00381  1120B-CLOSE-CURSOR.                                                      
+00374                                                                           
+00355      MOVE 'CLOSE CURSOR' TO REQUEST-TYPE.                                 
+                                                                                
+           EXEC SQL                                                             
+                CLOSE AUDCSR                                                    
+           END-EXEC.                                                            
+                                                                                
+           PERFORM C990-ERROR-CHECK.                                            
+                                                                                
+00344  EJECT                                                                    
+00315                                                                           
+00375 *****************************************************************         
+00376 *                                                               *         
+00377 *                   1121-FETCH-AUDIT-DETAILS                    *         
+00378 *                                                               *         
+00379 *****************************************************************         
+00380                                                                           
+00381  1121-FETCH-AUDIT-DETAILS.                                                
+00374                                                                           
+00355      MOVE 'FETCH DETAILS' TO REQUEST-TYPE.                                
+00356                                                                           
+00357      EXEC SQL                                                             
+                FETCH AUDCSR                                                    
+                INTO :AUDIT-TABLE-BILL-DATE,                                    
+                     :AUDIT-TABLE-BAN,                                          
+                     :AUDIT-TABLE-CIRCUIT,                                      
+                     :AUDIT-TABLE-TOTAL-REVENUE,                                
+                     :AUDIT-TABLE-TAR-CODE                                      
+00357      END-EXEC.                                                            
+00363                                                                           
+00364      PERFORM C990-ERROR-CHECK.                                            
+00363                                                                           
+00364      IF SQLCODE = 0                                                       
+              ADD 1                         TO WS-FETCH-COUNT                   
+              ADD AUDIT-TABLE-TOTAL-REVENUE TO WS-FETCH-ACCUM-REVENUE           
+00363                                                                           
+              IF IDX1 LESS THAN 51                                              
+                 MOVE AUDIT-TABLE-BILL-DATE     TO                              
+                      WS-TBL-ACADC-BILL-DATE (IDX1)                             
+                 MOVE AUDIT-TABLE-BAN           TO                              
+                      WS-TBL-BAN (IDX1)                                         
+                 MOVE AUDIT-TABLE-CIRCUIT       TO                              
+                      WS-TBL-CIRCUIT (IDX1)                                     
+                 MOVE AUDIT-TABLE-TOTAL-REVENUE TO                              
+                      WS-TBL-TOTAL-REVENUE (IDX1)                               
+                 MOVE AUDIT-TABLE-TAR-CODE      TO                              
+                      WS-TBL-TAR-CODE (IDX1)                                    
+                 MOVE ZERO                      TO                              
+                      WS-TBL-PCT-TO-TOTAL (IDX1)                                
+                      WS-TBL-FSP-CREDIT   (IDX1)                                
+                 SET IDX1 UP BY 1                                               
+              ELSE                                                              
+00525            MOVE +3502 TO USER-ABEND-CODE                                  
+                 PERFORM C999-USER-ABEND                                        
+              END-IF                                                            
+                                                                                
+           ELSE                                                                 
+              IF SQLCODE = +100 OR -100                                         
+                 MOVE 'Y' TO END-AUDIT-DETAILS-IND                              
+              END-IF                                                            
+           END-IF.                                                              
+                                                                                
+00344  EJECT                                                                    
+00315                                                                           
+00375 *****************************************************************         
+00376 *                                                               *         
+00377 *                   1122-ALLOCATE-FSP-CREDIT                    *         
+00378 *                                                               *         
+00379 *****************************************************************         
+00380                                                                           
+00381  1122-ALLOCATE-FSP-CREDIT.                                                
+00374                                                                           
+00355      COMPUTE WS-TBL-PCT-TO-TOTAL (IDX2) ROUNDED =                         
+             WS-TBL-TOTAL-REVENUE (IDX2) / WS-FETCH-ACCUM-REVENUE.              
+                                                                                
+00355      COMPUTE WS-TBL-FSP-CREDIT (IDX2) ROUNDED =                           
+             WS-TBL-PCT-TO-TOTAL (IDX2) * WS-FSP-CREDIT.                        
+                                                                                
+           ADD WS-TBL-PCT-TO-TOTAL (IDX2) TO WS-TOTAL-PCT.                      
+           ADD WS-TBL-FSP-CREDIT (IDX2)   TO WS-TOTAL-ALLOCATED.                
+                                                                                
+           SET IDX2 UP BY 1.                                                    
+00344  EJECT                                                                    
+00315                                                                           
+00375 *****************************************************************         
+00376 *                                                               *         
+00377 *                   1123-UPDATE-AUDIT-DETAILS                   *         
+00378 *                                                               *         
+00379 *****************************************************************         
+00380                                                                           
+00381  1123-UPDATE-AUDIT-DETAILS.                                               
+00374                                                                           
+00355      MOVE WS-TBL-ACADC-BILL-DATE (IDX2) TO                                
+00355           WS-HOLD-BILL-DATE-UNF.                                          
+           MOVE WS-HOLD-BILL-DATE-UNF-MM TO WS-HOLD-BILL-DATE-MM.               
+           MOVE WS-HOLD-BILL-DATE-UNF-DD TO WS-HOLD-BILL-DATE-DD.               
+           MOVE WS-HOLD-BILL-DATE-UNF-YY TO WS-HOLD-BILL-DATE-YY.               
+           MOVE WS-HOLD-BILL-DATE-FORMATTED TO                                  
+                WS-HOLD-ACADC-BILL-DATE.                                        
+                                                                                
+00355      MOVE WS-TBL-BAN        (IDX2) TO WS-HOLD-BAN.                        
+00355      MOVE WS-TBL-CIRCUIT    (IDX2) TO WS-HOLD-CIRCUIT.                    
+00355      MOVE WS-TBL-TAR-CODE   (IDX2) TO WS-HOLD-TAR-CODE.                   
+00355      MOVE WS-TBL-FSP-CREDIT (IDX2) TO WS-HOLD-FSP-CREDIT.                 
+00374                                                                           
+00355      MOVE 'UPDATE DETAILS' TO REQUEST-TYPE.                               
+00356                                                                           
+00357      EXEC SQL                                                             
+00358           UPDATE ICSMABSR.SLA_AUDIT_DETAIL                                
+00359           SET FSP_CREDIT = :WS-HOLD-FSP-CREDIT                            
+                WHERE ICSMABSR.SLA_AUDIT_DETAIL.ACADC_BILL_DATE =               
+                      :WS-HOLD-ACADC-BILL-DATE                                  
+                AND                                                             
+                      ICSMABSR.SLA_AUDIT_DETAIL.BAN =                           
+                      :WS-HOLD-BAN                                              
+                AND                                                             
+                      ICSMABSR.SLA_AUDIT_DETAIL.CIRCUIT =                       
+                      :WS-HOLD-CIRCUIT                                          
+                AND                                                             
+                      ICSMABSR.SLA_AUDIT_DETAIL.TAR_CODE =                      
+                      :WS-HOLD-TAR-CODE                                         
+                AND                                                             
+                      ICSMABSR.SLA_AUDIT_DETAIL.ADJUSTED_REVENUE =              
+                      :WS-ZERO                                                  
+00362      END-EXEC.                                                            
+00363                                                                           
+00364      PERFORM C990-ERROR-CHECK.                                            
+00363                                                                           
+00364      SET IDX2 UP BY 1.                                                    
+00503  EJECT                                                                    
+                                                                                
+00531 *****************************************************************         
+00532 *                                                               *         
+00533 *                   C980-FORMAT-CUR-TIME                        *         
+00534 *                                                               *         
+00535 *****************************************************************         
+00536                                                                           
+00537  C980-FORMAT-CUR-TIME.                                                    
+00538                                                                           
+00539      ACCEPT CUR-TIME FROM TIME.                                           
+                                                                                
+           MOVE CORRESPONDING CUR-TIME TO FORMAT-TIME.                          
+00503  EJECT                                                                    
+                                                                                
+00504 *****************************************************************         
+00505 *                                                               *         
+00506 *                   C990-ERROR-CHECK                            *         
+00507 *                                                               *         
+00508 *****************************************************************         
+00509                                                                           
+00510  C990-ERROR-CHECK.                                                        
+00511                                                                           
+00512      IF SQLCODE = 0 OR +100 OR -100                                       
+00513         NEXT SENTENCE                                                     
+00514      ELSE                                                                 
+              IF SQLCODE = -803 OR +2801 OR -2801                               
+                 DISPLAY 'DUPLICATE RECORD'                                     
+              END-IF                                                            
+                                                                                
+00515         MOVE SPACES TO ERROR-TXT                                          
+00516         CALL PPRTEXT USING SQL-RDTRTCON,                                  
+00517                            ERROR-CODE,                                    
+00518                            ERROR-MSG,                                     
+00519                            MAX-LENGTH                                     
+00520         MOVE ERROR-CODE TO OUT-CODE                                       
+00521         DISPLAY ' '                                                       
+00522         DISPLAY 'ERROR/WARNING DETECTED IN ', REQUEST-TYPE                
+00523         DISPLAY '   CODE: ', OUT-CODE                                     
+00524         DISPLAY '   MSG:  ', ERROR-TXT                                    
+                                                                                
+00525         MOVE +3501 TO RETURN-CODE                                         
+                                                                                
+00229         CLOSE IN-FSPXPORT-FILE                                            
+                                                                                
+00528         GOBACK                                                            
+00529      END-IF.                                                              
+00503  EJECT                                                                    
+                                                                                
+00531 *****************************************************************         
+00532 *                                                               *         
+00533 *                   C999-USER-ABEND                             *         
+00534 *                                                               *         
+00535 *****************************************************************         
+00536                                                                           
+00537  C999-USER-ABEND.                                                         
+00538                                                                           
+00229      CLOSE IN-FSPXPORT-FILE.                                              
+00541                                                                           
+00542      MOVE USER-ABEND-CODE TO RETURN-CODE.                                 
+00543                                                                           
+00544      CALL SN01AAB USING USER-ABEND-CODE.                                  
+

@@ -1,0 +1,1345 @@
+                                                                        04/18/06
+                                                                        DC08L200
+                                                                           LV030
+00001  IDENTIFICATION DIVISION.                                                 
+00002                                                                           
+00003  PROGRAM-ID.       DC08L200.                                              
+00004                                                                           
+00005  INSTALLATION.     BST.                                                   
+00006                                                                           
+00007  DATE-WRITTEN.     SEPTEMBER 2005.                                        
+00008                                                                           
+00009  DATE-COMPILED.                                                           
+00010                                                                           
+00011 *REMARKS.                                                                 
+00012 *                                                                         
+00013 * PROGRAM FUNCTION:                                                       
+00012 *                                                                         
+00014 *    THIS PROGRAM READS 5 CONCATENATED FILES OF DATA RECORDS              
+00014 *    EXPORTED FROM ACAD-C AND FIS AND PERFORMS THE TRANSFORMATIONS        
+00015 *    NECESSARY TO PREPARE THEM FOR LOADING INTO A TEMPORARY TABLE.        
+00016 *    DATA FROM THE TEMPORARY TABLE IS SUBSEQUENTLY LOADED TO THE          
+      *    PERMANENT TABLE, ICSFIS.WIRELESS_CUSTOMER_TRENDS.                    
+00021 *                                                                         
+00022 *    THIS PROGRAM WAS WRITTEN IN FALL 2005 AS PART OF WORK                
+00023 *    REQUEST 02671.                                                       
+00031 *                                                                         
+00032 * CALLS:                                                                  
+00033 *    SN01AAB - STANDARD ABEND ROUTINE                                     
+00033 *    TERADATA                                                             
+00031 *                                                                         
+00032 * USER ABEND CODES:                                                       
+00033 *    3501 - TERADATA CALL ERROR                                           
+00035 *                                                                         
+00036 * REVISIONS:                                                              
+00040 *                                                                         
+00041  EJECT                                                                    
+00043                                                                           
+00042  ENVIRONMENT DIVISION.                                                    
+00043                                                                           
+00044                                                                           
+00045  CONFIGURATION SECTION.                                                   
+00046                                                                           
+00047  SOURCE-COMPUTER.  IBM-370.                                               
+00048  OBJECT-COMPUTER.  IBM-370.                                               
+00049                                                                           
+00050                                                                           
+00051  INPUT-OUTPUT SECTION.                                                    
+00052                                                                           
+00053  FILE-CONTROL.                                                            
+00054                                                                           
+00055      SELECT IN-EXPORT-FILE    ASSIGN TO UT-S-INFILE.                      
+00056      SELECT OUT-LOAD-FILE     ASSIGN TO UT-S-OUTFILE.                     
+00057  EJECT                                                                    
+00059                                                                           
+00058  DATA DIVISION.                                                           
+00059                                                                           
+00060                                                                           
+00061  FILE SECTION.                                                            
+00062                                                                           
+00064                                                                           
+00065  FD  IN-EXPORT-FILE                                                       
+00066      RECORDING MODE F                                                     
+00040 * ??? HERE                                                                
+00067      RECORD CONTAINS 200 CHARACTERS                                       
+00068      BLOCK CONTAINS 0 RECORDS                                             
+00069      LABEL RECORDS ARE STANDARD                                           
+00070      DATA RECORD IS IN-EXPORT-RECORD.                                     
+00071                                                                           
+00072  01  IN-EXPORT-RECORD.                                                    
+00072      05  IN-EXPORT-RECORD-NBR PIC X.                                      
+00040 * ??? HERE                                                                
+00072      05  FILLER               PIC X(199).                                 
+00073                                                                           
+00074                                                                           
+00075  FD  OUT-LOAD-FILE                                                        
+00076      RECORDING MODE F                                                     
+00077      RECORD CONTAINS 200 CHARACTERS                                       
+00078      BLOCK CONTAINS 0 RECORDS                                             
+00079      LABEL RECORDS ARE STANDARD                                           
+00080      DATA RECORD IS OUT-LOAD-RECORD.                                      
+00081                                                                           
+00082  01  OUT-LOAD-RECORD          PIC X(200).                                 
+00083  EJECT                                                                    
+00059                                                                           
+00084  WORKING-STORAGE SECTION.                                                 
+00085                                                                           
+00086 *****************************************************************         
+00087 *                        WORK AREAS                             *         
+00088 *****************************************************************         
+00089                                                                           
+00090  01  FILLER                             PIC X(40) VALUE                   
+00091      'WORKING STORAGE FOR DC08L200 BEGINS HERE'.                          
+00092                                                                           
+00093  01  SN01AAB                            PIC X(8)  VALUE                   
+00094                                                   'SN01AAB '.             
+00115                                                                           
+00116  01  USER-ABEND-CODE                    PIC S9(9) VALUE ZERO              
+00117                                                   COMP SYNC.              
+00115                                                                           
+00116  01  PPRTEXT                            PIC X(7)  VALUE                   
+00116                                                   'PPRTEXT'.              
+00115                                                                           
+00116  01  LOGON-STRING.                                                        
+00116      49  FILLER                         PIC S9(4) COMP                    
+                                                        VALUE +0012.            
+00116      49  LOGON-STRING-TDP               PIC X(4)  VALUE '    '.           
+00116      49  LOGON-STRING-USERID            PIC X(8)  VALUE                   
+                                                        '/ICSLOAD'.             
+00115                                                                           
+00116  01  ERROR-MSG.                                                           
+00116      49  FILLER                         PIC S9(4) COMP                    
+                                                        VALUE ZERO.             
+00116      49  ERROR-TXT                      PIC X(255)                        
+                                                        VALUE SPACES.           
+00059                                                                           
+00119  01  ERROR-CODE                         PIC S9(9) COMP                    
+                                                        VALUE ZERO.             
+00059                                                                           
+00119  01  MAX-LENGTH                         PIC S9(4) COMP                    
+                                                        VALUE +255.             
+00059                                                                           
+00119  01  OUT-CODE                           PIC -(15)9.                       
+00059                                                                           
+00119  01  REQUEST-TYPE                       PIC X(16) VALUE SPACES.           
+00174  EJECT                                                                    
+                                                                                
+00178 *****************************************************************         
+00179 *    SELECTION VARIABLES                                        *         
+00180 *****************************************************************         
+00169                                                                           
+00175  01  SELECT-ZLOC-EIGHT                  PIC X(8)  VALUE SPACES.           
+00175  01  SELECT-USOC                        PIC X(5)  VALUE SPACES.           
+                                                                                
+00178 *****************************************************************         
+00179 *    TABLE HOST VARIABLES                                       *         
+00180 *****************************************************************         
+00169                                                                           
+00175  01  CLLI-MCSA-TABLE-FIELDS.                                              
+00120      05  TABLE-CLLI                     PIC X(8)  VALUE SPACES.           
+00120      05  TABLE-MCSA                     PIC X(100)                        
+                                                        VALUE SPACES.           
+00169                                                                           
+00175  01  WIRELESS-USOCS-TABLE-FIELDS.                                         
+00120      05  TABLE-USOC-FIELDS.                                               
+00120          10  TABLE-UCI-CD               PIC X(15) VALUE SPACES.           
+00120          10  TABLE-PRODUCT              PIC X(15) VALUE SPACES.           
+                                                                                
+00178 *****************************************************************         
+00179 *    INCLUDE SQLCA                                              *         
+00180 *****************************************************************         
+00169                                                                           
+00175      EXEC SQL                                                             
+00120           INCLUDE SQLCA                                                   
+           END-EXEC.                                                            
+                                                                                
+00083  EJECT                                                                    
+00059                                                                           
+00119  01  INPUT-FILE-IND                     PIC X     VALUE 'N'.              
+00120      88  END-INPUT-FILE                           VALUE 'Y'.              
+00059                                                                           
+00119  01  FIRST-EXP-3-IND                    PIC X     VALUE 'Y'.              
+00120      88  FIRST-EXP-3-RECORD                       VALUE 'Y'.              
+00120      88  NOT-FIRST-EXP-3-RECORD                   VALUE 'N'.              
+00059                                                                           
+00119  01  FIRST-EXP-4-IND                    PIC X     VALUE 'Y'.              
+00120      88  FIRST-EXP-4-RECORD                       VALUE 'Y'.              
+00120      88  NOT-FIRST-EXP-4-RECORD                   VALUE 'N'.              
+00059                                                                           
+00119  01  PROCESS-EXP-3-IND                  PIC X     VALUE 'N'.              
+00120      88  PROCESS-EXP-3                            VALUE 'Y'.              
+00059                                                                           
+00119  01  PROCESS-EXP-4-IND                  PIC X     VALUE 'N'.              
+00120      88  PROCESS-EXP-4                            VALUE 'Y'.              
+00059                                                                           
+00119  01  LAST-EXP-3-IND                     PIC X     VALUE 'N'.              
+00120      88  LAST-EXP-3-NOT-PROCESSED                 VALUE 'N'.              
+00059                                                                           
+00119  01  LAST-EXP-4-IND                     PIC X     VALUE 'N'.              
+00120      88  LAST-EXP-4-NOT-PROCESSED                 VALUE 'N'.              
+00124                                                                           
+00125  01  WS-INPUT-RECORD-COUNT              PIC 9(9)  VALUE ZERO.             
+00126  01  WS-OUTPUT-RECORD-COUNT             PIC 9(9)  VALUE ZERO.             
+00124                                                                           
+00125  01  WS-INPUT-COUNT-EXPORT1             PIC 9(9)  VALUE ZERO.             
+00125  01  WS-INPUT-COUNT-EXPORT2             PIC 9(9)  VALUE ZERO.             
+00125  01  WS-INPUT-COUNT-EXPORT3             PIC 9(9)  VALUE ZERO.             
+00125  01  WS-INPUT-COUNT-EXPORT4             PIC 9(9)  VALUE ZERO.             
+00125  01  WS-INPUT-COUNT-EXPORT5             PIC 9(9)  VALUE ZERO.             
+00059                                                                           
+00125  01  WS-INPUT-RECS-NOT-WRITTEN          PIC 9(9)  VALUE ZERO.             
+00059                                                                           
+00125  01  WS-UCI-CD                          PIC X(15) VALUE SPACES.           
+           88  WS-UCI-CD-VALID                VALUES                            
+                                              'IOF            ',                
+                                              'IOM            ',                
+                                              'LC             '.                
+00059                                                                           
+00125  01  WS-DETERMINED-SNID-FLAG            PIC X     VALUE SPACES.           
+00059                                                                           
+00125  01  WS-UNSTRING-FIELD                  PIC X(46) VALUE SPACES.           
+       01  WS-UNSTRING-TABLE             REDEFINES WS-UNSTRING-FIELD.           
+           05  WS-UNSTRING-TBL-ENTRIES        OCCURS 46 TIMES                   
+                                              INDEXED BY UNST-IDX.              
+               10  WS-UNSTRING-TBL-CHAR       PIC X.                            
+00059                                                                           
+00150  01  WS-COMPUTED-FIELDS.                                                  
+00151      05  WS-COMPUTED-USOC-REV           PIC S9(13)V99                     
+                                                        VALUE ZERO.             
+00151      05  WS-COMPUTED-LC-REV             PIC S9(13)V99                     
+                                                        VALUE ZERO.             
+00151      05  WS-COMPUTED-IOM-REV            PIC S9(13)V99                     
+                                                        VALUE ZERO.             
+00151      05  WS-COMPUTED-IOF-REV            PIC S9(13)V99                     
+                                                        VALUE ZERO.             
+00151      05  WS-COMPUTED-LC-USOC-QTY        PIC S9(8) COMP                    
+                                                        VALUE ZERO.             
+00151      05  WS-COMPUTED-IOM-USOC-QTY       PIC S9(8) COMP                    
+                                                        VALUE ZERO.             
+00151      05  WS-COMPUTED-IOF-USOC-QTY       PIC S9(8) COMP                    
+                                                        VALUE ZERO.             
+00151      05  WS-COMPUTED-SET3-SPEED         PIC S9(9) VALUE ZERO.             
+00151      05  WS-COMPUTED-SET3-RINGS         PIC S9(9) VALUE ZERO.             
+00151      05  WS-COMPUTED-SET3-RING-REV      PIC S9(13)V99                     
+                                                        VALUE ZERO.             
+00164                                                                           
+00165  01  CUR-TIME.                                                            
+00166      05  CUR-HOUR                       PIC 99    VALUE ZERO.             
+00167      05  CUR-MINUTE                     PIC 99    VALUE ZERO.             
+00168      05  CUR-SECOND                     PIC 99    VALUE ZERO.             
+00168      05  CUR-HUNDRED                    PIC 99    VALUE ZERO.             
+00164                                                                           
+00165  01  FORMAT-TIME.                                                         
+00166      05  CUR-HOUR                       PIC 99    VALUE ZERO.             
+00166      05  FILLER                         PIC X     VALUE ':'.              
+00167      05  CUR-MINUTE                     PIC 99    VALUE ZERO.             
+00166      05  FILLER                         PIC X     VALUE ':'.              
+00168      05  CUR-SECOND                     PIC 99    VALUE ZERO.             
+00166      05  FILLER                         PIC X     VALUE ':'.              
+00168      05  CUR-HUNDRED                    PIC 99    VALUE ZERO.             
+00164                                                                           
+00165  01  RUN-TIME.                                                            
+00166      05  IN-TIME-HH                     PIC 99    VALUE ZERO.             
+00167      05  IN-TIME-MM                     PIC 99    VALUE ZERO.             
+00168      05  IN-TIME-SS                     PIC 99    VALUE ZERO.             
+00169                                                                           
+00170  01  RUN-DATE.                                                            
+00171      05  IN-YEAR                        PIC 99    VALUE ZERO.             
+00172      05  IN-MONTH                       PIC 99    VALUE ZERO.             
+00173      05  IN-DAY                         PIC 99    VALUE ZERO.             
+00174  EJECT                                                                    
+                                                                                
+00178 *****************************************************************         
+00179 *    PREVIOUS INPUT EXPORT RECORD LAYOUT FOR RECORD TYPE 3      *         
+00180 *****************************************************************         
+00169                                                                           
+00175  01  WS-PREV-3-EX-RECORD.                                                 
+           05  WS-PREV-3-EX-EXPORT-NBR        PIC X(1)   VALUE SPACES.          
+           05  WS-PREV-3-EX-PERIOD            PIC X(7)   VALUE SPACES.          
+00176      05  FILLER                         PIC X(5)   VALUE SPACES.          
+00176      05  FILLER                         PIC X(1)   VALUE SPACES.          
+00176      05  WS-PREV-3-EX-USOC-REV          PIC S9(13)V99 COMP-3              
+                                                         VALUE ZERO.            
+00176      05  FILLER                         PIC S9(8)     COMP                
+                                                         VALUE ZERO.            
+00176      05  WS-PREV-3-EX-CIRCUIT-COUNT     PIC S9(8)     COMP                
+                                                         VALUE ZERO.            
+00176      05  WS-PREV-3-EX-CLASS-OF-SERVICE  PIC X(5)   VALUE SPACES.          
+00176      05  FILLER                         PIC X(1)   VALUE SPACES.          
+00176      05  WS-PREV-3-EX-ACNA              PIC X(15)  VALUE SPACES.          
+00176      05  WS-PREV-3-EX-ZLOC-EIGHT        PIC X(8)   VALUE SPACES.          
+00176      05  WS-PREV-3-EX-SNID6.                                              
+00176          10  WS-PREV-3-EX-SNID6-POS-1-5 PIC X(5)   VALUE SPACES.          
+00176          10  WS-PREV-3-EX-SNID6-FLAG    PIC X(1)   VALUE SPACES.          
+00040 * ??? HERE                                                                
+00176      05  FILLER                         PIC X(135) VALUE SPACES.          
+00174  EJECT                                                                    
+                                                                                
+00178 *****************************************************************         
+00179 *    PREVIOUS INPUT EXPORT RECORD LAYOUT FOR RECORD TYPE 4      *         
+00180 *****************************************************************         
+00169                                                                           
+00175  01  WS-PREV-4-EX2-RECORD.                                                
+           05  WS-PREV-4-EX2-EXPORT-NBR       PIC X(1)   VALUE SPACES.          
+00176      05  WS-PREV-4-EX2-USOC-REV         PIC S9(13)V99 COMP-3              
+                                                         VALUE ZERO.            
+00176      05  WS-PREV-4-EX2-USOC-QTY         PIC S9(8)     COMP                
+                                                         VALUE ZERO.            
+           05  WS-PREV-4-EX2-SNID             PIC X(46)  VALUE SPACES.          
+           05  WS-PREV-4-EX2-WIRECENTER.                                        
+               10  WS-PREV-4-EX2-WIRECENTER8  PIC X(8)   VALUE SPACES.          
+               10  FILLER                     PIC X(3)   VALUE SPACES.          
+           05  WS-PREV-4-EX2-BCS              PIC X(5)   VALUE SPACES.          
+               88  WS-PREV-4-EX2-BCS-OC192-VALUE     VALUES                     
+                                                     'SHKB1', 'SHKBX',          
+                                                     'SHKM1', 'SHKMX'.          
+               88  WS-PREV-4-EX2-BCS-OC3-VALUE       VALUES                     
+                                                     'SHKJ1', 'SHKNX',          
+                                                     'SHKT1'.                   
+               88  WS-PREV-4-EX2-BCS-OC48-VALUE      VALUES                     
+                                                     'SHKK1', 'SHKKX',          
+                                                     'SHKL1', 'SHKLX'.          
+               88  WS-PREV-4-EX2-BCS-DS3-VALUE       VALUE    'SHKOX'.          
+               88  WS-PREV-4-EX2-BCS-OC12-VALUE      VALUES                     
+                                                     'SHKPX', 'SHKS1'.          
+               88  WS-PREV-4-EX2-BCS-STS1-VALUE      VALUES                     
+                                                     'SHKV1', 'SHKVX'.          
+           05  WS-PREV-4-EX2-PERIOD           PIC X(7)   VALUE SPACES.          
+           05  WS-PREV-4-EX2-ZWC              PIC X(4)   VALUE SPACES.          
+           05  WS-PREV-4-EX2-USOC             PIC X(5)   VALUE SPACES.          
+00040 * ??? HERE                                                                
+00176      05  FILLER                         PIC X(109) VALUE SPACES.          
+00174  EJECT                                                                    
+                                                                                
+00178 *****************************************************************         
+00179 *    INPUT EXPORT RECORD LAYOUT FOR RECORD TYPES 1 THRU 3       *         
+00180 *****************************************************************         
+00169                                                                           
+00175  01  WS-EX-RECORD.                                                        
+           05  WS-EX-EXPORT-NBR               PIC X(1)   VALUE SPACES.          
+               88  WS-EX-EXPORT-NBR-1                    VALUE '1'.             
+               88  WS-EX-EXPORT-NBR-2                    VALUE '2'.             
+               88  WS-EX-EXPORT-NBR-3                    VALUE '3'.             
+           05  WS-EX-PERIOD                   PIC X(7)   VALUE SPACES.          
+00176      05  WS-EX-USOC                     PIC X(5)   VALUE SPACES.          
+               88  WS-EX-SPECIFIC-USOC-2A     VALUES                            
+                                            'HFST2', 'HFSCD', 'HFSCE',          
+                                            'HFSL2', 'HFSO3', 'HFSOC',          
+                                            'HFSOW', '1ZZ8T', 'HFS12',          
+                                            'HFS1C', 'HFS1W', 'HFSCF',          
+                                            'HFSCG', 'HFSL3', '1ZZ8B',          
+                                            'HFSC6', 'HFSC7', 'HFS48',          
+                                            'HFS4C', '1ZZ8L', '1ZZEE',          
+                                            '1ZZEF', '1ZZG3', '1ZZGJ',          
+                                            '1ZZHV', '1ZZMC', '1ZZMF',          
+                                            '1ZZYA', 'HFST2', 'HFSCH',          
+                                            'HFSCJ', 'BM3OX', 'BM3XX',          
+                                            'HFN3C', 'TMJ31', 'WZZAJ',          
+                                            'OC3L1', 'BMOXX', 'BM2XX',          
+                                            'BMOOX', 'BM2OX', 'HFS4W'.          
+00176      05  WS-EX-USOC-LOC                 PIC X(1)   VALUE SPACES.          
+00176      05  WS-EX-USOC-REV                 PIC S9(13)V99 COMP-3              
+                                                         VALUE ZERO.            
+00176      05  WS-EX-USOC-QTY                 PIC S9(8)     COMP                
+                                                         VALUE ZERO.            
+00176      05  WS-EX-CIRCUIT-COUNT            PIC S9(8)     COMP                
+                                                         VALUE ZERO.            
+00176      05  WS-EX-CLASS-OF-SERVICE         PIC X(5)   VALUE SPACES.          
+00176      05  WS-EX-COLOCATION-CODE          PIC X(1)   VALUE SPACES.          
+00176      05  WS-EX-ACNA                     PIC X(15)  VALUE SPACES.          
+00176      05  WS-EX-ZLOC-EIGHT               PIC X(8)   VALUE SPACES.          
+00176      05  WS-EX-SNID6.                                                     
+00176          10  WS-EX-SNID6-POS-1-5        PIC X(5)   VALUE SPACES.          
+00176          10  WS-EX-SNID6-FLAG           PIC X(1)   VALUE SPACES.          
+00040 * ??? HERE                                                                
+00176      05  FILLER                         PIC X(135) VALUE SPACES.          
+00174  EJECT                                                                    
+                                                                                
+00178 *****************************************************************         
+00179 *    INPUT EXPORT RECORD LAYOUT FOR RECORD TYPES 4 AND 5        *         
+00180 *****************************************************************         
+00169                                                                           
+00175  01  WS-EX2-RECORD.                                                       
+           05  WS-EX2-EXPORT-NBR              PIC X(1)   VALUE SPACES.          
+               88  WS-EX2-EXPORT-NBR-4                   VALUE '4'.             
+               88  WS-EX2-EXPORT-NBR-5                   VALUE '5'.             
+00176      05  WS-EX2-USOC-REV                PIC S9(13)V99 COMP-3              
+                                                         VALUE ZERO.            
+00176      05  WS-EX2-USOC-QTY                PIC S9(8)     COMP                
+                                                         VALUE ZERO.            
+           05  WS-EX2-SNID.                                                     
+               10  FILLER                     PIC X(5)   VALUE SPACES.          
+               10  WS-EX2-SNID6-FLAG          PIC X(1)   VALUE SPACES.          
+               10  FILLER                     PIC X(40)  VALUE SPACES.          
+           05  WS-EX2-WIRECENTER.                                               
+               10  WS-EX2-WIRECENTER8         PIC X(8)   VALUE SPACES.          
+               10  FILLER                     PIC X(3)   VALUE SPACES.          
+           05  WS-EX2-BCS                     PIC X(5)   VALUE SPACES.          
+               88  WS-EX2-BCS-OC192-VALUE     VALUES 'SHKB1', 'SHKBX',          
+                                                     'SHKM1', 'SHKMX'.          
+               88  WS-EX2-BCS-OC3-VALUE       VALUES 'SHKJ1', 'SHKNX',          
+                                                     'SHKT1'.                   
+               88  WS-EX2-BCS-OC48-VALUE      VALUES 'SHKK1', 'SHKKX',          
+                                                     'SHKL1', 'SHKLX'.          
+               88  WS-EX2-BCS-DS3-VALUE       VALUE  'SHKOX'.                   
+               88  WS-EX2-BCS-OC12-VALUE      VALUES 'SHKPX', 'SHKS1'.          
+               88  WS-EX2-BCS-STS1-VALUE      VALUES 'SHKV1', 'SHKVX'.          
+           05  WS-EX2-PERIOD                  PIC X(7)   VALUE SPACES.          
+           05  WS-EX2-ZWC                     PIC X(4)   VALUE SPACES.          
+           05  WS-EX2-USOC                    PIC X(5)   VALUE SPACES.          
+00040 * ??? HERE                                                                
+00176      05  FILLER                         PIC X(109) VALUE SPACES.          
+00174  EJECT                                                                    
+                                                                                
+00178 *****************************************************************         
+00179 *    OUTPUT LOAD RECORD LAYOUT                                  *         
+00180 *****************************************************************         
+00169                                                                           
+00175  01  WS-LD-RECORD.                                                        
+           05  WS-LD-PERIOD                   PIC X(7)   VALUE SPACES.          
+           05  WS-LD-CUST-ID                  PIC X(5)   VALUE SPACES.          
+           05  WS-LD-TARIFF                   PIC X(10)  VALUE SPACES.          
+           05  WS-LD-PRODUCT                  PIC X(20)  VALUE SPACES.          
+           05  WS-LD-SUBPRODUCT               PIC X(5)   VALUE SPACES.          
+           05  WS-LD-MCSA                     PIC X(100) VALUE SPACES.          
+00176      05  WS-LD-UNITS                    PIC S9(8)        COMP             
+                                                         VALUE ZERO.            
+00176      05  WS-LD-REVENUE                  PIC S9(13)V99    COMP-3           
+                                                         VALUE ZERO.            
+00176      05  FILLER                         PIC X(41)  VALUE SPACES.          
+                                                                                
+00213  EJECT                                                                    
+                                                                                
+00214  LINKAGE SECTION.                                                         
+00216                                                                           
+00217 *****************************************************************         
+00218 *  THE TERADATA TDP NUMBER WILL HAVE TO BE PASSED INTO THE PGM  *         
+00219 *  FROM THE JCL BECAUSE IT DIFFERS BETWEEN TEST AND PRODUCTION. *         
+00220 *  IT IS SENT AS 'TDPX', WHERE X REPRESENTS TEST OR PROD.       *         
+00221 *****************************************************************         
+00216                                                                           
+00221  01  PARM.                                                                
+           05  PARM-LEN                           PIC S9(4) COMP.               
+           05  PARM-TEXT.                                                       
+               10  TERADATA-TDP                   PIC X(4).                     
+                                                                                
+00213  EJECT                                                                    
+                                                                                
+00214  PROCEDURE DIVISION USING PARM.                                           
+00216                                                                           
+00217 *****************************************************************         
+00218 *                                                               *         
+00219 *                     0000-MAINLINE                             *         
+00220 *                                                               *         
+00221 *****************************************************************         
+00222                                                                           
+00223  0000-MAINLINE.                                                           
+00225                                                                           
+00226      DISPLAY 'TERADATA TDP PARM = ' TERADATA-TDP.                         
+00225                                                                           
+00226      ACCEPT RUN-DATE FROM DATE.                                           
+00227      ACCEPT RUN-TIME FROM TIME.                                           
+00225                                                                           
+00291      INITIALIZE WS-LD-RECORD.                                             
+00228                                                                           
+00229      PERFORM 0020-TERADATA-LOGON.                                         
+00228                                                                           
+00229      OPEN INPUT  IN-EXPORT-FILE                                           
+00230           OUTPUT OUT-LOAD-FILE.                                           
+00233                                                                           
+00234      READ IN-EXPORT-FILE                                                  
+00235         AT END                                                            
+00236            MOVE 'Y' TO INPUT-FILE-IND.                                    
+00237                                                                           
+00238      IF NOT END-INPUT-FILE                                                
+00239         ADD 1 TO WS-INPUT-RECORD-COUNT                                    
+                                                                                
+              IF IN-EXPORT-RECORD-NBR = '1' OR '2' OR '3'                       
+                 MOVE IN-EXPORT-RECORD TO WS-EX-RECORD                          
+              ELSE                                                              
+                 IF IN-EXPORT-RECORD-NBR = '4' OR '5'                           
+                    MOVE IN-EXPORT-RECORD TO WS-EX2-RECORD                      
+                 END-IF                                                         
+              END-IF                                                            
+                                                                                
+              IF IN-EXPORT-RECORD-NBR = '1'                                     
+                 ADD 1 TO WS-INPUT-COUNT-EXPORT1                                
+              ELSE                                                              
+              IF IN-EXPORT-RECORD-NBR = '2'                                     
+                 ADD 1 TO WS-INPUT-COUNT-EXPORT2                                
+              ELSE                                                              
+              IF IN-EXPORT-RECORD-NBR = '3'                                     
+                 ADD 1 TO WS-INPUT-COUNT-EXPORT3                                
+              ELSE                                                              
+              IF IN-EXPORT-RECORD-NBR = '4'                                     
+                 ADD 1 TO WS-INPUT-COUNT-EXPORT4                                
+              ELSE                                                              
+              IF IN-EXPORT-RECORD-NBR = '5'                                     
+                 ADD 1 TO WS-INPUT-COUNT-EXPORT5                                
+              END-IF                                                            
+              END-IF                                                            
+              END-IF                                                            
+              END-IF                                                            
+              END-IF                                                            
+                                                                                
+              PERFORM 0015-SPECIAL-READ-PROCESS                                 
+                                                                                
+00240         PERFORM 1000-PROCESS-INPUT                                        
+00241            UNTIL END-INPUT-FILE                                           
+                                                                                
+           ELSE                                                                 
+              DISPLAY 'INPUT EXPORT FILE EMPTY'                                 
+00242      END-IF.                                                              
+00233                                                                           
+00217 *****************************************************************         
+00243                                                                           
+00244      DISPLAY '************************************************'.          
+00244      DISPLAY '***  RECORD COUNTS FROM PROCESSING:  ***********'.          
+00245      DISPLAY 'INPUT EXPORT RECORD COUNT = '.                              
+00245      DISPLAY WS-INPUT-RECORD-COUNT.                                       
+00244      DISPLAY '************************************************'.          
+00246      DISPLAY 'OUTPUT LOAD RECORD COUNT = '.                               
+00246      DISPLAY WS-OUTPUT-RECORD-COUNT.                                      
+00247      DISPLAY '************************************************'.          
+00246      DISPLAY 'RECS NOT WRITTEN COUNT =   '.                               
+00246      DISPLAY WS-INPUT-RECS-NOT-WRITTEN.                                   
+00247      DISPLAY '************************************************'.          
+00245      DISPLAY 'INPUT EXPORT 1 COUNT      = '.                              
+00245      DISPLAY WS-INPUT-COUNT-EXPORT1.                                      
+00245      DISPLAY 'INPUT EXPORT 2 COUNT      = '.                              
+00245      DISPLAY WS-INPUT-COUNT-EXPORT2.                                      
+00245      DISPLAY 'INPUT EXPORT 3 COUNT      = '.                              
+00245      DISPLAY WS-INPUT-COUNT-EXPORT3.                                      
+00245      DISPLAY 'INPUT EXPORT 4 COUNT      = '.                              
+00245      DISPLAY WS-INPUT-COUNT-EXPORT4.                                      
+00245      DISPLAY 'INPUT EXPORT 5 COUNT      = '.                              
+00245      DISPLAY WS-INPUT-COUNT-EXPORT5.                                      
+00247      DISPLAY '************************************************'.          
+00277                                                                           
+00229      PERFORM 0030-TERADATA-LOGOFF.                                        
+00228                                                                           
+00229      CLOSE IN-EXPORT-FILE                                                 
+00230            OUT-LOAD-FILE.                                                 
+00280                                                                           
+00281      GOBACK.                                                              
+00280                                                                           
+00320  EJECT                                                                    
+                                                                                
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0010-READ-EXPORT                            *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0010-READ-EXPORT.                                                        
+00352                                                                           
+00234      READ IN-EXPORT-FILE                                                  
+00235         AT END                                                            
+00236            MOVE 'Y' TO INPUT-FILE-IND.                                    
+00352                                                                           
+00238      IF NOT END-INPUT-FILE                                                
+00239         ADD 1 TO WS-INPUT-RECORD-COUNT                                    
+                                                                                
+              IF IN-EXPORT-RECORD-NBR = '1' OR '2' OR '3'                       
+                 MOVE IN-EXPORT-RECORD TO WS-EX-RECORD                          
+              ELSE                                                              
+                 IF IN-EXPORT-RECORD-NBR = '4' OR '5'                           
+                    MOVE IN-EXPORT-RECORD TO WS-EX2-RECORD                      
+                 END-IF                                                         
+              END-IF                                                            
+                                                                                
+              IF IN-EXPORT-RECORD-NBR = '1'                                     
+                 ADD 1 TO WS-INPUT-COUNT-EXPORT1                                
+              ELSE                                                              
+              IF IN-EXPORT-RECORD-NBR = '2'                                     
+                 ADD 1 TO WS-INPUT-COUNT-EXPORT2                                
+              ELSE                                                              
+              IF IN-EXPORT-RECORD-NBR = '3'                                     
+                 ADD 1 TO WS-INPUT-COUNT-EXPORT3                                
+              ELSE                                                              
+              IF IN-EXPORT-RECORD-NBR = '4'                                     
+                 ADD 1 TO WS-INPUT-COUNT-EXPORT4                                
+              ELSE                                                              
+              IF IN-EXPORT-RECORD-NBR = '5'                                     
+                 ADD 1 TO WS-INPUT-COUNT-EXPORT5                                
+              END-IF                                                            
+              END-IF                                                            
+              END-IF                                                            
+              END-IF                                                            
+              END-IF                                                            
+                                                                                
+              PERFORM 0015-SPECIAL-READ-PROCESS                                 
+                                                                                
+           END-IF.                                                              
+00352                                                                           
+00320  EJECT                                                                    
+                                                                                
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0015-SPECIAL-READ-PROCESS                   *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0015-SPECIAL-READ-PROCESS.                                               
+00326                                                                           
+00325 ***  IF FIRST EXPORT SET 3 OR 4 RECORD,  MOVE TO PREVIOUS  ******         
+00325 ***  RECORD & READ AHEAD IN THE FILE FOR COMPARISON.       ******         
+00326                                                                           
+           IF IN-EXPORT-RECORD-NBR = '3' AND FIRST-EXP-3-RECORD                 
+                                                                                
+              MOVE 'N' TO FIRST-EXP-3-IND                                       
+              MOVE 'Y' TO PROCESS-EXP-3-IND                                     
+                                                                                
+              MOVE IN-EXPORT-RECORD TO WS-PREV-3-EX-RECORD                      
+00352                                                                           
+00234         READ IN-EXPORT-FILE                                               
+00235            AT END                                                         
+00236               MOVE 'Y' TO INPUT-FILE-IND                                  
+00352                                                                           
+00238         IF NOT END-INPUT-FILE                                             
+00239            ADD 1 TO WS-INPUT-RECORD-COUNT                                 
+                                                                                
+                 IF IN-EXPORT-RECORD-NBR = '1' OR '2' OR '3'                    
+                    MOVE IN-EXPORT-RECORD TO WS-EX-RECORD                       
+                 ELSE                                                           
+                    IF IN-EXPORT-RECORD-NBR = '4' OR '5'                        
+                       MOVE IN-EXPORT-RECORD TO WS-EX2-RECORD                   
+                    END-IF                                                      
+                 END-IF                                                         
+                                                                                
+                 IF IN-EXPORT-RECORD-NBR = '1'                                  
+                    ADD 1 TO WS-INPUT-COUNT-EXPORT1                             
+                 ELSE                                                           
+                 IF IN-EXPORT-RECORD-NBR = '2'                                  
+                    ADD 1 TO WS-INPUT-COUNT-EXPORT2                             
+                 ELSE                                                           
+                 IF IN-EXPORT-RECORD-NBR = '3'                                  
+                    ADD 1 TO WS-INPUT-COUNT-EXPORT3                             
+                 ELSE                                                           
+                 IF IN-EXPORT-RECORD-NBR = '4'                                  
+                    ADD 1 TO WS-INPUT-COUNT-EXPORT4                             
+                 ELSE                                                           
+                 IF IN-EXPORT-RECORD-NBR = '5'                                  
+                    ADD 1 TO WS-INPUT-COUNT-EXPORT5                             
+                 END-IF                                                         
+                 END-IF                                                         
+                 END-IF                                                         
+                 END-IF                                                         
+                 END-IF                                                         
+              END-IF                                                            
+           END-IF.                                                              
+00326                                                                           
+           IF IN-EXPORT-RECORD-NBR = '4' AND FIRST-EXP-4-RECORD                 
+                                                                                
+              MOVE 'N' TO FIRST-EXP-4-IND                                       
+              MOVE 'Y' TO PROCESS-EXP-4-IND                                     
+                                                                                
+              MOVE IN-EXPORT-RECORD TO WS-PREV-4-EX2-RECORD                     
+00352                                                                           
+00234         READ IN-EXPORT-FILE                                               
+00235            AT END                                                         
+00236               MOVE 'Y' TO INPUT-FILE-IND                                  
+00352                                                                           
+00238         IF NOT END-INPUT-FILE                                             
+00239            ADD 1 TO WS-INPUT-RECORD-COUNT                                 
+                                                                                
+                 IF IN-EXPORT-RECORD-NBR = '1' OR '2' OR '3'                    
+                    MOVE IN-EXPORT-RECORD TO WS-EX-RECORD                       
+                 ELSE                                                           
+                    IF IN-EXPORT-RECORD-NBR = '4' OR '5'                        
+                       MOVE IN-EXPORT-RECORD TO WS-EX2-RECORD                   
+                    END-IF                                                      
+                 END-IF                                                         
+                                                                                
+                 IF IN-EXPORT-RECORD-NBR = '1'                                  
+                    ADD 1 TO WS-INPUT-COUNT-EXPORT1                             
+                 ELSE                                                           
+                 IF IN-EXPORT-RECORD-NBR = '2'                                  
+                    ADD 1 TO WS-INPUT-COUNT-EXPORT2                             
+                 ELSE                                                           
+                 IF IN-EXPORT-RECORD-NBR = '3'                                  
+                    ADD 1 TO WS-INPUT-COUNT-EXPORT3                             
+                 ELSE                                                           
+                 IF IN-EXPORT-RECORD-NBR = '4'                                  
+                    ADD 1 TO WS-INPUT-COUNT-EXPORT4                             
+                 ELSE                                                           
+                 IF IN-EXPORT-RECORD-NBR = '5'                                  
+                    ADD 1 TO WS-INPUT-COUNT-EXPORT5                             
+                 END-IF                                                         
+                 END-IF                                                         
+                 END-IF                                                         
+                 END-IF                                                         
+                 END-IF                                                         
+              END-IF                                                            
+           END-IF.                                                              
+00352                                                                           
+00320  EJECT                                                                    
+                                                                                
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0020-TERADATA-LOGON                         *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0020-TERADATA-LOGON.                                                     
+00352                                                                           
+00234      MOVE TERADATA-TDP OF PARM TO LOGON-STRING-TDP.                       
+00234      DISPLAY 'TERADATA LOGON = ' LOGON-STRING.                            
+00352                                                                           
+00234      MOVE 'LOGON' TO REQUEST-TYPE.                                        
+                                                                                
+           EXEC SQL                                                             
+                LOGON :LOGON-STRING                                             
+           END-EXEC.                                                            
+                                                                                
+           PERFORM C990-ERROR-CHECK.                                            
+                                                                                
+           PERFORM C980-FORMAT-CUR-TIME.                                        
+           DISPLAY FORMAT-TIME, ' LOGON TERADATA'.                              
+                                                                                
+00320  EJECT                                                                    
+                                                                                
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0030-TERADATA-LOGOFF                        *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0030-TERADATA-LOGOFF.                                                    
+00352                                                                           
+00234      MOVE 'LOGOFF' TO REQUEST-TYPE.                                       
+                                                                                
+           EXEC SQL                                                             
+                LOGOFF                                                          
+           END-EXEC.                                                            
+                                                                                
+           PERFORM C990-ERROR-CHECK.                                            
+                                                                                
+           PERFORM C980-FORMAT-CUR-TIME.                                        
+           DISPLAY FORMAT-TIME, ' LOGOFF TERADATA'.                             
+                                                                                
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   1000-PROCESS-INPUT                          *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  1000-PROCESS-INPUT.                                                      
+                                                                                
+           IF PROCESS-EXP-3                                                     
+              MOVE 'N' TO PROCESS-EXP-3-IND                                     
+              PERFORM 1200-PROCESS-INPUT-3                                      
+           ELSE                                                                 
+              IF PROCESS-EXP-4                                                  
+                 MOVE 'N' TO PROCESS-EXP-4-IND                                  
+                 PERFORM 1300-PROCESS-INPUT-4                                   
+              ELSE                                                              
+                 IF IN-EXPORT-RECORD-NBR = '1' OR '2'                           
+                    PERFORM 1100-PROCESS-INPUT-1-2                              
+                 ELSE                                                           
+                    IF IN-EXPORT-RECORD-NBR = '3'                               
+                       PERFORM 1200-PROCESS-INPUT-3                             
+                    ELSE                                                        
+                       IF IN-EXPORT-RECORD-NBR = '4'                            
+                          PERFORM 1300-PROCESS-INPUT-4                          
+                       ELSE                                                     
+                          IF IN-EXPORT-RECORD-NBR = '5'                         
+                             PERFORM 1400-PROCESS-INPUT-5                       
+                          END-IF                                                
+                       END-IF                                                   
+                    END-IF                                                      
+                 END-IF                                                         
+              END-IF                                                            
+           END-IF.                                                              
+00315                                                                           
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   1100-PROCESS-INPUT-1-2                      *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  1100-PROCESS-INPUT-1-2.                                                  
+                                                                                
+00325 ***  GENERIC FORMATTING  ****************************************         
+00326                                                                           
+           MOVE WS-EX-PERIOD TO WS-LD-PERIOD.                                   
+           MOVE WS-EX-ACNA   TO WS-LD-CUST-ID.                                  
+00326                                                                           
+00325 ***  QUERY RESULT SET 1 FORMATTING  *****************************         
+00328                                                                           
+00329      IF WS-EX-EXPORT-NBR-1                                                
+                                                                                
+              MOVE 'FCC       '           TO WS-LD-TARIFF                       
+              MOVE 'DS1                 ' TO WS-LD-PRODUCT                      
+                                                                                
+              INITIALIZE WS-COMPUTED-FIELDS                                     
+                                                                                
+              MOVE WS-EX-USOC-REV    TO WS-COMPUTED-USOC-REV                    
+                                                                                
+              IF WS-EX-USOC = 'TMECS' OR 'BMAOX' OR 'BMAXX' OR 'TMJ1A'          
+                 MOVE WS-EX-USOC-REV TO WS-COMPUTED-LC-REV                      
+                 MOVE WS-EX-USOC-QTY TO WS-COMPUTED-LC-USOC-QTY                 
+              ELSE                                                              
+                 MOVE ZERO           TO WS-COMPUTED-LC-REV                      
+                                        WS-COMPUTED-LC-USOC-QTY                 
+              END-IF                                                            
+                                                                                
+              IF WS-EX-USOC-LOC = 'P' AND                                       
+                (WS-EX-USOC = '1L5XX' OR '1L5NS')                               
+                 MOVE WS-EX-USOC-REV TO WS-COMPUTED-IOM-REV                     
+                 MOVE WS-EX-USOC-QTY TO WS-COMPUTED-IOM-USOC-QTY                
+              ELSE                                                              
+                 MOVE ZERO           TO WS-COMPUTED-IOM-REV                     
+                                        WS-COMPUTED-IOM-USOC-QTY                
+              END-IF                                                            
+                                                                                
+              COMPUTE WS-COMPUTED-IOF-REV ROUNDED =                             
+                 WS-COMPUTED-USOC-REV - WS-COMPUTED-LC-REV -                    
+                 WS-COMPUTED-IOM-REV                                            
+                                                                                
+              IF WS-EX-USOC-LOC = 'F' AND                                       
+                (WS-EX-USOC = '1L5XX' OR '1L5NS')                               
+                 MOVE WS-EX-USOC-QTY TO WS-COMPUTED-IOF-USOC-QTY                
+              ELSE                                                              
+                 MOVE ZERO           TO WS-COMPUTED-IOF-USOC-QTY                
+              END-IF                                                            
+00326                                                                           
+              MOVE WS-EX-ZLOC-EIGHT TO SELECT-ZLOC-EIGHT                        
+              PERFORM C100-POPULATE-MCSA                                        
+00326                                                                           
+00325 ***  WRITE RESULT SET 1 RECORDS  ********************************         
+                                                                                
+              MOVE 'LC   '                 TO WS-LD-SUBPRODUCT                  
+              MOVE WS-COMPUTED-LC-USOC-QTY TO WS-LD-UNITS                       
+              MOVE WS-COMPUTED-LC-REV      TO WS-LD-REVENUE                     
+                                                                                
+              IF WS-LD-UNITS = ZERO AND WS-LD-REVENUE = ZERO                    
+                 ADD 1 TO WS-INPUT-RECS-NOT-WRITTEN                             
+              ELSE                                                              
+00333            WRITE OUT-LOAD-RECORD FROM WS-LD-RECORD                        
+00334            ADD 1 TO WS-OUTPUT-RECORD-COUNT                                
+              END-IF                                                            
+                                                                                
+              MOVE 'IOM  '                  TO WS-LD-SUBPRODUCT                 
+              MOVE WS-COMPUTED-IOM-USOC-QTY TO WS-LD-UNITS                      
+              MOVE WS-COMPUTED-IOM-REV      TO WS-LD-REVENUE                    
+                                                                                
+              IF WS-LD-UNITS = ZERO AND WS-LD-REVENUE = ZERO                    
+                 ADD 1 TO WS-INPUT-RECS-NOT-WRITTEN                             
+              ELSE                                                              
+00333            WRITE OUT-LOAD-RECORD FROM WS-LD-RECORD                        
+00334            ADD 1 TO WS-OUTPUT-RECORD-COUNT                                
+              END-IF                                                            
+                                                                                
+              MOVE 'IOF  '                  TO WS-LD-SUBPRODUCT                 
+              MOVE WS-COMPUTED-IOF-USOC-QTY TO WS-LD-UNITS                      
+              MOVE WS-COMPUTED-IOF-REV      TO WS-LD-REVENUE                    
+                                                                                
+              IF WS-LD-UNITS = ZERO AND WS-LD-REVENUE = ZERO                    
+                 ADD 1 TO WS-INPUT-RECS-NOT-WRITTEN                             
+              ELSE                                                              
+00333            WRITE OUT-LOAD-RECORD FROM WS-LD-RECORD                        
+00334            ADD 1 TO WS-OUTPUT-RECORD-COUNT                                
+              END-IF                                                            
+00340                                                                           
+           ELSE                                                                 
+00326                                                                           
+00325 ***  QUERY RESULT SET 2 FORMATTING  *****************************         
+00326                                                                           
+00329      IF WS-EX-EXPORT-NBR-2                                                
+                                                                                
+              MOVE 'FCC       '           TO WS-LD-TARIFF                       
+              MOVE 'DS3                 ' TO WS-LD-PRODUCT                      
+                                                                                
+              INITIALIZE WS-COMPUTED-FIELDS                                     
+                                                                                
+              MOVE WS-EX-USOC-REV    TO WS-COMPUTED-USOC-REV                    
+                                                                                
+              IF WS-EX-SPECIFIC-USOC-2A                                         
+                 MOVE WS-EX-USOC-REV TO WS-COMPUTED-LC-REV                      
+                 MOVE WS-EX-USOC-QTY TO WS-COMPUTED-LC-USOC-QTY                 
+              ELSE                                                              
+                 MOVE ZERO           TO WS-COMPUTED-LC-REV                      
+                                        WS-COMPUTED-LC-USOC-QTY                 
+              END-IF                                                            
+                                                                                
+              IF WS-EX-USOC = '1LPE6' OR '1LPE8' OR '1LPE9' OR                  
+                              '1LPEE' OR '1LPE4' OR '1LPE5' OR                  
+                              '1LPE7'                                           
+                 MOVE WS-EX-USOC-REV TO WS-COMPUTED-IOM-REV                     
+              ELSE                                                              
+                 MOVE ZERO           TO WS-COMPUTED-IOM-REV                     
+              END-IF                                                            
+                                                                                
+              IF WS-EX-USOC-LOC = 'P' AND                                       
+                (WS-EX-USOC = '1L5XX' OR '1L5NS')                               
+                 MOVE WS-EX-USOC-QTY TO WS-COMPUTED-IOM-USOC-QTY                
+              ELSE                                                              
+                 MOVE ZERO           TO WS-COMPUTED-IOM-USOC-QTY                
+              END-IF                                                            
+                                                                                
+              COMPUTE WS-COMPUTED-IOF-REV ROUNDED =                             
+                 WS-COMPUTED-USOC-REV - WS-COMPUTED-LC-REV -                    
+                 WS-COMPUTED-IOM-REV                                            
+                                                                                
+              IF WS-EX-USOC = '1LPS6' OR '1LPS8' OR '1LPS9' OR                  
+                              '1LPSD' OR '1LPSE' OR '1LPSF' OR                  
+                              '1LPS4' OR '1LPS5' OR '1LPS7' OR                  
+                              '1LPSG' OR '1LPSH' OR '1LPSJ' OR                  
+                              '1LPSA' OR '1LPSB' OR '1LPSC' OR                  
+                              '1LPNS'                                           
+                 MOVE WS-EX-USOC-QTY TO WS-COMPUTED-IOF-USOC-QTY                
+              ELSE                                                              
+                 MOVE ZERO           TO WS-COMPUTED-IOF-USOC-QTY                
+              END-IF                                                            
+00326                                                                           
+              MOVE WS-EX-ZLOC-EIGHT TO SELECT-ZLOC-EIGHT                        
+              PERFORM C100-POPULATE-MCSA                                        
+00326                                                                           
+00325 ***  WRITE RESULT SET 2 RECORDS  ********************************         
+                                                                                
+              MOVE 'LC   '                 TO WS-LD-SUBPRODUCT                  
+              MOVE WS-COMPUTED-LC-USOC-QTY TO WS-LD-UNITS                       
+              MOVE WS-COMPUTED-LC-REV      TO WS-LD-REVENUE                     
+                                                                                
+              IF WS-LD-UNITS = ZERO AND WS-LD-REVENUE = ZERO                    
+                 ADD 1 TO WS-INPUT-RECS-NOT-WRITTEN                             
+              ELSE                                                              
+00333            WRITE OUT-LOAD-RECORD FROM WS-LD-RECORD                        
+00334            ADD 1 TO WS-OUTPUT-RECORD-COUNT                                
+              END-IF                                                            
+                                                                                
+              MOVE 'IOM  '                  TO WS-LD-SUBPRODUCT                 
+              MOVE WS-COMPUTED-IOM-USOC-QTY TO WS-LD-UNITS                      
+              MOVE WS-COMPUTED-IOM-REV      TO WS-LD-REVENUE                    
+                                                                                
+              IF WS-LD-UNITS = ZERO AND WS-LD-REVENUE = ZERO                    
+                 ADD 1 TO WS-INPUT-RECS-NOT-WRITTEN                             
+              ELSE                                                              
+00333            WRITE OUT-LOAD-RECORD FROM WS-LD-RECORD                        
+00334            ADD 1 TO WS-OUTPUT-RECORD-COUNT                                
+              END-IF                                                            
+                                                                                
+              MOVE 'IOF  '                  TO WS-LD-SUBPRODUCT                 
+              MOVE WS-COMPUTED-IOF-USOC-QTY TO WS-LD-UNITS                      
+              MOVE WS-COMPUTED-IOF-REV      TO WS-LD-REVENUE                    
+                                                                                
+              IF WS-LD-UNITS = ZERO AND WS-LD-REVENUE = ZERO                    
+                 ADD 1 TO WS-INPUT-RECS-NOT-WRITTEN                             
+              ELSE                                                              
+00333            WRITE OUT-LOAD-RECORD FROM WS-LD-RECORD                        
+00334            ADD 1 TO WS-OUTPUT-RECORD-COUNT                                
+              END-IF                                                            
+00340                                                                           
+00335      END-IF                                                               
+00335      END-IF.                                                              
+00326                                                                           
+00325 ***  READ NEXT RECORD  ******************************************         
+00336                                                                           
+           PERFORM 0010-READ-EXPORT.                                            
+00315                                                                           
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   1200-PROCESS-INPUT-3                        *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  1200-PROCESS-INPUT-3.                                                    
+                                                                                
+           MOVE WS-PREV-3-EX-PERIOD TO WS-LD-PERIOD.                            
+           MOVE WS-PREV-3-EX-ACNA   TO WS-LD-CUST-ID.                           
+           MOVE 'FCC       '        TO WS-LD-TARIFF.                            
+           MOVE 'RINGS'             TO WS-LD-SUBPRODUCT.                        
+                                                                                
+           INITIALIZE WS-COMPUTED-FIELDS.                                       
+                                                                                
+           MOVE WS-PREV-3-EX-USOC-REV TO WS-COMPUTED-USOC-REV.                  
+                                                                                
+           IF WS-PREV-3-EX-CLASS-OF-SERVICE = 'XDE12'                           
+              MOVE +12                    TO WS-COMPUTED-SET3-SPEED             
+              MOVE 'OC12                ' TO WS-LD-PRODUCT                      
+           ELSE                                                                 
+           IF WS-PREV-3-EX-CLASS-OF-SERVICE = 'XDE1G'                           
+              MOVE +2                     TO WS-COMPUTED-SET3-SPEED             
+              MOVE 'DS3                 ' TO WS-LD-PRODUCT                      
+           ELSE                                                                 
+           IF WS-PREV-3-EX-CLASS-OF-SERVICE = 'XDE48'                           
+              MOVE +48                    TO WS-COMPUTED-SET3-SPEED             
+              MOVE 'OC48                ' TO WS-LD-PRODUCT                      
+           ELSE                                                                 
+           IF WS-PREV-3-EX-CLASS-OF-SERVICE = 'XDE49'                           
+              MOVE +49                    TO WS-COMPUTED-SET3-SPEED             
+              MOVE 'OC48                ' TO WS-LD-PRODUCT                      
+           ELSE                                                                 
+           IF WS-PREV-3-EX-CLASS-OF-SERVICE = 'XDE91'                           
+              MOVE +91                    TO WS-COMPUTED-SET3-SPEED             
+              MOVE 'OC192               ' TO WS-LD-PRODUCT                      
+           ELSE                                                                 
+           IF WS-PREV-3-EX-CLASS-OF-SERVICE = 'XDE92'                           
+              MOVE +92                    TO WS-COMPUTED-SET3-SPEED             
+              MOVE 'OC192               ' TO WS-LD-PRODUCT                      
+           ELSE                                                                 
+           IF WS-PREV-3-EX-CLASS-OF-SERVICE = 'XDEO3'                           
+              MOVE +3                     TO WS-COMPUTED-SET3-SPEED             
+              MOVE 'OC3                 ' TO WS-LD-PRODUCT                      
+           ELSE                                                                 
+           IF WS-PREV-3-EX-CLASS-OF-SERVICE = 'XDECC' OR 'XDENO' OR             
+                                              'XDEST'                           
+              MOVE +1                     TO WS-COMPUTED-SET3-SPEED             
+              MOVE 'DS3                 ' TO WS-LD-PRODUCT                      
+           END-IF                                                               
+           END-IF                                                               
+           END-IF                                                               
+           END-IF                                                               
+           END-IF                                                               
+           END-IF                                                               
+           END-IF                                                               
+           END-IF.                                                              
+00326                                                                           
+           MOVE WS-PREV-3-EX-ZLOC-EIGHT TO SELECT-ZLOC-EIGHT.                   
+           PERFORM C100-POPULATE-MCSA.                                          
+                                                                                
+           IF IN-EXPORT-RECORD-NBR = '3'                                        
+              IF WS-EX-SNID6 = WS-PREV-3-EX-SNID6                               
+                 MOVE ZERO TO WS-COMPUTED-SET3-RINGS                            
+                              WS-COMPUTED-SET3-RING-REV                         
+              ELSE                                                              
+                 MOVE 1    TO WS-COMPUTED-SET3-RINGS                            
+                 MOVE WS-PREV-3-EX-USOC-REV                                     
+                           TO WS-COMPUTED-SET3-RING-REV                         
+              END-IF                                                            
+           ELSE                                                                 
+              MOVE 1 TO WS-COMPUTED-SET3-RINGS                                  
+              MOVE WS-PREV-3-EX-USOC-REV                                        
+                     TO WS-COMPUTED-SET3-RING-REV                               
+           END-IF.                                                              
+00326                                                                           
+00325 ***  WRITE RESULT SET 3 RECORD  *********************************         
+                                                                                
+           MOVE WS-COMPUTED-SET3-RINGS    TO WS-LD-UNITS.                       
+           MOVE WS-COMPUTED-SET3-RING-REV TO WS-LD-REVENUE.                     
+                                                                                
+           IF WS-PREV-3-EX-SNID6-FLAG = 'H'                                     
+              ADD 1 TO WS-INPUT-RECS-NOT-WRITTEN                                
+           ELSE                                                                 
+              IF WS-LD-UNITS = ZERO AND WS-LD-REVENUE = ZERO                    
+                 ADD 1 TO WS-INPUT-RECS-NOT-WRITTEN                             
+              ELSE                                                              
+00333            WRITE OUT-LOAD-RECORD FROM WS-LD-RECORD                        
+00334            ADD 1 TO WS-OUTPUT-RECORD-COUNT                                
+              END-IF                                                            
+           END-IF.                                                              
+00326                                                                           
+00325 ***  READ AHEAD, IF NECESSARY, IN INPUT FILE AND HANDLE  ********         
+00325 ***  PROCESSING OF LAST EXPORT 3 RECORD WHEN IT IS TIME  ********         
+00326                                                                           
+           IF IN-EXPORT-RECORD-NBR = '3'                                        
+00326                                                                           
+              MOVE IN-EXPORT-RECORD TO WS-PREV-3-EX-RECORD                      
+              PERFORM 0010-READ-EXPORT                                          
+                                                                                
+              IF IN-EXPORT-RECORD-NBR = '3'                                     
+                 NEXT SENTENCE                                                  
+              ELSE                                                              
+                 IF WS-INPUT-COUNT-EXPORT3 GREATER THAN 1 AND                   
+                    LAST-EXP-3-NOT-PROCESSED                                    
+                    MOVE 'Y' TO PROCESS-EXP-3-IND                               
+                                LAST-EXP-3-IND                                  
+                 END-IF                                                         
+              END-IF                                                            
+                                                                                
+           END-IF.                                                              
+                                                                                
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   1300-PROCESS-INPUT-4                        *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  1300-PROCESS-INPUT-4.                                                    
+00326                                                                           
+           MOVE 'GSST      '           TO WS-LD-TARIFF.                         
+           MOVE WS-PREV-4-EX2-PERIOD   TO WS-LD-PERIOD.                         
+           MOVE WS-PREV-4-EX2-ZWC      TO WS-LD-CUST-ID.                        
+           MOVE WS-PREV-4-EX2-USOC-REV TO WS-LD-REVENUE.                        
+           MOVE 'RINGS'                TO WS-LD-SUBPRODUCT.                     
+00328                                                                           
+           IF WS-PREV-4-EX2-BCS-OC192-VALUE                                     
+              MOVE 'OC192               ' TO WS-LD-PRODUCT                      
+           ELSE                                                                 
+           IF WS-PREV-4-EX2-BCS-OC3-VALUE                                       
+              MOVE 'OC3                 ' TO WS-LD-PRODUCT                      
+           ELSE                                                                 
+           IF WS-PREV-4-EX2-BCS-OC48-VALUE                                      
+              MOVE 'OC48                ' TO WS-LD-PRODUCT                      
+           ELSE                                                                 
+           IF WS-PREV-4-EX2-BCS-DS3-VALUE                                       
+              MOVE 'DS3                 ' TO WS-LD-PRODUCT                      
+           ELSE                                                                 
+           IF WS-PREV-4-EX2-BCS-OC12-VALUE                                      
+              MOVE 'OC12                ' TO WS-LD-PRODUCT                      
+           ELSE                                                                 
+           IF WS-PREV-4-EX2-BCS-STS1-VALUE                                      
+              MOVE 'STS1                ' TO WS-LD-PRODUCT                      
+           END-IF                                                               
+           END-IF                                                               
+           END-IF                                                               
+           END-IF                                                               
+           END-IF                                                               
+           END-IF.                                                              
+00326                                                                           
+           MOVE WS-PREV-4-EX2-WIRECENTER8 TO SELECT-ZLOC-EIGHT.                 
+           PERFORM C100-POPULATE-MCSA.                                          
+                                                                                
+           IF IN-EXPORT-RECORD-NBR = '4'                                        
+              IF WS-EX2-SNID = WS-PREV-4-EX2-SNID                               
+                 MOVE ZERO TO WS-LD-UNITS                                       
+              ELSE                                                              
+                 MOVE 1    TO WS-LD-UNITS                                       
+              END-IF                                                            
+           ELSE                                                                 
+              MOVE 1       TO WS-LD-UNITS                                       
+           END-IF.                                                              
+00326                                                                           
+           PERFORM 1310-DETERMINE-SNID-FLAG.                                    
+00326                                                                           
+00325 ***  WRITE RESULT SET 4 RECORDS  ********************************         
+                                                                                
+           IF WS-DETERMINED-SNID-FLAG = 'H'                                     
+              ADD 1 TO WS-INPUT-RECS-NOT-WRITTEN                                
+           ELSE                                                                 
+              IF WS-LD-UNITS = ZERO AND WS-LD-REVENUE = ZERO                    
+                 ADD 1 TO WS-INPUT-RECS-NOT-WRITTEN                             
+              ELSE                                                              
+00333            WRITE OUT-LOAD-RECORD FROM WS-LD-RECORD                        
+00334            ADD 1 TO WS-OUTPUT-RECORD-COUNT                                
+              END-IF                                                            
+           END-IF.                                                              
+00326                                                                           
+00325 ***  READ AHEAD, IF NECESSARY, IN INPUT FILE AND HANDLE  ********         
+00325 ***  PROCESSING OF LAST EXPORT 4 RECORD WHEN IT IS TIME  ********         
+                                                                                
+           IF IN-EXPORT-RECORD-NBR = '4'                                        
+                                                                                
+              MOVE IN-EXPORT-RECORD TO WS-PREV-4-EX2-RECORD                     
+              PERFORM 0010-READ-EXPORT                                          
+                                                                                
+              IF IN-EXPORT-RECORD-NBR = '4'                                     
+                 NEXT SENTENCE                                                  
+              ELSE                                                              
+                 IF WS-INPUT-COUNT-EXPORT4 GREATER THAN 1 AND                   
+                    LAST-EXP-4-NOT-PROCESSED                                    
+                    MOVE 'Y' TO PROCESS-EXP-4-IND                               
+                                LAST-EXP-4-IND                                  
+                 END-IF                                                         
+              END-IF                                                            
+           END-IF.                                                              
+                                                                                
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   1310-DETERMINE-SNID-FLAG                    *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  1310-DETERMINE-SNID-FLAG.                                                
+                                                                                
+           MOVE WS-PREV-4-EX2-SNID TO WS-UNSTRING-FIELD.                        
+                                                                                
+           SET UNST-IDX TO 1.                                                   
+                                                                                
+           SEARCH WS-UNSTRING-TBL-ENTRIES                                       
+              VARYING UNST-IDX                                                  
+              AT END                                                            
+                 MOVE SPACES TO WS-DETERMINED-SNID-FLAG                         
+              WHEN WS-UNSTRING-TBL-CHAR (UNST-IDX) = ' '                        
+                 SET UNST-IDX DOWN BY 1                                         
+                 MOVE WS-UNSTRING-TBL-CHAR (UNST-IDX)                           
+                   TO WS-DETERMINED-SNID-FLAG                                   
+           END-SEARCH.                                                          
+                                                                                
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   1400-PROCESS-INPUT-5                        *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  1400-PROCESS-INPUT-5.                                                    
+                                                                                
+           MOVE 'GSST      '      TO WS-LD-TARIFF.                              
+           MOVE WS-EX2-PERIOD     TO WS-LD-PERIOD.                              
+           MOVE WS-EX2-ZWC        TO WS-LD-CUST-ID.                             
+           MOVE WS-EX2-USOC-REV   TO WS-LD-REVENUE.                             
+00326                                                                           
+           MOVE WS-EX2-WIRECENTER8 TO SELECT-ZLOC-EIGHT.                        
+           PERFORM C100-POPULATE-MCSA.                                          
+00326                                                                           
+           MOVE WS-EX2-USOC        TO SELECT-USOC.                              
+           PERFORM C200-POPULATE-PRODUCT.                                       
+                                                                                
+           IF WS-UCI-CD = 'IOF            '                                     
+              MOVE 'IOF  ' TO WS-LD-SUBPRODUCT                                  
+           ELSE                                                                 
+              IF WS-UCI-CD = 'IOM            '                                  
+                 MOVE 'IOM  ' TO WS-LD-SUBPRODUCT                               
+              ELSE                                                              
+                 MOVE 'LC   ' TO WS-LD-SUBPRODUCT                               
+              END-IF                                                            
+           END-IF.                                                              
+                                                                                
+           IF WS-UCI-CD-VALID                                                   
+              MOVE WS-EX2-USOC-QTY TO WS-LD-UNITS                               
+           ELSE                                                                 
+              MOVE ZERO            TO WS-LD-UNITS                               
+           END-IF.                                                              
+00326                                                                           
+00325 ***  WRITE RESULT SET 5 RECORDS  ********************************         
+                                                                                
+           IF WS-LD-UNITS = ZERO AND WS-LD-REVENUE = ZERO                       
+              ADD 1 TO WS-INPUT-RECS-NOT-WRITTEN                                
+           ELSE                                                                 
+00333         WRITE OUT-LOAD-RECORD FROM WS-LD-RECORD                           
+00334         ADD 1 TO WS-OUTPUT-RECORD-COUNT                                   
+           END-IF.                                                              
+00326                                                                           
+00325 ***  READ NEXT RECORD  ******************************************         
+00336                                                                           
+           PERFORM 0010-READ-EXPORT.                                            
+00336                                                                           
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   C100-POPULATE-MCSA                          *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  C100-POPULATE-MCSA.                                                      
+00326                                                                           
+           MOVE 'SELECT'         TO REQUEST-TYPE.                               
+                                                                                
+           EXEC SQL                                                             
+                SELECT MCSA                                                     
+                INTO :TABLE-MCSA                                                
+                FROM ICSFISR.CLLI_MCSA_MAP                                      
+                WHERE CLLI = :SELECT-ZLOC-EIGHT                                 
+           END-EXEC.                                                            
+                                                                                
+           PERFORM C990-ERROR-CHECK.                                            
+                                                                                
+           IF SQLCODE = 0                                                       
+              MOVE TABLE-MCSA TO WS-LD-MCSA                                     
+           ELSE                                                                 
+              IF SQLCODE = +100 OR -100                                         
+                 MOVE SPACES  TO WS-LD-MCSA                                     
+                 DISPLAY 'UNSUCCESSFUL ZLOC-EIGHT LOOKUP FOR:'                  
+                 DISPLAY SELECT-ZLOC-EIGHT                                      
+              END-IF                                                            
+           END-IF.                                                              
+00336                                                                           
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   C200-POPULATE-PRODUCT                       *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  C200-POPULATE-PRODUCT.                                                   
+00326                                                                           
+           MOVE 'SELECT'         TO REQUEST-TYPE.                               
+                                                                                
+           EXEC SQL                                                             
+                SELECT UCI_CD,                                                  
+                       PRODUCT                                                  
+                INTO :TABLE-USOC-FIELDS                                         
+                FROM ICSFISR.WIRELESS_USOCS                                     
+                WHERE USOC = :SELECT-USOC                                       
+           END-EXEC.                                                            
+                                                                                
+           PERFORM C990-ERROR-CHECK.                                            
+                                                                                
+           IF SQLCODE = 0                                                       
+              MOVE TABLE-UCI-CD  TO WS-UCI-CD                                   
+              MOVE TABLE-PRODUCT TO WS-LD-PRODUCT                               
+           ELSE                                                                 
+              IF SQLCODE = +100 OR -100                                         
+                 MOVE SPACES TO WS-UCI-CD                                       
+                                WS-LD-PRODUCT                                   
+                 DISPLAY 'UNSUCCESSFUL USOC LOOKUP FOR:'                        
+                 DISPLAY SELECT-USOC                                            
+              END-IF                                                            
+           END-IF.                                                              
+00326                                                                           
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   C980-FORMAT-CUR-TIME                        *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  C980-FORMAT-CUR-TIME.                                                    
+                                                                                
+           ACCEPT CUR-TIME FROM TIME.                                           
+           MOVE CORRESPONDING CUR-TIME TO FORMAT-TIME.                          
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   C990-ERROR-CHECK                            *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  C990-ERROR-CHECK.                                                        
+                                                                                
+           IF SQLCODE = 0 OR +100 OR -100                                       
+              NEXT SENTENCE                                                     
+           ELSE                                                                 
+              MOVE SPACES TO ERROR-TXT                                          
+              CALL PPRTEXT USING SQL-RDTRTCON,                                  
+                                 ERROR-CODE,                                    
+                                 ERROR-MSG,                                     
+                                 MAX-LENGTH                                     
+              MOVE ERROR-CODE TO OUT-CODE                                       
+              DISPLAY ' '                                                       
+              DISPLAY 'ERROR/WARNING DETECTED IN ', REQUEST-TYPE                
+              DISPLAY '   CODE:  ', OUT-CODE                                    
+              DISPLAY '   MSG:   ', ERROR-TXT                                   
+                                                                                
+              MOVE +3501 TO RETURN-CODE                                         
+                                                                                
+00229         CLOSE IN-EXPORT-FILE                                              
+00230               OUT-LOAD-FILE                                               
+                                                                                
+              GOBACK                                                            
+                                                                                
+00326      END-IF.                                                              
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   C999-USER-ABEND                             *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  C999-USER-ABEND.                                                         
+                                                                                
+           CLOSE IN-EXPORT-FILE                                                 
+                 OUT-LOAD-FILE.                                                 
+                                                                                
+           MOVE USER-ABEND-CODE TO RETURN-CODE.                                 
+                                                                                
+           CALL SN01AAB USING USER-ABEND-CODE.                                  
+  

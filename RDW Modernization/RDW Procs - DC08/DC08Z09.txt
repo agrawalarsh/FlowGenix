@@ -1,0 +1,387 @@
+//DC08Z09 PROC RMTHOST='D'                                                      
+//*          DUMP='D,HOLD=YES',                                                 
+//*          COND050='S020.RC EQ 3',                                            
+//*          COND060='S040.RC EQ 3',                                            
+//*          COND075='S075TRNR.RC EQ 3',                                        
+//*          LPL=LP,                                                            
+//*          MSG='*',                                                           
+//*          NIWLPL=LP,                                                         
+//*          NIWSITE=,                                                          
+//*          PRMLU050=DC08Z09C,                                                 
+//*          PRMLU060=DC08Z09D,                                                 
+//*          PRMLU077=DC08Z09E,                                                 
+//*          RMTHOST='D',                                                       
+//*          GDG1='+1',       GCP EXTRACT FILES                                 
+//*          CDTEST='',       C:D SCRIPT DURING TESTING, SEE COMMENTS           
+//*          CDLIB='D000.LP'  C:D PARM, CHG DURING TEST, SEE COMMENTS           
+//**                                                                            
+//***********************************************************************       
+//***********************************************************************       
+//**                                                                            
+//** JOB DC08Z09D - ECARS: INITIAL REPORTS AND GCP/SCV EXTRACT.                 
+//** RUNS ON MONDAYS.                                                           
+//**                                                                            
+//** THIS CATALOGED PROCEDURE CREATES THE WEEKLY                                
+//** REPORTS PRIOR TO THE CREDIT CALCULATION JOB (DC08Z10).                     
+//** IT ALSO EXTRACTS THE CONTRACT DATA AND TRANSMITS IT TO                     
+//** GCP/SVC (ADDED WITH PID 252117A, SEE DETAILS BELOW).                       
+//**                                                                            
+//** REVISION HISTORY:                                                          
+//** 11/07 ARW - INITIAL CREATION                                               
+//** 08/08 KAD - ECARS PHASE 2 ENHANCEMENT.                                     
+//**             REMOVED NO BILLED REVENUE REPORT.                              
+//**             EXISTING PENDING STATUS/WAITING REPORT WAS DIVIDED             
+//**             INTO WHOLESALE AND RETAIL REPORTS.                             
+//**                                                                            
+//** 05/2013 CS6266 - PID 252532A  ADD REPORT FOR NULL TRANSMIT_DATE            
+//** 06/2013 CS6266 - PID 252117A  ADD EXTRACT OF CONTRACT DATA AND             
+//**      TRANSMIT TO GCP/SVC, MORE DETAIL IN PROC STEPS.                       
+//**      THE GCP CONTACT AT IMPLEMENTATION IS PETER AHERN (PA1414).            
+//** 02/2015 CS6266 - INCREASE SPACE FOR GCP USOC EXPORT FILE                   
+//**      IN STEP S220USOX                                                      
+//**                                                                            
+//** 06/2016 CS6266 - INCREASE SPACE FOR GCP USOC EXPORT FILE                   
+//**      IN STEP S220USOX, FROM 300K TO 600K, COMMENTS BELOW                   
+//**                                                                            
+//***********************************************************************       
+//**---------------------------------------------------------------------       
+//** S010  DELETE OLD DATASET                                                   
+//**---------------------------------------------------------------------       
+//*S010    EXEC  PGM=IEFBR14                                            00024000
+//**                                                                    03267007
+//*DD1     DD  DSN=DC08&RMTHOST..PFZ09.CONTPEND.R,                              
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S020  CREATE RETAIL CONTRACTS IN PENDING STATUS REPORT                     
+//**---------------------------------------------------------------------       
+//*S020    EXEC  PGM=BTQMAIN,COND=(0,NE)                                00024000
+//**                                                                    03267007
+//*STEPLIB DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*NIWLOGON DD DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Z09A),                                
+//*            DISP=SHR                                                         
+//*RPTOUT  DD  DSN=DC08&RMTHOST..PFZ09.CONTPEND.R,                              
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(110,(10,10),RLSE),                                        
+//*            LRECL=110,                                                       
+//*            BLKSIZE=0,                                                       
+//*            RECFM=FB,                                                        
+//*            DSORG=PS,                                                        
+//*            AVGREC=K                                                         
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S030  DELETE OLD DATASET                                                   
+//**---------------------------------------------------------------------       
+//*S030    EXEC  PGM=IEFBR14,COND=(3,LT)                                00024000
+//*DD1     DD  DSN=DC08&RMTHOST..PFZ09.CONTPEND.W,                              
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S040  CREATE WHOLESALE CONTRACTS IN PENDING STATUS REPORT                  
+//**---------------------------------------------------------------------       
+//*S040    EXEC  PGM=BTQMAIN,COND=(0,LT,S030)                           00024000
+//*STEPLIB DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*NIWLOGON DD DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Z09B),                                
+//*            DISP=SHR                                                         
+//*RPTOUT  DD  DSN=DC08&RMTHOST..PFZ09.CONTPEND.W,                              
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(110,(10,10),RLSE),                                        
+//*            LRECL=110,                                                       
+//*            BLKSIZE=0,                                                       
+//*            RECFM=FB,                                                        
+//*            DSORG=PS,                                                        
+//*            AVGREC=K                                                         
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S050  EMAIL RETAIL CONTRACTS NEEDING APPROVAL REPORT                       
+//**---------------------------------------------------------------------       
+//*PENMAIL IF (&COND050) THEN                                                   
+//*S050    EXEC PGM=SN07OM3,COND=(3,LT),                                        
+//*           PARM=('CUID=DD:CUIDFILE',                                         
+//*           'F=ECARS@ATT.COM',                                                
+//*           'DSN=DC08&RMTHOST..PFZ09.CONTPEND.R',                             
+//*           'S=RETL PENDING CONTRACTS')                                       
+//**                                                                            
+//*CUIDFILE DD DSN=DC08&RMTHOST..LU.PARMLIB(&PRMLU050),                         
+//*            DISP=SHR                                                         
+//*PENMAIL ENDIF                                                                
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** S060  EMAIL WHOLESALE CONTRACTS NEEDING APPROVAL REPORT                    
+//**---------------------------------------------------------------------       
+//**                                                                            
+//*PENMAIL IF (&COND060) THEN                                                   
+//*S060    EXEC PGM=SN07OM3,COND=(3,LT),                                        
+//*           PARM=('CUID=DD:CUIDFILE',                                         
+//*           'F=ECARS@ATT.COM',                                                
+//*           'DSN=DC08&RMTHOST..PFZ09.CONTPEND.W',                             
+//*           'S=WHSL PENDING CONTRACTS')                                       
+//**                                                                            
+//*CUIDFILE DD DSN=DC08&RMTHOST..LU.PARMLIB(&PRMLU060),                         
+//*            DISP=SHR                                                         
+//*PENMAIL ENDIF                                                                
+//**                                                                            
+//*******************************************************************           
+//** REPORT: NULL TRANSMIT_DATE ADDED 2013/06 PID 252532A                       
+//*******************************************************************           
+//**---------------------------------------------------------------------       
+//** DELETE OLD DATASET                                                         
+//**---------------------------------------------------------------------       
+//*S070TRND EXEC PGM=IEFBR14,COND=(3,LT)                                00024000
+//*DD1     DD  DSN=DC08&RMTHOST..PFZ09.REPORT.NULLTRAN,                         
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** REPORT: CREDITS WITH NULL TRANSMIT DATE, INTERNAL USE ONLY                 
+//**---------------------------------------------------------------------       
+//*S075TRNR EXEC PGM=BTQMAIN,COND=(0,LT,S070TRND)                       00024000
+//**                                                                    03267007
+//*STEPLIB DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*NIWLOGON DD DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Z09D),                                
+//*            DISP=SHR                                                         
+//*RPTOUT  DD  DSN=DC08&RMTHOST..PFZ09.REPORT.NULLTRAN,                         
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(5,(2,2),RLSE),                                            
+//*            LRECL=80,                                                        
+//*            BLKSIZE=0,                                                       
+//*            RECFM=FB,                                                        
+//*            DSORG=PS,                                                        
+//*            AVGREC=K                                                         
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//**---------------------------------------------------------------------       
+//** EMAIL TRANSMIT DATE = NULL REPORT                                          
+//**---------------------------------------------------------------------       
+//*TRNMAIL IF (&COND075) THEN                                                   
+//*S077TRNE EXEC PGM=SN07OM3,COND=(3,LT),                                       
+//*           PARM=('CUID=DD:CUIDFILE',                                         
+//*           'F=ECARS@ATT.COM',                                                
+//*           'DSN=DC08&RMTHOST..PFZ09.REPORT.NULLTRAN',                        
+//*           'S=NULL CREDIT TRANSMIT_DATE')                                    
+//**                                                                            
+//*CUIDFILE DD DSN=DC08&RMTHOST..LU.PARMLIB(&PRMLU077),                         
+//*            DISP=SHR                                                         
+//*TRNMAIL ENDIF                                                                
+//**                                                                            
+//*******************************************************************           
+//** 06/2013 CS6266 - PID 252117A                                               
+//** GCP/SVC EXTRACT OF ECARS CONTRACT DATA                                     
+//** (GCP=DATA STORE ,SCV=SINGLE CUSTOMER VIEW GUI)                             
+//** EXTRACT ECARS PC_CONTRACT AND PC_CONTRACT_USOC_RATE INTO 2                 
+//** DIFFERENT FILES AND TRANSMIT TO GCP SERVER PER AID.                        
+//** SEE CONTACT NAME AT TOP.                                                   
+//** (FYI, THE OTHER JOB THAT SENDS WDW DATA TO GCP/SVC IS DC08Z20D)            
+//*******************************************************************           
+//***********************************************************************       
+//** ECARS CONTRACTS GCP EXTRACT: CREATE/POPULATE TMP TABLE                     
+//***********************************************************************       
+//*S200CON1 EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Z09E),                                
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                        
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//**  ECARS CONTRACTS: EXPORT FROM TEMP TABLE                                   
+//***********************************************************************       
+//**                                                                            
+//*S210CONX EXEC PGM=XPORT,COND=(3,LT)                                          
+//*STEPLIB DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**-------- LOGON FILE                                                         
+//*NIWLOGON DD DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                        
+//*            DISP=SHR                                                         
+//**                                                                            
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Z09F),                                
+//*            DISP=SHR                                                         
+//*OFILE   DD  DSN=DC08&RMTHOST..PFZ09.GCPEXT.ECARCON(&GDG1),                   
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(700,(50,20),RLSE),                                        
+//*            DCB=(LRECL=700,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//*            AVGREC=K                                                         
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//** ECARS CONTRACT USOCS: CREATE/POPULATE TMP TABLE                            
+//***********************************************************************       
+//*S215USO1 EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Z09G),                                
+//*            DISP=SHR                                                         
+//**--------PARM CONTAINING THE NIW LOGON                                       
+//*NIWLOGON DD DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                        
+//*            DISP=SHR                                                         
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***********************************************************************       
+//**  ECARS CONTRACT USOCS: EXPORT FROM TEMP TABLE                              
+//**                                                                            
+//** 06/2016 CS6266 - INCREASE SPACE FOR GCP USOC EXPORT FILE                   
+//**   IN STEP S220USOX, FROM 300K TO 1000K.                                    
+//**   SPACE ISSUES CAUSES JOB TO FAIL IN XPORT WITH CC=2000                    
+//**   BUT IF YOU LOOK IN JOB LOG IT IS A B37-04 SPACE ERROR.                   
+//**   AS OF TODAY NUM OF RECS = 1,028,509 SO 1000K.                            
+//**   THE ALLOCATED KILOBYTES ON PROD SAYS 555,693.                            
+//**                                                                            
+//***********************************************************************       
+//**                                                                            
+//*S220USOX EXEC PGM=XPORT,COND=(3,LT)                                          
+//*STEPLIB DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**-------- LOGON FILE                                                         
+//*NIWLOGON DD DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                        
+//*            DISP=SHR                                                         
+//**                                                                            
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Z09H),                                
+//*            DISP=SHR                                                         
+//*OFILE   DD  DSN=DC08&RMTHOST..PFZ09.GCPEXT.ECARUSOC(&GDG1),                  
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(1000,(1000,100),RLSE),                                    
+//*            DCB=(LRECL=550,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//*            AVGREC=K                                                         
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//***************************************************************               
+//**  CREATE C:D PARM WITH TODAY'S DATE IN THE TO FILENAME                      
+//***************************************************************               
+//**---------------------------------------------------------------------       
+//**        DELETE PREVIOUS FILES                                               
+//**---------------------------------------------------------------------       
+//*S230CDEL EXEC PGM=IEFBR14,COND=(3,LT)                                        
+//*DD1     DD  DSN=DC08&RMTHOST..PFZ09.GCPEXT.CDPARM&CDTEST,                    
+//*            DISP=(MOD,DELETE),                                               
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//**---------------------------------------------------------------------       
+//**        CREATE C:D PARM                                                     
+//**                                                                            
+//** RESTART INSTRUCTIONS: IF THIS STEP FAILS, RESTART IN PREVIOUS              
+//**    STEP S300CDEL                                                           
+//**---------------------------------------------------------------------       
+//*S235CDPM EXEC PGM=XPORT,COND=(3,LT)                                          
+//*STEPLIB DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**-------- LOGON FILE                                                         
+//*NIWLOGON DD DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                        
+//*            DISP=SHR                                                         
+//**                                                                            
+//*SYSIN   DD  DSN=D000.&LPL..PARMLIB(DC08Z09Y),                                
+//*            DISP=SHR                                                         
+//*OFILE   DD  DSN=DC08&RMTHOST..PFZ09.GCPEXT.CDPARM&CDTEST,                    
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(80,(1,1),RLSE),                                           
+//*            DCB=(LRECL=80,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//*            AVGREC=K                                                         
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//*****************************************************************             
+//** DUMMY STEP FOR C:D RESTART                                                 
+//*****************************************************************             
+//**                                                                            
+//*S240CDUM EXEC PGM=IEFBR14,COND=(3,LT)                                00024000
+//*DD1     DD  DSN=DC08&RMTHOST..PFZ09.GCPEXT.DUMMY,                            
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//********************************************************************          
+//** C:D TRANSMIT FILE TO GCP/SCV USING PARM CREATED IN THIS JOB                
+//**                                                                            
+//** WHEN TESTING, A PARM AND FILE HAVE TO BE CHANGED:                          
+//** 1. THE &CDLIB CAN BE SET TO A PERSONAL PARMLIB FOR DC08Z09Z                
+//**   SO THAT THE SNODE CAN BE CHANGED TO THE DEV/TEST SERVERS                 
+//**   ON THE RECEIVING SIDE                                                    
+//** 2. THE SYSIN DATASET BELOW NEEDS TO BE EDITED TO                           
+//**   POINT TO THE TEST FILES (DC08U) AND THE DATE ON THE                      
+//**   TO FILE CHANGED. THE &CDTEST NODE CAN                                    
+//**   BE USED TO POINT TO A DIFF DATASET FOR TESTING/RERUNS.                   
+//**                                                                            
+//** RESTART INSTRUCTIONS: IF THIS STEP FAILS, RESTART IN PREVIOUS              
+//**    STEP S240CDUM.                                                          
+//**                                                                            
+//** THIS STEP USES PARM DC08Z09Z WHICH HAS THE GENERIC C:D SCRIPT              
+//********************************************************************          
+//*S245SEND EXEC SL12B00,COND=(3,LT),                                           
+//*           PRTOUT=&MSG,                                                      
+//*           PRCSLIB=&CDLIB..PARMLIB                                           
+//**                                                                            
+//*S010.SYSIN DD DSN=DC08&RMTHOST..PFZ09.GCPEXT.CDPARM&CDTEST,                  
+//*            DISP=SHR                                                         
+//**                                                                            
+//********************************************************************          
+//** END OF STEPS FOR GCP/SCV CONTRACT EXTRACT                                  
+//********************************************************************          
+//**---------------------------------------------------------------------       
+//**       END OF CATALOGED PROCEDURE DC08Z09                                   
+//**---------------------------------------------------------------------       
+//CLEAN01 EXEC PGM=IEFBR14                                                      
+//FILE01 DD DSN=DC08&RMTHOST..PFZ09.TEFZ09,                                     
+// DISP=(MOD,DELETE)                                                            
+  

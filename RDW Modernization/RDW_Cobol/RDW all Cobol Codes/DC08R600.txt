@@ -1,0 +1,908 @@
+                                                                        04/24/15
+                                                                        DC08R600
+                                                                           LV008
+000100 IDENTIFICATION DIVISION.                                         0000000 
+000200 PROGRAM-ID.    DC08R600.                                         0000000 
+000300 AUTHOR.  CARLA SIMPSON.                                          0000000 
+000400 INSTALLATION.  ATT.                                              0000000 
+000500 DATE-WRITTEN.  MAR 2009.                                         0000000 
+000600 DATE-COMPILED.                                                   0000000 
+000700                                                                  0000000 
+000800********************* N O T I C E ****************************    0000000 
+000900**    NOT FOR DISCLOSURE OUTSIDE ATT                        **    0000000 
+001000**************************************************************    0000000 
+001100*  THIS PGM IS A CLONE OF PL1 PGM CF15W11A THAT IS IN CABS        0000000 
+001200*  IN THE 13 ATT STATES (NOT SE).                                 0000000 
+001300*  IT IS THE 1ST PGM IN THE JOB THAT MIMICS THE EDW ETL PROCESS   0000000 
+001400*  TO CREATE LOAD FILES FOR SE THAT LOOK LIKE THE EDW LOAD FILES. 0000000 
+001500*  THESE FILES WILL BE SENT TO THE UHV/ECDW/MOBILITY DATA WAREHOUS5€00000 
+001600*  IT RUNS AFTER EACH CABS CYCLE IN THE RAO'S.                    0000000 
+001700*  IT POPULATES A 'PREFIX/SORT KEY/ROLLUP KEY'                    0000000 
+001800*  IN THE 259 BYTES OF THE OUTPUT RECORD THEN                     0000000 
+001900*  ROLLS UP ALL BDT/CSR RECS WITH THE SAME RECTYPE (FIRST 6 CHARS)0000000 
+002000*  FOR AN ACCOUNT INTO 1 RECORD SO ALL SUFFIXES (CHAR 7-8) FOR A  0000000 
+002100*  RECTYPE ARE ON 1 RECORD (SEE COMMENTS BY WS OUTPUT VARS FOR    0000000 
+002200*  DETAILS).                                                      0000000 
+002300*  ( IF THERE ARE 2 CONCURRENT RECORDS WITH THE SAME RECTYPE      0000000 
+002400*    BUT NO SUFFIX RECORDS, THEY WILL BE WRITTEN AS 2 RECORDS     0000000 
+002500*    SEE COMMENTS FOR 103520 REC)                                 0000000 
+002600*  THE PREFIX IS POPULATED BUT                                    0000000 
+002700*  THE DATA ON EACH RECTYPE IS NOT CHANGED, JUST CONCATENATED     0000000 
+002800*  TO THE OUT REC FOR THE RECTYPE.                                0000000 
+002900**************************************************************    0000000 
+003000* REVISIONS:                                                 *    0000000 
+003100*                                                                 0000000 
+003200* 10/2009 CDS WR0910: FIX INITIALIZATION OF PREFIX AREA ON OUT-REC694€000 
+003300* PGM WAS INITIALIZING PREFIX AREA WHEN A 100101 WAS READ BUT     0000000 
+003400* A BAN COULD HAVE 40XXXX RECS WITH NO 100101 REC SO CHANGE       0000000 
+003500* LOGIC TO INITIALIZE PREFIX WHEN A NEW BAN IS READ               0000000 
+003600* SEE EMAILS FROM F. SMITH 9/9/09-9/21/09.                        0000000 
+003700*                                                                 0000000 
+003800**************************************************************    0000000 
+003900                                                                  0000000 
+004000 ENVIRONMENT DIVISION.                                            0000000 
+004100                                                                  0000000 
+004200 CONFIGURATION SECTION.                                           0000000 
+004300                                                                  0000000 
+004400 OBJECT-COMPUTER. IBM-370.                                        0000000 
+004500                                                                  0000000 
+004600 INPUT-OUTPUT SECTION.                                            0000000 
+004700                                                                  0000000 
+004800 FILE-CONTROL.                                                    0000000 
+004900     SELECT IN-BDT-FILE     ASSIGN TO INBDT.                      0000000 
+005000     SELECT IN-CYCLE-FILE   ASSIGN TO INCYCLE.                    0000000 
+005100                                                                  0000000 
+005200     SELECT OUT-ROLLUP-FILE ASSIGN TO OUTROLL.                    0000000 
+005300     SELECT OUT-CYCLE-FILE  ASSIGN TO OUTCYCLE.                   0000000 
+005400                                                                  0000000 
+005500 DATA DIVISION.                                                   0000000 
+005600                                                                  0000000 
+005700 FILE SECTION.                                                    0000000 
+005800                                                                  0000000 
+005900***************                                                   0000000 
+006000* INPUT FILES *                                                   0000000 
+006100***************                                                   0000000 
+006200                                                                  0000000 
+006300*---- CABS BDT AND CSR FILES SORTED BY RECTYPE----                0000000 
+006400 FD  IN-BDT-FILE                                                  0000000 
+006500     LABEL RECORDS ARE STANDARD                                   0000000 
+006600     RECORDING MODE IS F                                          0000000 
+006700     DATA RECORD IS IN-BDT-REC.                                   0000000 
+006800                                                                  0000000 
+006900 01  IN-BDT-REC                  PIC X(225).                      0000000 
+007000                                                                  0000000 
+007100*-------CYCLE CONTROL FILE (CONTAINS PREV CYCLE NUM)-------       0000000 
+007200 FD  IN-CYCLE-FILE                                                0000000 
+007300     LABEL RECORDS ARE STANDARD                                   0000000 
+007400     RECORDING MODE F                                             0000000 
+007500     DATA RECORD IS IN-CYCLE-REC.                                 0000000 
+007600 01  IN-CYCLE-REC.                                                0000000 
+007700     05 IN-PREV-CYCLE-NUM        PIC 9(04).                       0000000 
+007800                                                                  0000000 
+007900****************                                                  0000000 
+008000* OUTPUT FILES *                                                  0000000 
+008100****************                                                  0000000 
+008200                                                                  0000000 
+008300*---- CABS BDT/CSR RECORDS WITH SUFFIX RECORDS FOR SAME RECTYPE   0000000 
+008400*     ROLLED UP TO 1 RECORD - VARIABLE LENGTH                     0000000 
+008500 FD  OUT-ROLLUP-FILE                                              0000000 
+008600     DATA RECORD IS OUT-ROLLUP-REC                                0000000 
+008700     LABEL RECORDS ARE STANDARD                                   0000000 
+008800     BLOCK CONTAINS 0 RECORDS                                     0000000 
+008900     RECORDING MODE V.                                            0000000 
+009000                                                                  0000000 
+009100 01  OUT-ROLLUP-REC.                                              0000000 
+009200     05  FILLER           OCCURS 259 TO 4996 TIMES                0000000 
+009300                          DEPENDING ON WS-OUT-ROLLUP-REC-SIZE     0000000 
+009400                          PIC X.                                  0000000 
+009500                                                                  0000000 
+009600*------CYCLE CONTROL FILE - CONTAINS CYCLE NUM OF CURR BDT/CSR    0000000 
+009700 FD  OUT-CYCLE-FILE                                               0000000 
+009800     LABEL RECORDS ARE STANDARD                                   0000000 
+009900     RECORDING MODE F                                             0000000 
+010000     DATA RECORD IS OUT-CYCLE-REC.                                0000000 
+010100                                                                  0000000 
+010200 01  OUT-CYCLE-REC.                                               0000000 
+010300     05  OUT-CYCLE-NUM            PIC X(04).                      0000000 
+010400                                                                  0000000 
+010500******************************************************************‹‹Ÿ0000 
+010600 WORKING-STORAGE SECTION.                                         0000000 
+010700                                                                  0000000 
+010800 01  FILLER                              PIC X(27) VALUE          0000000 
+010900     'WORKING STORAGE STARTS HERE'.                               0000000 
+011000**************************************************************    0000000 
+011100***              INPUT RECORD                              ***    0000000 
+011200**************************************************************    0000000 
+011300                                                                  0000000 
+011400*---- LRECL 225                                                   0000000 
+011500 01  WS-IN-BDT-REC.                                               0000000 
+011600     05 WS-IN-BDT-RECTYPE                     PIC X(6).           0000000 
+011700     05 WS-IN-BDT-DETAIL.                                         0000000 
+011800       10 WS-IN-BDT-RECTYPE-SUFFIX            PIC X(2).           0000000 
+011900       10 WS-IN-BDT-FILLER01                  PIC X(14).          0000000 
+012000       10 WS-IN-BDT-BAN                       PIC X(13).          6909100 
+012100       10 WS-IN-REST-OF-REC                   PIC X(190).         0000000 
+012200                                                                  0000000 
+012300*---- I GOT THIS LAYOUT FROM DC08Q130                             0000000 
+012400 01  WS-IN-BDT-HDR     REDEFINES WS-IN-BDT-REC.                   0000000 
+012500     05  WS-IN-HDR-PREFIX            PIC X(3).                    0000000 
+012600     05  WS-IN-HDR-FILLER01          PIC X(13).                   0000000 
+012700     05  WS-IN-HDR-SOURCE            PIC X(3).                    0000000 
+012800     05  WS-IN-HDR-FILLER02          PIC X(31).                   0000000 
+012900     05  WS-IN-HDR-BILL-PERIOD       PIC X(8).                    0510000 
+013000     05  WS-IN-HDR-FILLER03          PIC X(24).                   0000000 
+013100     05  WS-IN-HDR-CURR-DATE         PIC X(8).                    0000000 
+013200     05  WS-IN-HDR-FILLER04          PIC X(20).                   0000000 
+013300     05  WS-IN-HDR-CYCLE-NUM         PIC 9(4).                    1110000 
+013400     05  WS-IN-HDR-FILLER05          PIC X(111).                  0000000 
+013500                                                                  0000000 
+013600*---------------------------------------------------              0000000 
+013700* THE BDT COPYLIBS ARE IN MZ01U.LC.COPYLIB                        0000000 
+013800* THE BDT 100101 REC DETAIL IS NEEDED TO POPULATE FIELDS IN       0000000 
+013900* THE PREFIX/ROLLUP KEY                                           0000000 
+014000*---------------------------------------------------              0000000 
+014100 01  WS-IN-BDT-100101  REDEFINES WS-IN-BDT-REC.                   0000000 
+014200     COPY MP07PBH.                                                0000000 
+014300                                                                  0000000 
+014400**************************************************************    0000000 
+014500***              OUTPUT RECORD                             ***    0000000 
+014600*  THE ROLLUP KEY (CHAR 1-259) IS THE RECORD PREFIX THAT IS USED  0000000 
+014700*  BY EDW. I'M NOT SURE HOW IT IS USED, I JUST COPIED THE LOGIC   0000000 
+014800*  FROM THE CF15W11A PGM (REC LAYOUT WAS 'SORT_KEY_SWBT')         0000000 
+014900*                                                                 0000000 
+015000*  THE ROLLUP TABLE CONTAINS THE WHOLE BDT RECORD MINUS   ***     0000000 
+015100*  THE FIRST 6 CHARS (REC TYPE) FOR EACH RECORD WITH THE          0000000 
+015200*  SAME REC TYPE (BUT WITH DIFFERENT SUFFIXES).                   0000000 
+015300*   EX:  RECTYPE 100513 SUFFIX 00 WOULD BE IN TBL(1)              0000000 
+015400*        AND SUFFIX 01 FOR SAME RECTYPE WOULD BE IN TBL(2)        0000000 
+015500*   COLS:  RECTYPE:         IN COLS 260-265                       0000000 
+015600*         '00' SUFFIX REC:  STARTS IN 266                         0000000 
+015700*         '01' SUFFIX REC:  485                                   0000000 
+015800*         '02' SUFFIX REC:  704                                   0000000 
+015900*         '03' SUFFIX REC:  923                                   0000000 
+016000*          ETC                                                    0000000 
+016100**************************************************************    0000000 
+016200*---(DON'T USER FILLER, INITIALIZE STATEMENT WON'T WORK)          0000000 
+016300                                                                  0000000 
+016400 01  WS-OUT-ROLLUP-REC.                                           0000000 
+016500*------- ROLLUP KEY/REC PREFIX = 259 BYTES--------------------    0000000 
+016600*------- THE ORIG REC LAYOUT FROM CF15W11A PL1 PGM IS AT BOTTOM   0000000 
+016700*------- OF THIS PGM (AS COMMENTS)                                0000000 
+016800     05  WS-OUT-ROLLUP-KEY.                                       0000000 
+016900         10 WS-OUT-KEY-STATE                PIC X(02).            0010000 
+017000         10 WS-OUT-KEY-RAO                  PIC X(03).            0030000 
+017100         10 WS-OUT-KEY-BILL-DATE            PIC X(08).            0060000 
+017200         10 WS-OUT-KEY-DLY-OCC-SORT-FILLER  PIC X(08).            0140000 
+017300         10 WS-OUT-KEY-SORT-STATE           PIC X(02).            0220000 
+017400         10 WS-OUT-CUST-IND-FILLER          PIC X(01).            0240000 
+017500         10 WS-OUT-KEY-MASTER-ACNA          PIC X(04).            0250000 
+017600         10 WS-OUT-KEY-ACNA                 PIC X(04).            0290000 
+017700         10 WS-OUT-KEY-BILL-NUM-10          PIC X(10).            0330000 
+017800         10 WS-OUT-KEY-BILL-CUST-CD         PIC X(03).            0430000 
+017900         10 WS-OUT-KEY-REC-TYPE-FILLER      PIC X(01).            0460000 
+018000         10 WS-OUT-KEY-PGM-ID-FILLER        PIC X(01).            0470000 
+018100         10 WS-OUT-KEY-SUB-SORT.                                  0000000 
+018200            15 WS-OUT-KEY-TANDEM-OFFICE     PIC X(1).             0480000 
+018300            15 WS-OUT-KEY-NOT-POPULATED1    PIC X(106).           0490000 
+018400            15 WS-OUT-KEY-LATA              PIC X(04).            1550000 
+018500            15 WS-OUT-KEY-NOT-POPULATED2    PIC X(75).            1590000 
+018600            15 WS-OUT-KEY-SWBT-OR-IC        PIC X(01).            2340000 
+018700*           --NUM OF RECS IN OUT TBL, VALUE=00 FOR 1 REC, 01 FOR 20000000 
+018800            15 WS-OUT-KEY-RECORD-COUNT      PIC 99.               2350000 
+018900            15 WS-OUT-KEY-NOT-POPULATED3    PIC X(23).            2370000 
+019000                                                                  0000000 
+019100     05  WS-OUT-ROLLUP-RECTYPE              PIC X(6).             2600000 
+019200                                                                  0000000 
+019300*------219 BYTES = RECTYPE SUFFIX + REST OF BDT REC               0000000 
+019400*------ THE TABLE NDX IS WS-OUT-ROLLUP-TBL-NDX                    0000000 
+019500*------ OCCURRENCE 1 STARTS IN 266, 2 IN 485, 3 IN 704            0000000 
+019600     05  WS-OUT-ROLLUP-DETAIL.                                    0000000 
+019700         10   WS-OUT-ROLLUP-TBL                                   0000000 
+019800                OCCURS 10 TIMES.                                  0000000 
+019900            15 WS-OUT-ROLLUP-SUFFIX         PIC X(2).             2660000 
+020000            15 WS-OUT-ROLLUP-BDT-REC        PIC X(217).           0000000 
+020100                                                                  0000000 
+020200 01  WS-OUT-HDR       REDEFINES WS-OUT-ROLLUP-REC.                0000000 
+020300     05  WS-OUT-HDR-STATE                   PIC X(02).            0000000 
+020400     05  WS-OUT-HDR-FILLER01                PIC X(147).           0000000 
+020500*    ---- THIS WAS CALLED CLASS OF SERVICE IN CF15W11A PGM        0000000 
+020600     05  WS-OUT-HDR-CYCLE-NUM               PIC X(05).            1500000 
+020700     05  WS-OUT-HDR-FILLER02                PIC X(105).           0000000 
+020800     05  WS-OUT-HDR-CREATE-PROG             PIC X(05).            2600000 
+020900     05  WS-OUT-HDR-FILLER03                PIC X(06).            0000000 
+021000     05  WS-OUT-HDR-BILL-PERIOD1            PIC X(02).            2710000 
+021100     05  WS-OUT-HDR-BILL-PERIOD2            PIC X(02).            2730000 
+021200     05  WS-OUT-HDR-BILL-PERIOD3            PIC X(02).            2750000 
+021300     05  WS-OUT-HDR-FILLER04                PIC X(15).            0000000 
+021400     05  WS-OUT-HDR-BILL-DATE-YYYYDDD       PIC X(07).            2920000 
+021500     05  WS-OUT-HDR-SYSTEM-TIME-HHMM        PIC X(04).            2990000 
+021600     05  WS-OUT-HDR-REGION-ID               PIC X(01).            3030000 
+021700     05  WS-OUT-HDR-DIVISION-ID             PIC X(01).            3040000 
+021800                                                                  0000000 
+021900 01  WS-OUT-TRL       REDEFINES WS-OUT-ROLLUP-REC.                0000000 
+022000     05  WS-OUT-TRL-FILLER01                PIC X(12).            0001000 
+022100     05  WS-OUT-TRL-RECTYPE                 PIC X(22).            0013000 
+022200     05  WS-OUT-TRL-FILLER02                PIC X(225).           0035000 
+022300     05  WS-OUT-TRL-CREATE-PROG             PIC X(05).            0260000 
+022400     05  WS-OUT-TRL-REC-CNT                 PIC S9(15) COMP-3.    0265000 
+022500     05  WS-OUT-TRL-BILL-DATE-YYYYDDD       PIC X(07).            0273000 
+022600     05  WS-OUT-TRL-FILLER03                PIC X(04).            0280000 
+022700     05  WS-OUT-TRL-REGION-ID               PIC X(01).            0284000 
+022800     05  WS-OUT-TRL-DIVISION-ID             PIC X(01).            0285000 
+022900                                                                  0000000 
+023000**************************************************************    0000000 
+023100*   RECORD SIZE VARS FOR VARIABLE LENGTH OUTPUT RECORD.           0000000 
+023200**************************************************************    0000000 
+023300*---- OUTREC REC SIZE FOR VB FILE:                                0000000 
+023400 01  WS-OUT-ROLLUP-REC-SIZE        PIC 9(5).                      0000000 
+023500                                                                  0000000 
+023600*----- CONSTANTS FOR SIZE OF PARTS OF THE OUTPUT RECORD           0000000 
+023700 01  WS-OUT-ROLLUP-HDR-SIZE        PIC 9(5) VALUE 304.            0000000 
+023800 01  WS-OUT-ROLLUP-TRL-SIZE        PIC 9(5) VALUE 285.            0000000 
+023900                                                                  0000000 
+024000 01  WS-OUT-ROLLUP-KEY-SIZE        PIC 9(5) VALUE 259.            0000000 
+024100 01  WS-OUT-ROLLUP-RECTYPE-SIZE    PIC 9(5) VALUE 6.              0000000 
+024200*--- THIS VALUE NEEDS TO BE MULTIPLIED BY WS-OUT-ROLLUP-TBL-NDX   0000000 
+024300 01  WS-OUT-ROLLUP-DETAIL-SIZE     PIC 9(5) VALUE 219.            0000000 
+024400                                                                  0000000 
+024500**************************************************************    0000000 
+024600***   SYSTEM SUBROUTINES                                   ***    0000000 
+024700**************************************************************    0000000 
+024800*---- USED TO GET THE DIVISION ID (RAO) AND HHMM FOR OUT HDR      0000000 
+024900 01  SN01APD                    PIC X(8)  VALUE 'SN01APD '.       0000000 
+025000 01  SN01APD-AREA.                                                0000000 
+025100     COPY SN01APD.                                                0000000 
+025200                                                                  0000000 
+025300*---- USED TO GET THE JULIAN DATE FROM BILL PERIOD FOR            0000000 
+025400*     OUTPUT HDR                                                  0000000 
+025500 01  SN01ADT                    PIC X(8)  VALUE 'SN01ADT '.       0000000 
+025600 01  SN01ADT-AREA.                                                0000000 
+025700     COPY SN01ADT.                                                0000000 
+025800                                                                  0000000 
+025900*------ABEND-------                                               0000000 
+026000 01  CALL-ABEND-FIELDS.                                           0000000 
+026100     05 SN01AAB             PIC X(8) VALUE 'SN01AAB '.            0000000 
+026200     05 ABEND-CODE-901      PIC S9(9) COMP SYNC VALUE +901.       0000000 
+026300     05 ABEND-CODE-902      PIC S9(9) COMP SYNC VALUE +902.       0000000 
+026400     05 ABEND-CODE-903      PIC S9(9) COMP SYNC VALUE +903.       0000000 
+026500     05 ABEND-CODE-904      PIC S9(9) COMP SYNC VALUE +904.       0000000 
+026600     05 ABEND-CODE-905      PIC S9(9) COMP SYNC VALUE +905.       0000000 
+026700     05 ABEND-CODE-906      PIC S9(9) COMP SYNC VALUE +906.       0000000 
+026800     05 ABEND-CODE-907      PIC S9(9) COMP SYNC VALUE +907.       0000000 
+026900     05 ABEND-CODE-908      PIC S9(9) COMP SYNC VALUE +908.       0000000 
+027000     05 ABEND-CODE-910      PIC S9(9) COMP SYNC VALUE +910.       0000000 
+027100     05 ABEND-CODE-911      PIC S9(9) COMP SYNC VALUE +911.       0000000 
+027200                                                                  0000000 
+027300**************************************************************    0000000 
+027400***                    STORAGE AREAS                       ***    0000000 
+027500**************************************************************    0000000 
+027600                                                                  0000000 
+027700*---- CYCLE NUM FROM FIRST HDR REC                                0000000 
+027800 01  WS-HDR1-CYCLE-NUM            PIC 9(04).                      0000000 
+027900                                                                  0000000 
+028000*---- CYCLE NUM FROM 2ND HDR REC                                  0000000 
+028100 01  WS-HDR2-CYCLE-NUM            PIC 9(04).                      0000000 
+028200                                                                  0000000 
+028300*--- USED TO DETERMINE IF A NEW RECTYPE HAS BEEN READ             0000000 
+028400 01  WS-IN-BDT-PREV-RECTYPE       PIC X(6)  VALUE '      '.       0000000 
+028500                                                                  0000000 
+028600*--- USED TO DETERMINE IF A NEW BAN HAS BEEN READ                 0000000 
+028700*--- SO ROLLUP PREFIX CAN BE INTIALIZED (IN CASE BAN HAS NO 1001010953Ÿ00 
+028800 01  WS-IN-BDT-PREV-BAN           PIC X(13) VALUE SPACES.         6909100 
+028900                                                                  0000000 
+029000*----INDEX FOR THE TABLE IN THE OUTPUT REC                        0000000 
+029100 01  WS-OUT-ROLLUP-TBL-NDX        PIC 99    VALUE 0.              0000000 
+029200                                                                  0000000 
+029300*---CONVERT SYSTEM TIME FROM SN01APD TO DISPLAY FORMAT            0000000 
+029400 01  WS-PD-TIME                   PIC 9(9).                       0000000 
+029500                                                                  0000000 
+029600 01  WS-SAVE-IN-HDR-BILL-PERIOD   PIC X(8).                       0000000 
+029700                                                                  0000000 
+029800**************************************************************    0000000 
+029900***                   INDICATORS                           ***    0000000 
+030000**************************************************************    0000000 
+030100                                                                  0000000 
+030200 01  WS-BDT-EOF-IND               PIC X(1)  VALUE 'N'.            0000000 
+030300     88  WS-BDT-EOF                         VALUE 'Y'.            0000000 
+030400                                                                  0000000 
+030500 01  WS-CYCLE-EOF-IND             PIC X(1)  VALUE 'N'.            0000000 
+030600     88  WS-CYCLE-EOF                       VALUE 'Y'.            0000000 
+030700                                                                  0000000 
+030800**************************************************************    0000000 
+030900***                      CONSTANTS                         ***    0000000 
+031000**************************************************************    0000000 
+031100 01  WS015-ONE                    PIC 9(9)  VALUE 000000001.      0000000 
+031200                                                                  0000000 
+031300**************************************************************    0000000 
+031400***                       COUNTERS                         ***    0000000 
+031500**************************************************************    0000000 
+031600 01  WS-RECS-READ                 PIC 9(9)  VALUE ZERO.           0000000 
+031700 01  WS-DETAIL-INRECS-PROCESSED   PIC 9(9)  VALUE ZERO.           0000000 
+031800 01  WS-BDT-RECS-WRITTEN          PIC 9(9)  VALUE ZERO.           0000000 
+031900                                                                  0000000 
+032000 LINKAGE SECTION.                                                 0000000 
+032100***************************************************************** 0000000 
+032200*  THE OUTPUT HDR REC NEEDS THE 2 CHAR STATE CODE.                0000000 
+032300*  IT IS SENT AS A PARM FROM THE JCL CAUSE THE RAO                0000000 
+032400*  IN THE INPUT HDR RECS DON'T ALWAY MATCH (IE: SITE Y JACKSONVILL5000000 
+032500*  FL RAO ON BDT HDR IS 036 WHICH IS REALLY THE CHARLOTTE NC RAO)(ˇŸ€0000 
+032600*  THE RAO ON THE 100101 SEEMS TO BE OK BUT BDT/CSR FROM A NO-BILL0000000 
+032700*  RUN WON'T HAVE ANY DETAIL RECS SO THE STATE ON THE OUTPUT HRD  0000000 
+032800*  CAN'T BE POPULATED ON IT.                                      0000000 
+032900***************************************************************** 0000000 
+033000 01  PARM.                                                        0000000 
+033100     05  PARM-LEN                         PIC S9(4) COMP.         0000000 
+033200     05  PARM-TEXT.                                               0000000 
+033300         10  PARM-STATE                   PIC X(2).               0000000 
+033400                                                                  0000000 
+033500 PROCEDURE DIVISION USING PARM.                                   0000000 
+033600******************************************************************0000000 
+033700***                                                            ***0000000 
+033800***                                                            ***0000000 
+033900***                                                            ***0000000 
+034000******************************************************************0000000 
+034100                                                                  0000000 
+034200 0000-MAIN-PROCEDURE.                                             0000000 
+034300                                                                  0000000 
+034400     DISPLAY '-----------BEGIN PROGRAM DC08R600---------------'   0000000 
+034500     DISPLAY 'STATE (FROM PARM) = ' PARM-STATE.                   0000000 
+034600                                                                  0000000 
+034700*--- OPEN FILES / INITIALIZE RECORDS -----------                  0000000 
+034800     PERFORM 9000-OPEN-FILES.                                     0000000 
+034900                                                                  0000000 
+035000*---- THE SORTED FILE HAS 2 HDR RECS FOLLOWED BY 1 TRAILER REC    0000000 
+035100     PERFORM 1000-PROCESS-HDRS.                                   0000000 
+035200                                                                  0000000 
+035300*--- READ FIRST DETAIL REC AND SET WS VARS------------            0000000 
+035400     PERFORM 8000-READ-IN-BDT-REC.                                0000000 
+035500     IF NOT WS-BDT-EOF                                            0000000 
+035600        MOVE WS-IN-BDT-RECTYPE TO WS-IN-BDT-PREV-RECTYPE          0000000 
+035700        MOVE WS-IN-BDT-RECTYPE TO WS-OUT-ROLLUP-RECTYPE           0000000 
+035800        MOVE WS-IN-BDT-BAN     TO WS-IN-BDT-PREV-BAN              6909100 
+035900        MOVE 0 TO WS-OUT-ROLLUP-TBL-NDX                           0000000 
+036000     END-IF.                                                      0000000 
+036100                                                                  0000000 
+036200*---------PROCESS DETAILS LOOP UNTIL EOF OF TRAILER RECORD        0000000 
+036300     PERFORM 2000-PROCESS-DETAILS-LOOP                            0000000 
+036400        UNTIL WS-BDT-EOF                                          0000000 
+036500              OR WS-IN-BDT-RECTYPE(1:3) = '999'                   0000000 
+036600                                                                  0000000 
+036700*---------WRITE LAST DETAIL RECTYPE PROCESSED--------------       0000000 
+036800     IF WS-OUT-ROLLUP-SUFFIX(1) NOT = SPACES                      0000000 
+036900       COMPUTE WS-OUT-ROLLUP-REC-SIZE =                           0000000 
+037000          WS-OUT-ROLLUP-KEY-SIZE +                                0000000 
+037100          WS-OUT-ROLLUP-RECTYPE-SIZE +                            0000000 
+037200          (WS-OUT-ROLLUP-DETAIL-SIZE * WS-OUT-ROLLUP-TBL-NDX)     0000000 
+037300       PERFORM 8200-WRITE-REC                                     0000000 
+037400     END-IF.                                                      0000000 
+037500                                                                  0000000 
+037600*---------PROCESS TRAILER REC/S (ERROR IF NO TRAILER REC)--       0000000 
+037700     IF NOT WS-BDT-EOF                                            0000000 
+037800         PERFORM 4000-PROCESS-TRAILER                             0000000 
+037900     ELSE                                                         0000000 
+038000        DISPLAY '!-------------------------------!'               0000000 
+038100        DISPLAY '! PROGRAM DC08R600 - ABEND 908  !'               0000000 
+038200        DISPLAY '! LAST RECORD IS NOT A TRAILER  !'               0000000 
+038300        DISPLAY '! (RECTYPE 999)                 !'               0000000 
+038400        DISPLAY '!-------------------------------!'               0000000 
+038500        CALL SN01AAB USING ABEND-CODE-908                         0000000 
+038600     END-IF.                                                      0000000 
+038700                                                                  0000000 
+038800*------ERROR IF NO DETAIL RECS AND A VALID BILL PERIOD (NOT NO-BIL3000000 
+038900     IF WS-DETAIL-INRECS-PROCESSED = 0                            0000000 
+039000        AND                                                       0000000 
+039100        WS-SAVE-IN-HDR-BILL-PERIOD NOT = '00000000'               0000000 
+039200          DISPLAY '!-------------------------------!'             0000000 
+039300          DISPLAY '! PROGRAM DC08R600 - ABEND 911  !'             0000000 
+039400          DISPLAY '! FILE HAS NO DETAIL RECS BUT   !'             0000000 
+039500          DISPLAY '! NOT A NO-BILL PERIOD          !'             0000000 
+039600          DISPLAY '! HDR BP = ' WS-SAVE-IN-HDR-BILL-PERIOD        0000000 
+039700          DISPLAY '!-------------------------------!'             0000000 
+039800          CALL SN01AAB USING ABEND-CODE-911                       0000000 
+039900     END-IF                                                       0000000 
+040000                                                                  0000000 
+040100*----WRITE THIS BP'S CYCLE (FROM HDR) TO CYCLE CTRL GDG---------  0000000 
+040200*----DO AT END OF PGM IN CASE A RESTART IS NEEDED BEFORE THIS STEP0000000 
+040300     WRITE OUT-CYCLE-REC                                          0000000 
+040400                                                                  0000000 
+040500     DISPLAY ' '                                                  0000000 
+040600     DISPLAY 'RECS READ   : ' WS-RECS-READ                        0000000 
+040700     DISPLAY 'DETAIL RECS : ' WS-DETAIL-INRECS-PROCESSED          0000000 
+040800     DISPLAY 'RECS WRITTEN: ' WS-BDT-RECS-WRITTEN                 0000000 
+040900        '  (WILL BE LESS THAN RECS READ SINCE  SUFFIX RECS ARE'   0000000 
+041000     DISPLAY '                            ROLLED UP TO 1 RECORD)' 0000000 
+041100                                                                  0000000 
+041200*----- IF NO-BILL FILE SET RC TO 4 SO OTHER STEPS IN JOB WON'T RUN0000000 
+041300     IF WS-SAVE-IN-HDR-BILL-PERIOD = '00000000'                   0000000 
+041400         MOVE +0004 TO RETURN-CODE                                0000000 
+041500          DISPLAY '!----------------------------------!'          0000000 
+041600          DISPLAY '! PROGRAM DC08R600 - COND CODE 4   !'          0000000 
+041700          DISPLAY '! FILE IS A NO-BILL, REMAINING JOB !'          0000000 
+041800          DISPLAY '! STEPS WILL NOT RUN.              !'          0000000 
+041900          DISPLAY '! HDR BP = ' WS-SAVE-IN-HDR-BILL-PERIOD        0000000 
+042000          DISPLAY '!----------------------------------!'          0000000 
+042100     END-IF                                                       0000000 
+042200                                                                  0000000 
+042300     PERFORM 9100-CLOSE-FILES.                                    0000000 
+042400     DISPLAY '-----------END PROGRAM DC08R600---------------'     0000000 
+042500     GOBACK.                                                      0000000 
+042600                                                                  0000000 
+042700******************************************************************0000000 
+042800*** PROCESS HEADERS                                            ***0000000 
+042900* THERE WILL BE 2 HEADER RECS: 1 FROM CSR FILE, 1 FROM BDT FILE   0000000 
+043000* THEY BOTH MUST EXIST, HAVE THE SAME CYCLE NUM AND BE 1 GREATER  0000000 
+043100* THAN CYCLE NUM FROM PREVIOUS FILES.                             0000000 
+043200******************************************************************0000000 
+043300                                                                  0000000 
+043400 1000-PROCESS-HDRS.                                               0000000 
+043500                                                                  0000000 
+043600*----GET SYSTEM SITE CODE AND TIME TO POPULATE OUT-HDR            0000000 
+043700     CALL SN01APD USING SN01APD-AREA                              0000000 
+043800     CANCEL SN01APD                                               0000000 
+043900     DISPLAY ' '                                                  0000000 
+044000     DISPLAY 'INFO FROM SN01APD:'                                 0000000 
+044100     DISPLAY '  RUN DATE  =  ' PD-CALENDAR-DATE                   0000000 
+044200     DISPLAY '  SITE CODE =  ' PD-SITE-CODE                       0000000 
+044300     DISPLAY '  SITE NAME =  ' PD-SITE-NAME                       0000000 
+044400     DISPLAY '  STATE CODE = ' PD-STATE-SITE-CODE                 0000000 
+044500     DISPLAY '  STATE NAME = ' PD-STATE-NAME                      0000000 
+044600     MOVE PD-TIME TO WS-PD-TIME                                   0000000 
+044700     DISPLAY '  SYS TIME =   ' WS-PD-TIME                         0000000 
+044800                                                                  0000000 
+044900*----GET FIRST HEADER RECORD (IT IS FROM CSR FILE):               0000000 
+045000     PERFORM 8000-READ-IN-BDT-REC.                                0000000 
+045100     IF WS-BDT-EOF                                                0000000 
+045200        DISPLAY '!-------------------------------!'               0000000 
+045300        DISPLAY '! PROGRAM DC08R600 - ABEND 901  !'               0000000 
+045400        DISPLAY '! NO RECORDS ON INPUT BDT FILE  !'               0000000 
+045500        DISPLAY '!-------------------------------!'               0000000 
+045600        CALL SN01AAB USING ABEND-CODE-901                         0000000 
+045700     END-IF                                                       0000000 
+045800                                                                  0000000 
+045900     DISPLAY ' '                                                  0000000 
+046000     DISPLAY '------ DATA ON FIRST HEADER REC (FROM CSR FILE):'   0000000 
+046100     DISPLAY 'CABS HDR1 BILL PERIOD:   ' WS-IN-HDR-BILL-PERIOD    0000000 
+046200     DISPLAY 'CABS HDR1 RUN DATE:      ' WS-IN-HDR-CURR-DATE      0000000 
+046300     DISPLAY 'CABS HDR1 CYCLE NUMBER:  ' WS-IN-HDR-CYCLE-NUM      0000000 
+046400     DISPLAY 'CABS HDR1 REC:'                                     0000000 
+046500     DISPLAY WS-IN-BDT-HDR                                        0000000 
+046600                                                                  0000000 
+046700     IF WS-IN-HDR-PREFIX NOT = '000'                              0000000 
+046800        DISPLAY '!-----------------------------------------!'     0000000 
+046900        DISPLAY '! PROGRAM DC08R600 - ABEND 902:           !'     0000000 
+047000        DISPLAY '! THE FIRST RECORD IS NOT A HEADER REC    !'     0000000 
+047100        DISPLAY '!-----------------------------------------!'     0000000 
+047200        CALL SN01AAB USING ABEND-CODE-902                         0000000 
+047300     END-IF                                                       0000000 
+047400                                                                  0000000 
+047500*----- SAVE CYCLE NUM FROM 1ST HDR REC SO IT CAN BE VERIFIED      0000000 
+047600     MOVE WS-IN-HDR-CYCLE-NUM TO WS-HDR1-CYCLE-NUM.               0000000 
+047700                                                                  0000000 
+047800*----GET 2ND HDR RECORD (IT IS FROM THE BDT FILE:                 0000000 
+047900     PERFORM 8000-READ-IN-BDT-REC.                                0000000 
+048000     IF WS-BDT-EOF                                                0000000 
+048100        DISPLAY '!-----------------------------------------!'     0000000 
+048200        DISPLAY '! PROGRAM DC08R600 - ABEND 903:           !'     0000000 
+048300        DISPLAY '! FILE EOF AFTER FIRST HEADER REC         !'     0000000 
+048400        DISPLAY '!-----------------------------------------!'     0000000 
+048500        CALL SN01AAB USING ABEND-CODE-903                         0000000 
+048600     END-IF                                                       0000000 
+048700                                                                  0000000 
+048800     DISPLAY ' '                                                  0000000 
+048900     DISPLAY '------ DATA ON SECOND HEADER REC (FROM BDT FILE):'  0000000 
+049000     DISPLAY 'CABS HDR2 BILL PERIOD:   ' WS-IN-HDR-BILL-PERIOD    0000000 
+049100     DISPLAY 'CABS HDR2 RUN DATE:      ' WS-IN-HDR-CURR-DATE      0000000 
+049200     DISPLAY 'CABS HDR2 CYCLE NUMBER:  ' WS-IN-HDR-CYCLE-NUM      0000000 
+049300     DISPLAY 'CABS HDR2 REC:'                                     0000000 
+049400     DISPLAY WS-IN-BDT-HDR                                        0000000 
+049500     DISPLAY ' '                                                  0000000 
+049600                                                                  0000000 
+049700     IF WS-IN-HDR-PREFIX NOT = '000'                              0000000 
+049800        DISPLAY '!-----------------------------------------!'     0000000 
+049900        DISPLAY '! PROGRAM DC08R600 - ABEND 904:           !'     0000000 
+050000        DISPLAY '! THE 2ND RECORD IS NOT A HEADER REC      !'     0000000 
+050100        DISPLAY '!-----------------------------------------!'     0000000 
+050200        CALL SN01AAB USING ABEND-CODE-904                         0000000 
+050300     END-IF                                                       0000000 
+050400                                                                  0000000 
+050500*----- SAVE CYCLE NUM FROM 1ST HDR REC SO IT CAN BE VERIFIED      0000000 
+050600     MOVE WS-IN-HDR-CYCLE-NUM TO WS-HDR2-CYCLE-NUM.               0000000 
+050700                                                                  0000000 
+050800*---VERIFY THAT CYCLE NUM ON IN BDT IS 1 GREATER THAN PREV CYCLE N4400000 
+050900*---FROM CYCLE NUM CONTROL FILE THEN WRITE NEW CYCLE NUM          0000000 
+051000     PERFORM 1100-CHECK-CYCLE-NUM.                                0000000 
+051100                                                                  0000000 
+051200*-----------------------------------------------------------------0000000 
+051300* AT THIS POINT THE HDR RECS HAVE PASSED EDITS, POPULATE          0000000 
+051400* AND WRITE THE OUT HEADER REC:                                   0000000 
+051500*-----------------------------------------------------------------0000000 
+051600                                                                  0000000 
+051700*----CONVERT BILL PERIOD FROM IN-HDR REC TO JULIAN YYYYDDD        0000000 
+051800*--- AND POPULATE BILL PERIOD ON OUT-HDR REC.                     0000000 
+051900*----IF THIS IS A NO-BILL THE BILL PERIOD WILL BE 00000000 SO     0000000 
+052000*--- DON'T CALL SN01ADT TO CONVERT GREG DATE TO JULIAN DATE       0000000 
+052100*--- JUST MOVE THE 00000000 TO OUT HDR BILL PERIOD                0000000 
+052200     IF WS-IN-HDR-BILL-PERIOD NOT = '00000000'                    0000000 
+052300        MOVE SPACES  TO  SN01ADT-AREA                             0000000 
+052400        MOVE 640     TO  DT-AREA-LENGTH                           0000000 
+052500        MOVE 1       TO  DT-FUNCTION                              0000000 
+052600        MOVE WS-IN-HDR-BILL-PERIOD TO DT-P-LONG-GREG              0000000 
+052700        MOVE 'Y'     TO  DT-YEAR-FIRST                            0000000 
+052800                                                                  0000000 
+052900        CALL SN01ADT USING SN01ADT-AREA                           0000000 
+053000        DISPLAY ' '                                               0000000 
+053100        DISPLAY 'INFO FROM SN01ADTD:'                             0000000 
+053200        DISPLAY '  RETURN CODE = ' RETURN-CODE                    0000000 
+053300        DISPLAY '  BILL PERIOD = ' WS-IN-HDR-BILL-PERIOD ' '      0000000 
+053400               DT-O-LONG-JUL                                      0000000 
+053500        MOVE DT-O-LONG-JUL   TO WS-OUT-HDR-BILL-DATE-YYYYDDD      0000000 
+053600*    -----NO-BILL PERIOD = 00000000:                              0000000 
+053700     ELSE                                                         0000000 
+053800        MOVE WS-IN-HDR-BILL-PERIOD TO                             0000000 
+053900                                WS-OUT-HDR-BILL-DATE-YYYYDDD      0000000 
+054000     END-IF.                                                      0000000 
+054100                                                                  0000000 
+054200*---POPULATE OTHER FIELDS ON OUTPUT HEADER---                     0000000 
+054300     MOVE PARM-STATE             TO WS-OUT-HDR-STATE              0000000 
+054400     MOVE WS-IN-HDR-CYCLE-NUM    TO WS-OUT-HDR-CYCLE-NUM          0000000 
+054500     MOVE 'R600'                 TO WS-OUT-HDR-CREATE-PROG        0000000 
+054600     MOVE '00'                   TO WS-OUT-HDR-BILL-PERIOD1       0000000 
+054700     MOVE '00'                   TO WS-OUT-HDR-BILL-PERIOD2       0000000 
+054800     MOVE '00'                   TO WS-OUT-HDR-BILL-PERIOD3       0000000 
+054900     MOVE WS-PD-TIME(2:4)        TO WS-OUT-HDR-SYSTEM-TIME-HHMM   0000000 
+055000     MOVE 'B'                    TO WS-OUT-HDR-REGION-ID          0000000 
+055100     MOVE PD-SITE-CODE           TO WS-OUT-HDR-DIVISION-ID        0000000 
+055200                                                                  0000000 
+055300*----WRITE OUTPUT HEADER                                          0000000 
+055400     COMPUTE WS-OUT-ROLLUP-REC-SIZE = WS-OUT-ROLLUP-HDR-SIZE      0000000 
+055500     PERFORM 8200-WRITE-REC                                       0000000 
+055600     INITIALIZE WS-OUT-ROLLUP-REC                                 0000000 
+055700                                                                  0000000 
+055800*----SAVE BILL PERIOD FROM HDR REC TO CHECK FOR NO BILL LATER     0000000 
+055900     MOVE WS-IN-HDR-BILL-PERIOD TO WS-SAVE-IN-HDR-BILL-PERIOD     0000000 
+056000                                                                  0000000 
+056100*----THIS READS THE 3RD REC WHICH LOOKS LIKE A TRAILER REC        0000000 
+056200     PERFORM 8000-READ-IN-BDT-REC.                                0000000 
+056300     IF WS-IN-HDR-PREFIX NOT = '999'                              0000000 
+056400        DISPLAY '!-----------------------------------------!'     0000000 
+056500        DISPLAY '! PROGRAM DC08R600 - ABEND 907:           !'     0000000 
+056600        DISPLAY '! THE 3RD IS NOT RECTYPE 999.             !'     0000000 
+056700        DISPLAY '!-----------------------------------------!'     0000000 
+056800        CALL SN01AAB USING ABEND-CODE-907                         0000000 
+056900     END-IF                                                       0000000 
+057000                                                                  0000000 
+057100     CONTINUE.                                                    0000000 
+057200                                                                  0000000 
+057300******************************************************************0000000 
+057400*  VERIFY THAT THE CYCLE NUM OF THE 1ST (CSR) HDR REC AND         0000000 
+057500*  2ND (BDT) HDR REC IS 1 GREATER THAN PREV CYCLE NUM.            0000000 
+057600*  THEN WRITE CURR CYCLE NUM TO NEXT GEN OF CYCLE FILE.           0000000 
+057700******************************************************************0000000 
+057800 1100-CHECK-CYCLE-NUM.                                            0000000 
+057900     PERFORM 8100-READ-IN-CYCLE-REC                               0000000 
+058000                                                                  0000000 
+058100     IF WS-CYCLE-EOF                                              0000000 
+058200        DISPLAY '!-------------------------------!'               0000000 
+058300        DISPLAY '! PROGRAM DC08R600 - ABEND 905  !'               0000000 
+058400        DISPLAY '! NO RECORDS ON INPUT CYCLE     !'               0000000 
+058500        DISPLAY '! CONTROL FILE                  !'               0000000 
+058600        DISPLAY '!-------------------------------!'               0000000 
+058700        CALL SN01AAB USING ABEND-CODE-905                         0000000 
+058800     END-IF                                                       0000000 
+058900                                                                  0000000 
+059000*----- CYCLE NUMS ON HDR RECS SHOULD BE 1 GREATER THAN PREV CYCLE 5440000 
+059100*------ IF NOT ABEND.                                             0000000 
+059200*----- (PREV CYCLE NUM IS ZERO FOR THE INITIAL RUN ONLY)---       0000000 
+059300     IF ( WS-HDR1-CYCLE-NUM = IN-PREV-CYCLE-NUM + 1               0000000 
+059400          AND                                                     0000000 
+059500          WS-HDR2-CYCLE-NUM = IN-PREV-CYCLE-NUM + 1               0000000 
+059600        )                                                         0000000 
+059700        OR                                                        0000000 
+059800        ( IN-PREV-CYCLE-NUM = ZERO                                0000000 
+059900          AND                                                     0000000 
+060000          WS-HDR1-CYCLE-NUM = WS-HDR2-CYCLE-NUM                   0000000 
+060100        )                                                         0000000 
+060200                                                                  0000000 
+060300          MOVE WS-HDR1-CYCLE-NUM TO OUT-CYCLE-NUM                 0000000 
+060400*         ----(DON'T WRITE CYCLE NUM UNTIL END OF PROGRAM         0000000 
+060500*         ---- IN CASE A RESTART IS NEEDED)                       0000000 
+060600                                                                  0000000 
+060700        ELSE                                                      0000000 
+060800          DISPLAY '!------------------------------------------'   0000000 
+060900          DISPLAY '! PROGRAM DC08R600 - USER ABEND 906        '   0000000 
+061000          DISPLAY '! THE CYCLE NUMS ON THE CSR/BDT INPUT      '   0000000 
+061100          DISPLAY '! HEADER RECS ARE NOT 1 GREATER THAN THE   '   0000000 
+061200          DISPLAY '! PREVIOUS CYCLE NUM FROM CONTROL FILE:    '   0000000 
+061300          DISPLAY '! PREVIOUS CYCLE:    ' IN-PREV-CYCLE-NUM       0000000 
+061400          DISPLAY '! CABS CSR CYCLE:    ' WS-HDR1-CYCLE-NUM       0000000 
+061500          DISPLAY '! CABS BDT CYCLE:    ' WS-HDR2-CYCLE-NUM       0000000 
+061600          DISPLAY '!------------------------------------------'   0000000 
+061700          CALL SN01AAB USING ABEND-CODE-906                       0000000 
+061800       END-IF                                                     0000000 
+061900                                                                  0000000 
+062000     CONTINUE.                                                    0000000 
+062100                                                                  0000000 
+062200******************************************************************0000000 
+062300*    ROLLUP ALL THE RECORDS WITH THE SAME RECTYPE FOR AN ACCOUNT  0000000 
+062400*    INTO 1 RECORD (IE: RECTYPE 100101 WILL HAVE SUFFIX 00, 01,   0000000 
+062500*    ETC ON 1 OUTPUT RECORD).                                     0000000 
+062600*    READ RECS AND BUILD OUTPUT REC OF ALL SUFFIXES, WHEN A       0000000 
+062700*    NEW BAN OR RECTYPE IS READ WRITE THE OUT RECORD.             0000000 
+062800*    EXCEPTION IS THE 103520, START A NEW GROUP OF THESE          0000000 
+062900*    IF THE SUFFIX 00 RECORD IS READ (SEE MORE COMMENTS BELOW).   0000000 
+063000******************************************************************0000000 
+063100                                                                  0000000 
+063200 2000-PROCESS-DETAILS-LOOP.                                       0000000 
+063300                                                                  0000000 
+063400*----- WRITE OUT REC FOR PREV BAN OR RECTYPE IF:                  0000000 
+063500*        (1. CURR INREC IS A DIFFERENT BAN THAN PREV RECORD       0000000 
+063600*        OR                                                       0000000 
+063700*        2. CURR INREC IS A DIFFERENT RECTYPE THAN PREV RECORD    0000000 
+063800*        OR                                                       0000000 
+063900*        3. CURR INREC HAS SUFFIX 00 (THIS IS NEEDED FOR          0000000 
+064000*           THE 103520 RECS THAT CAN HAVE SEVERAL SUFFIX 00 RECS  0000000 
+064100*           IN A GROUP                                            0000000 
+064200*        )                                                        0000000 
+064300*        AND                                                      0000000 
+064400*        3. THE SUFFIX IN THE FIRST OCCURENCE OF TBL NOT SPACES   0000000 
+064500*           (THIS IS NEED FOR THE FIRST REC 100101 THAT IS READ   0000000 
+064600*            TO KEEP IT FROM GETTING WRITTEN BEFORE IT IS MOVED   0000000 
+064700*            TO OUTPUT REC)                                       0000000 
+064800                                                                  0000000 
+064900     IF (WS-IN-BDT-BAN NOT = WS-IN-BDT-PREV-BAN                   6909100 
+065000         OR                                                       0000000 
+065100         WS-IN-BDT-RECTYPE NOT = WS-IN-BDT-PREV-RECTYPE           0000000 
+065200         OR                                                       0000000 
+065300         WS-IN-BDT-RECTYPE-SUFFIX = '00'                          0000000 
+065400        )                                                         0000000 
+065500        AND WS-OUT-ROLLUP-SUFFIX(1) NOT = SPACES                  0000000 
+065600                                                                  0000000 
+065700          COMPUTE WS-OUT-KEY-RECORD-COUNT =                       0000000 
+065800                                       WS-OUT-ROLLUP-TBL-NDX - 1  0000000 
+065900                                                                  0000000 
+066000          COMPUTE WS-OUT-ROLLUP-REC-SIZE =                        0000000 
+066100             WS-OUT-ROLLUP-KEY-SIZE +                             0000000 
+066200             WS-OUT-ROLLUP-RECTYPE-SIZE +                         0000000 
+066300             (WS-OUT-ROLLUP-DETAIL-SIZE * WS-OUT-ROLLUP-TBL-NDX)  0000000 
+066400                                                                  0000000 
+066500          PERFORM 8200-WRITE-REC                                  0000000 
+066600                                                                  0000000 
+066700          MOVE WS-IN-BDT-RECTYPE TO WS-IN-BDT-PREV-RECTYPE        0000000 
+066800          MOVE WS-IN-BDT-RECTYPE TO WS-OUT-ROLLUP-RECTYPE         0000000 
+066900          MOVE 0 TO WS-OUT-ROLLUP-TBL-NDX                         0000000 
+067000     END-IF.                                                      0000000 
+067100*----- END OF: WRITE OUT REC FOR PREV RECTYPE IF:                 0000000 
+067200                                                                  0000000 
+067300*----- IF NEW BAN WAS READ INITIALIZE RECORD PREFIX/KEY           0000000 
+067400*----- (NEEDED IN CASE THE BAN DOESN'T HAVE A 100101 REC)         0000000 
+067500     IF WS-IN-BDT-BAN NOT = WS-IN-BDT-PREV-BAN                    6909100 
+067600        PERFORM 3500-INITIALIZE-ROLLUP-KEY                        6909100 
+067700        MOVE WS-IN-BDT-BAN TO WS-IN-BDT-PREV-BAN                  6909100 
+067800     END-IF.                                                      6909100 
+067900                                                                  0000000 
+068000*----- POPULATE ROLLUP/PREFIX FIELDS IF 100101 REC:               0000000 
+068100     IF WS-IN-BDT-RECTYPE = '100101' AND                          0000000 
+068200                          WS-IN-BDT-RECTYPE-SUFFIX = '00'         0000000 
+068300        PERFORM 3000-POPULATE-OUT-ROLLUP-KEY                      0000000 
+068400     END-IF.                                                      0000000 
+068500                                                                  0000000 
+068600*------- ADD CHECK FOR ROLLUP TBL-NDX < 10 BEFORE ADDING TO IT    0000000 
+068700     IF WS-OUT-ROLLUP-TBL-NDX >= 10                               0000000 
+068800        DISPLAY '!-----------------------------------------!'     0000000 
+068900        DISPLAY '! PROGRAM DC08R600 - ABEND 910:           !'     0000000 
+069000        DISPLAY '! WS-OUT-ROLLUP-TBL-NDX = 10, NO MORE     !'     0000000 
+069100        DISPLAY '! OCCURRENCES CAN BE ADDED TO THE TABLE.  !'     0000000 
+069200        DISPLAY '!-----------------------------------------!'     0000000 
+069300        CALL SN01AAB USING ABEND-CODE-910                         0000000 
+069400     END-IF                                                       0000000 
+069500                                                                  0000000 
+069600*------- ADD IN REC TO ROLLUP TABLE IN OUT REC                    0000000 
+069700     ADD 1 TO WS-OUT-ROLLUP-TBL-NDX                               0000000 
+069800     MOVE WS-IN-BDT-DETAIL TO                                     0000000 
+069900                  WS-OUT-ROLLUP-TBL(WS-OUT-ROLLUP-TBL-NDX)        0000000 
+070000     ADD 1 TO WS-DETAIL-INRECS-PROCESSED                          0000000 
+070100                                                                  0000000 
+070200     PERFORM 8000-READ-IN-BDT-REC.                                0000000 
+070300                                                                  0000000 
+070400******************************************************************0000000 
+070500* POPULATE ROLLUP KEY FROM THE 100101 REC                         0000000 
+070600******************************************************************0000000 
+070700 3000-POPULATE-OUT-ROLLUP-KEY.                                    0000000 
+070800                                                                  0000000 
+070900     INITIALIZE WS-OUT-ROLLUP-KEY                                 0000000 
+071000     MOVE PARM-STATE                TO WS-OUT-KEY-STATE           0000000 
+071100     MOVE ORIG-RAO-BPHEDR           TO WS-OUT-KEY-RAO             0000000 
+071200     MOVE BILL-DATE-W-CC-BPHEDR     TO WS-OUT-KEY-BILL-DATE       0000000 
+071300     MOVE PARM-STATE                TO WS-OUT-KEY-SORT-STATE      0000000 
+071400     MOVE CUST-IDENT-BPHEDR         TO WS-OUT-KEY-MASTER-ACNA     0000000 
+071500     MOVE CUST-IDENT-BPHEDR         TO WS-OUT-KEY-ACNA            0000000 
+071600     MOVE BILLING-NUM-BPHEDR        TO WS-OUT-KEY-BILL-NUM-10     0000000 
+071700     MOVE CUST-CODE-BPHEDR          TO WS-OUT-KEY-BILL-CUST-CD    0000000 
+071800     MOVE LATA-CODE-BPHEDR          TO WS-OUT-KEY-LATA            0000000 
+071900     MOVE 'T'                       TO WS-OUT-KEY-SWBT-OR-IC      0000000 
+072000*    --NUM OF SUFFIX RECS IN WS-OUT TBL, VALUE=0 FOR 1 REC, 1 FOR 2000000 
+072100*    --POPULATE BEFORE WRITING OUT DETAIL REC                     0000000 
+072200     MOVE 0                         TO WS-OUT-KEY-RECORD-COUNT    0000000 
+072300     CONTINUE.                                                    0000000 
+072400                                                                  0000000 
+072500******************************************************************0000000 
+072600* INITIALIZE ROLLUP KEY IF A NEW BAN IS READ                      0000000 
+072700* WR0910 (10/1/2009)  ADDED FOR BANS THAT HAVE 40XXXX RECS        0000000 
+072800* BUT NO 10XXXX RECS (IE: 615S106333333 BD 20090810).             0000000 
+072900* INITIALIZE ROLLUP KEY AND POPULATE FIELDS THAT AREN'T POPULATED 0000000 
+073000* FROM THE 100101.                                                0000000 
+073100******************************************************************0000000 
+073200 3500-INITIALIZE-ROLLUP-KEY.                                      6909100 
+073300                                                                  0000000 
+073400     INITIALIZE WS-OUT-ROLLUP-KEY                                 0000000 
+073500     MOVE PARM-STATE                TO WS-OUT-KEY-STATE           0000000 
+073600     MOVE PARM-STATE                TO WS-OUT-KEY-SORT-STATE      0000000 
+073700     MOVE WS-IN-BDT-BAN(1:10)       TO WS-OUT-KEY-BILL-NUM-10     0000000 
+073800     MOVE WS-IN-BDT-BAN(11:3)       TO WS-OUT-KEY-BILL-CUST-CD    0000000 
+073900     MOVE 'T'                       TO WS-OUT-KEY-SWBT-OR-IC      0000000 
+074000*    --NUM OF SUFFIX RECS IN WS-OUT TBL, VALUE=0 FOR 1 REC, 1 FOR 2000000 
+074100*    --POPULATE BEFORE WRITING OUT DETAIL REC                     0000000 
+074200     MOVE 0                         TO WS-OUT-KEY-RECORD-COUNT    0000000 
+074300     CONTINUE.                                                    0000000 
+074400******************************************************************0000000 
+074500                                                                  0000000 
+074600 4000-PROCESS-TRAILER.                                            0000000 
+074700                                                                  0000000 
+074800*---POPULATE FIELDS ON OUTPUT TRAILER-                            0000000 
+074900     MOVE HIGH-VALUES            TO WS-OUT-TRL-FILLER01           0000000 
+075000     MOVE HIGH-VALUES            TO WS-OUT-TRL-RECTYPE            0000000 
+075100     MOVE HIGH-VALUES            TO WS-OUT-TRL-FILLER02           0000000 
+075200     MOVE 'R600'                 TO WS-OUT-TRL-CREATE-PROG        0000000 
+075300     COMPUTE  WS-OUT-TRL-REC-CNT = WS-BDT-RECS-WRITTEN + 1        0000000 
+075400     MOVE DT-O-LONG-JUL          TO WS-OUT-TRL-BILL-DATE-YYYYDDD  0000000 
+075500     MOVE 'B'                    TO WS-OUT-TRL-REGION-ID          0000000 
+075600     MOVE PD-SITE-CODE           TO WS-OUT-TRL-DIVISION-ID        0000000 
+075700                                                                  0000000 
+075800*----WRITE OUTPUT TRAILER                                         0000000 
+075900     COMPUTE WS-OUT-ROLLUP-REC-SIZE = WS-OUT-ROLLUP-TRL-SIZE      0000000 
+076000     PERFORM 8200-WRITE-REC                                       0000000 
+076100                                                                  0000000 
+076200     CONTINUE.                                                    0000000 
+076300******************************************************************0000000 
+076400*                                                                 0000000 
+076500******************************************************************0000000 
+076600 8000-READ-IN-BDT-REC.                                            0000000 
+076700                                                                  0000000 
+076800     READ IN-BDT-FILE                                             0000000 
+076900        INTO WS-IN-BDT-REC                                        0000000 
+077000           AT END                                                 0000000 
+077100              MOVE 'Y' TO WS-BDT-EOF-IND.                         0000000 
+077200                                                                  0000000 
+077300     IF NOT WS-BDT-EOF                                            0000000 
+077400        ADD WS015-ONE TO WS-RECS-READ                             0000000 
+077500     END-IF.                                                      0000000 
+077600                                                                  0000000 
+077700******************************************************************0000000 
+077800*                                                                 0000000 
+077900******************************************************************0000000 
+078000 8100-READ-IN-CYCLE-REC.                                          0000000 
+078100                                                                  0000000 
+078200     READ IN-CYCLE-FILE                                           0000000 
+078300           AT END                                                 0000000 
+078400              MOVE 'Y' TO WS-CYCLE-EOF-IND.                       0000000 
+078500                                                                  0000000 
+078600******************************************************************0000000 
+078700* WRITE OUT REC - CALLED IF A NEW RECTYPE (CHARS 1-6) READ        0000000 
+078800******************************************************************0000000 
+078900                                                                  0000000 
+079000 8200-WRITE-REC.                                                  0000000 
+079100                                                                  0000000 
+079200     WRITE OUT-ROLLUP-REC FROM WS-OUT-ROLLUP-REC.                 0000000 
+079300                                                                  0000000 
+079400*----DON'T INTIALIZE ROLLUP/PREFIX CAUSE IT IS WRITTEN WITH EVERY 9530000 
+079500*    BUT ONLY POPULATED FROM THE 100101 REC                       0000000 
+079600     INITIALIZE WS-OUT-ROLLUP-RECTYPE.                            0000000 
+079700     INITIALIZE WS-OUT-ROLLUP-DETAIL.                             0000000 
+079800                                                                  0000000 
+079900     ADD WS015-ONE        TO WS-BDT-RECS-WRITTEN.                 0000000 
+080000                                                                  0000000 
+080100******************************************************************0000000 
+080200***                9000-OPEN-FILES                             ***0000000 
+080300******************************************************************0000000 
+080400                                                                  0000000 
+080500 9000-OPEN-FILES.                                                 0000000 
+080600                                                                  0000000 
+080700     OPEN INPUT  IN-BDT-FILE                                      0000000 
+080800          INPUT  IN-CYCLE-FILE                                    0000000 
+080900          OUTPUT OUT-ROLLUP-FILE                                  0000000 
+081000          OUTPUT OUT-CYCLE-FILE.                                  0000000 
+081100                                                                  0000000 
+081200     INITIALIZE WS-IN-BDT-REC                                     0000000 
+081300                WS-OUT-ROLLUP-REC.                                0000000 
+081400                                                                  0000000 
+081500******************************************************************0000000 
+081600***                9100-CLOSE-FILES                            ***0000000 
+081700******************************************************************0000000 
+081800                                                                  0000000 
+081900 9100-CLOSE-FILES.                                                0000000 
+082000                                                                  0000000 
+082100     CLOSE IN-BDT-FILE                                            0000000 
+082200           IN-CYCLE-FILE                                          0000000 
+082300           OUT-ROLLUP-FILE                                        0000000 
+082400           OUT-CYCLE-FILE.                                        0000000 
+082500                                                                  0000000 
+082600******************************************************************0000000 
+082700***  COMMENTS: CONTENTS OF THE ORIGINAL PREFIX/KEY IN COLS     ***0000000 
+082800***  1-259 OF OUTPUT FILE. FROM PGM CF15W11A THAT FRED SMITH   ***0000000 
+082900***  GOT FROM CABS/EDW IN OTHER ATT REGIONS.                   ***0000000 
+083000***  MOST FIELDS WERE NEVER POPULATED IN CF15W11A SO NOT SURE  ***0000000 
+083100***  WHAT THEIR USE IS.                                        ***0000000 
+083200******************************************************************0000000 
+083300*   3 SORT_KEY_SWBT,                                              0000000 
+083400*     5 STATE_ABBREV          PIC 'XX'     INIT((1)' '            0000000 
+083500*     5 RAO                   PIC '(3)X'   INIT((1)' '            0000000 
+083600*     5 BILL_PD_DATE          PIC '(8)X'   INIT((1)' '            0000000 
+083700*     5 DLY_OCC_SORT          PIC '(8)X'   INIT((1)' '            0000000 
+083800*     5 SORT_STATE_ABBREV     PIC '(2)X'   INIT((1)' '            0000000 
+083900*     5 CUSTOMER_INDICATOR    PIC '(1)X'   INIT((1)' '            0000000 
+084000*     5 MASTER_ACNA           CHAR(4)      INIT((1)' '            0000000 
+084100*     5 ACNA                  PIC '(4)X'   INIT((1)' '            0000000 
+084200*     5 BILL_PHONE_NO         PIC '(13)X'  INIT((1)' '            0000000 
+084300*     5 REC_TYPE              PIC 'X'      INIT((1)' '            0000000 
+084400*     5 PGM_ID                PIC 'X'      INIT((1)' '            0000000 
+084500*     5 USG_SUB_SORT,                                             0000000 
+084600*       7 TANDEM_OFFICE       PIC 'X'      INIT((1)' '            0000000 
+084700*       7 OCL_CLLI            PIC '(11)X'  INIT((1)' '            0000000 
+084800*       7 ASG                 PIC '(6)X'   INIT((1)' '            0000000 
+084900*       7 HUNT_GROUP          PIC '(4)X'   INIT((1)' '            0000000 
+085000*       7 RECORDING_NO        PIC '(10)9'  INIT(0),               0000000 
+085100*       7 USG_BILL_SECT_CNTL  PIC '(2)X'   INIT((1)' '            0000000 
+085200*       7 FIL__0001           PIC '(2)X'   INIT((1)' '            0000000 
+085300*       7 USG_BP_FROM_DATE    PIC '(8)X'   INIT((1)' '            0000000 
+085400*       7 RATE_CATEGORY       PIC '(2)X'   INIT((1)' '            0000000 
+085500*       7 DADT_SUBPATH        PIC '(11)X'  INIT((1)' '            0000000 
+085600*       7 RATING_OPT_IND      PIC 'X'      INIT((1)' '            0000000 
+085700*       7 SEQUENCE_CODE       PIC '(6)X'   INIT((1)' '            0000000 
+085800*       7 PREM_NPREM_IND      PIC 'X'      INIT((1)' '            0000000 
+085900*       7 FGD_TYPE            PIC 'X'      INIT((1)' '            0000000 
+086000*       7 BHM                 PIC '(2)X'   INIT((1)' '            0000000 
+086100*       7 TOPS_TYPE           PIC 'X'      INIT((1)' '            0000000 
+086200*       7 LOCAL_TRANS_ELEMENT PIC '(2)X'   INIT((1)' '            0000000 
+086300*       7 STATS_SEQUENCE      PIC '(2)X'   INIT((1)' '            0000000 
+086400*       7 IN_OR_OUT_LCA       PIC 'X'      INIT((1)' '            0000000 
+086500*       7 BANDWIDTH           PIC '(2)X'   INIT((1)' '            0000000 
+086600*       7 LTL_IDENTIFICATION  PIC '(11)X'  INIT((1)' '            0000000 
+086700*       7 RATE_CHANGE_DATE    PIC '(8)X'   INIT((1)' '            0000000 
+086800*       7 FIL__0002           PIC '(5)X'   INIT((1)' '            0000000 
+086900*     5 SECONDARY_INDEX,                                          0000000 
+087000*       7 JURISDICTION_IND    PIC 'X'      INIT((1)' '            0000000 
+087100*       7 FEATURE_GROUP       PIC 'X'      INIT((1)' '            0000000 
+087200*       7 CLASS_OF_SERVICE    PIC '(5)X'   INIT((1)' '            0000000 
+087300*       7 LATA                PIC '(4)X'   INIT((1)' '            0000000 
+087400*       7 SPEC_OR_SWITCHED    PIC 'X'      INIT((1)' '            0000000 
+087500*     5 BOC_IC_GENERIC_USG,                                       0000000 
+087600*       7 BOC_RESERVED_01     PIC 'X'      INIT((1)' '            0000000 
+087700*       7 FIL__0003           CHAR(5)      INIT((1)' '            0000000 
+087800*       7 BOC_RESERVED_26     PIC '(23)X'  INIT((1)' '            0000000 
+087900*       7 PIU                 PIC '999'    INIT(0),               0000000 
+088000*       7 FIL__0004           PIC '(26)X'  INIT((1)' '            0000000 
+088100*       7 FROM_DATE           PIC '(8)X'   INIT((1)' '            0000000 
+088200*       7 THRU_DATE           PIC '(8)X'   INIT((1)' '            0000000 
+088300*     5 SWBT_OR_IC_RCD        PIC 'X'      INIT((1)' '            0000000 
+088400*     5 SWBT_RECORD_COUNT     PIC '99'     INIT(0),               0000000 
+088500*     5 SWBT_FILLER           PIC '(23)X'  INIT((1)' '            0000000 
+088600*   3 RECORD_AREA,                                                0000000 
+088700*     5 RECORD_DATA,                                              0000000 
+088800*       7 RECORD_ID,                                              0000000 
+088900*         9 REC_CAT           PIC '(2)X'   INIT((1)' '            0000000 
+089000*         9 REC_GROUP         PIC '(2)X'   INIT((1)' '            0000000 
+089100*         9 REC_TYPE          PIC '(2)X'   INIT((1)' '            0000000 
+089200*     5 RECORD_DETAIL(20),                                        0000000 
+089300*       7 RECORD_ID_SUFFIX    PIC '99'     INIT((20)0)            0000000 
+089400*       7 SUFFIX_RECORD_IND   PIC '9'      INIT((20)0)            0000000 
+089500*       7 ACNA_BOS            PIC '(5)X'   INIT((20)(1            0000000 
+089600*       7 BILL_DATE           PIC '(8)X'   INIT((20)(1            0000000 
+089700*       7 BILL_NO             PIC '(10)X'  INIT((20)(1            0000000 
+089800*       7 CUST_CODE           PIC '(3)X'   INIT((20)(1            0000000 
+089900*       7 PACK_SEQ_NO         PIC '(4)9'   INIT((20)0)            0000000 
+090000*       7 REC_SEQ_NO          PIC '(9)9'   INIT((20)0)            0000000 
+090100*       7 BOC_RESERVED_219    PIC '(177)X' INIT((20)(1            0000000 
+090200******************************************************************0000000 
+090300***  END OF PROGRAM DC08R600                                   ***0000000 
+090400******************************************************************0000000 
+

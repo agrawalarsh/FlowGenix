@@ -1,0 +1,1948 @@
+//**********************************************************************00010001
+//*****                                                                *00020001
+//*****   DC08J56                                                      *00030001
+//*****                                                                *00040001
+//*****   ACAD - TPP/CSPP CONTRACT RENEWAL AND CNUM PROCESSING          00050001
+//*****   (CNUM ADDED 2008/02)                                         *00060001
+//*****   RECEIVE STATUS FROM CABS FOR THE TPP AND CNUM TRANSACTIONS    00070001
+//*****   THAT WERE TRANSMITTED TO CABS.                                00070001
+//*****   UPDATE TPP AND CNUM TRANSACTION TABLES WITH STATUS FROM CABS  00080001
+//*****   AND SEND STATUS REPORTS VIA EMAIL                             00080001
+//*****                                                                *00100001
+//*****   10/2001 PWB - INITIAL CREATION                               *00110001
+//*****   01/2002 LWB - ADD STEP TO HANDLE MONTH TO MONTH WR#0109051-E.*00120001
+//*****   02/2002 LWB - ADD STEPS TO CHANGE RECORDS IN "P" STATUS TO   *00130001
+//*****                 "D" IF CABS PROCESS DATE HAS PASSED.           *00140001
+//*****                 (WR#0202141-E).                                *00150001
+//*****   05/2002 LWB - ADD STEPS TO MOVE COMPLETED AND ERRORED        *00130001
+//*****                 RECORDS TO HISTORY TABLE AND CREATE VIEW.      *00130001
+//*****                 (WR#XXXXXXX-E).                                *00130001
+//*****   04/2007 CDS WR-03167  FIX FROM IN EMAIL STEP TO WCO.DEV      *00160001
+//*****   05/2007 CDW WR-03025  USE LU DATALIB FOR TO LIST IN EMAIL STP*00160001
+//*****                                                                *00160001
+//*****    01/2008 CDS WR-03253 ADD/CHG STEPS TO PROCESS CNUM STATUS    00160001
+//*****    RENAME PARMS TO CREATE ROOM FOR NEW PARMS                   *00160001
+//*                                                                             
+//*  CDS 10/2009 WR-03508 CHANGE EMAIL 'FROM' ADDRESS:                          
+//*      CHANGE WCO.DEV@BELLSOUTH.COM TO WCO.DEV@ATT.COM                        
+//*                                                                    *00160001
+//* 20131029 CS6266 - LYNX BHM --> ST LOUIS                            *00160001
+//* FIX MISSPELL OF SN07OM3 IN S150 (STEP USUALLY DOESN'T RUN BUT DID  *00160001
+//* AFTER DC08J56 SKIPPED A COUPLE OF DAYS)                            *00160001
+//*                                                                    *00160001
+//**********************************************************************00170001
+//*                                                                     00180001
+//DC08J56  PROC MSG='*',                                                00190001
+//         DUMP='D,HOLD=YES',                                           00200014
+//         PLIB='LP',                                                   00210001
+//*        TLIB='LP',                                                   00220001
+//*        LPL=LP,                                                      00240011
+//*        LTL=LP,                                                      00250017
+//         GDGDISK1='+1',                                               00260001
+//         GDGTAPE1='+1',                                               00270001
+//         CABSFILA='MP05A.XFA1001.TPPFILE',                            00280001
+//         CABSFILK='MP05K.XFA1001.TPPFILE',                            00290001
+//         CABSFILL='MP05L.XFA1001.TPPFILE',                            00300001
+//         CABSFILM='MP05M.XFA1001.TPPFILE',                            00310001
+//         CABSFILO='MP05O.XFA1001.TPPFILE',                            00320001
+//         CABSFILQ='MP05Q.XFA1001.TPPFILE',                            00330001
+//         CABSFILT='MP05T.XFA1001.TPPFILE',                            00340001
+//         CABSFILX='MP05X.XFA1001.TPPFILE',                            00350001
+//         CABSFILY='MP05Y.XFA1001.TPPFILE',                            00360001
+//*        UN1=SYSDA,                                                   00450014
+//         RMTHOST='D'                                                  00460014
+//*                                                                     00470001
+//*=====================================================================13900001
+//*=====================================================================13900001
+//*    VERIFY CABS STATUS RECORD COUNTS FOR TPP AND CNUM                13890001
+//*=====================================================================13900001
+//*=====================================================================13900001
+//*                                                                             
+//**********************************************************************00480001
+//*   S010 - DELETE PREVIOUS OUTPUT FILES                               00490001
+//**********************************************************************00500001
+//*                                                                     00510001
+//S010     EXEC PGM=IEFBR14,COND=(0,NE)                                 00520001
+//DDCNTA   DD  DSN=DC08&RMTHOST..PFJ56A.CABSCNT,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDLOADA  DD  DSN=DC08&RMTHOST..PFJ56A.CABSLOAD,                               
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDCNTK   DD  DSN=DC08&RMTHOST..PFJ56K.CABSCNT,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDLOADK  DD  DSN=DC08&RMTHOST..PFJ56K.CABSLOAD,                               
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDCNTL   DD  DSN=DC08&RMTHOST..PFJ56L.CABSCNT,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDLOADL  DD  DSN=DC08&RMTHOST..PFJ56L.CABSLOAD,                               
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDCNTM   DD  DSN=DC08&RMTHOST..PFJ56M.CABSCNT,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDLOADM  DD  DSN=DC08&RMTHOST..PFJ56M.CABSLOAD,                               
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDCNTO   DD  DSN=DC08&RMTHOST..PFJ56O.CABSCNT,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDLOADO  DD  DSN=DC08&RMTHOST..PFJ56O.CABSLOAD,                               
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDCNTQ   DD  DSN=DC08&RMTHOST..PFJ56Q.CABSCNT,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDLOADQ  DD  DSN=DC08&RMTHOST..PFJ56Q.CABSLOAD,                               
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDCNTT   DD  DSN=DC08&RMTHOST..PFJ56T.CABSCNT,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDLOADT  DD  DSN=DC08&RMTHOST..PFJ56T.CABSLOAD,                               
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDCNTX   DD  DSN=DC08&RMTHOST..PFJ56X.CABSCNT,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDLOADX  DD  DSN=DC08&RMTHOST..PFJ56X.CABSLOAD,                               
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDCNTY   DD  DSN=DC08&RMTHOST..PFJ56Y.CABSCNT,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDLOADY  DD  DSN=DC08&RMTHOST..PFJ56Y.CABSLOAD,                               
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDEMAIL  DD  DSN=DC08&RMTHOST..PFJ56.TPPEMAIL,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDICS    DD  DSN=DC08&RMTHOST..PFJ56.TPPICS,                                  
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                     01330001
+//**********************************************************************01340001
+//*   S020A - CREATE DISK BACKUP FILE FOR SITE A RECORDS                01350001
+//**********************************************************************01360001
+//*                                                                     01370001
+//S020A    EXEC PGM=IEBGENER,COND=(0,NE)                                01380001
+//*                                                                     01390001
+//SYSUT1   DD  DSN=&CABSFILA,                                                   
+//             DISP=(MOD,KEEP),                                                 
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                     01450001
+//SYSUT2   DD  DSN=DC08&RMTHOST..PFJ56A.CABSTPPG(&GDGDISK1),                    
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(30,30),RLSE),                                        
+//             AVGREC=K,                                                        
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=300,BLKSIZE=0)                      
+//*                                                                     01520001
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SYSIN    DD  DUMMY                                                            
+//*                                                                     01570001
+//**********************************************************************01580001
+//*   S020K - CREATE DISK BACKUP FILE FOR SITE K RECORDS                01590001
+//**********************************************************************01600001
+//*                                                                     01610001
+//S020K    EXEC PGM=IEBGENER,COND=(0,NE)                                01380001
+//*                                                                     01630001
+//SYSUT1   DD  DSN=&CABSFILK,                                                   
+//             DISP=(MOD,KEEP),                                                 
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                     01690001
+//SYSUT2   DD  DSN=DC08&RMTHOST..PFJ56K.CABSTPPG(&GDGDISK1),                    
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(30,30),RLSE),                                        
+//             AVGREC=K,                                                        
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=300,BLKSIZE=0)                      
+//*                                                                     01760001
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SYSIN    DD  DUMMY                                                            
+//*                                                                     01810001
+//**********************************************************************01820001
+//*   S020L - CREATE DISK BACKUP FILE FOR SITE L RECORDS                01830001
+//**********************************************************************01840001
+//*                                                                     01850001
+//S020L    EXEC PGM=IEBGENER,COND=(0,NE)                                01860001
+//*                                                                     01870001
+//SYSUT1   DD  DSN=&CABSFILL,                                                   
+//             DISP=(MOD,KEEP),                                                 
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                     01930001
+//SYSUT2   DD  DSN=DC08&RMTHOST..PFJ56L.CABSTPPG(&GDGDISK1),                    
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(30,30),RLSE),                                        
+//             AVGREC=K,                                                        
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=300,BLKSIZE=0)                      
+//*                                                                     02000001
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SYSIN    DD  DUMMY                                                            
+//*                                                                     02050001
+//**********************************************************************02060001
+//*   S020M - CREATE DISK BACKUP FILE FOR SITE M RECORDS                02070001
+//**********************************************************************02080001
+//*                                                                     02090001
+//S020M    EXEC PGM=IEBGENER,COND=(0,NE)                                02100001
+//*                                                                     02110001
+//SYSUT1   DD  DSN=&CABSFILM,                                                   
+//             DISP=(MOD,KEEP),                                                 
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                     02170001
+//SYSUT2   DD  DSN=DC08&RMTHOST..PFJ56M.CABSTPPG(&GDGDISK1),                    
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(30,30),RLSE),                                        
+//             AVGREC=K,                                                        
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=300,BLKSIZE=0)                      
+//*                                                                     02240001
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SYSIN    DD  DUMMY                                                            
+//*                                                                     02290001
+//**********************************************************************02300001
+//*   S020O - CREATE DISK BACKUP FILE FOR SITE O RECORDS                02310001
+//**********************************************************************02320001
+//*                                                                     02330001
+//S020O    EXEC PGM=IEBGENER,COND=(0,NE)                                02340001
+//*                                                                     02350001
+//SYSUT1   DD  DSN=&CABSFILO,                                                   
+//             DISP=(MOD,KEEP),                                                 
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                     02410001
+//SYSUT2   DD  DSN=DC08&RMTHOST..PFJ56O.CABSTPPG(&GDGDISK1),                    
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(30,30),RLSE),                                        
+//             AVGREC=K,                                                        
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=300,BLKSIZE=0)                      
+//*                                                                     02480001
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SYSIN    DD  DUMMY                                                            
+//*                                                                     02530001
+//**********************************************************************02540001
+//*   S020Q - CREATE DISK BACKUP FILE FOR SITE Q RECORDS                02550001
+//**********************************************************************02560001
+//*                                                                     02570001
+//S020Q    EXEC PGM=IEBGENER,COND=(0,NE)                                02580001
+//*                                                                     02590001
+//SYSUT1   DD  DSN=&CABSFILQ,                                                   
+//             DISP=(MOD,KEEP),                                                 
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                     02650001
+//SYSUT2   DD  DSN=DC08&RMTHOST..PFJ56Q.CABSTPPG(&GDGDISK1),                    
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(30,30),RLSE),                                        
+//             AVGREC=K,                                                        
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=300,BLKSIZE=0)                      
+//*                                                                     02720001
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SYSIN    DD  DUMMY                                                            
+//*                                                                     02770001
+//**********************************************************************02780001
+//*   S020T - CREATE DISK BACKUP FILE FOR SITE T RECORDS                02790001
+//**********************************************************************02800001
+//*                                                                     02810001
+//S020T    EXEC PGM=IEBGENER,COND=(0,NE)                                02820001
+//*                                                                     02830001
+//SYSUT1   DD  DSN=&CABSFILT,                                                   
+//             DISP=(MOD,KEEP),                                                 
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                     02890001
+//SYSUT2   DD  DSN=DC08&RMTHOST..PFJ56T.CABSTPPG(&GDGDISK1),                    
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(30,30),RLSE),                                        
+//             AVGREC=K,                                                        
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=300,BLKSIZE=0)                      
+//*                                                                     02960001
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SYSIN    DD  DUMMY                                                            
+//*                                                                     03010001
+//**********************************************************************03020001
+//*   S020X - CREATE DISK BACKUP FILE FOR SITE X RECORDS                03030001
+//**********************************************************************03040001
+//*                                                                     03050001
+//S020X    EXEC PGM=IEBGENER,COND=(0,NE)                                03060001
+//*                                                                     03070001
+//SYSUT1   DD  DSN=&CABSFILX,                                                   
+//             DISP=(MOD,KEEP),                                                 
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                     03130001
+//SYSUT2   DD  DSN=DC08&RMTHOST..PFJ56X.CABSTPPG(&GDGDISK1),                    
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(30,30),RLSE),                                        
+//             AVGREC=K,                                                        
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=300,BLKSIZE=0)                      
+//*                                                                     03200001
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SYSIN    DD  DUMMY                                                            
+//*                                                                     03250001
+//**********************************************************************03260001
+//*   S020Y - CREATE DISK BACKUP FILE FOR SITE Y RECORDS                03270001
+//**********************************************************************03280001
+//*                                                                     03290001
+//S020Y    EXEC PGM=IEBGENER,COND=(0,NE)                                03300001
+//*                                                                     03310001
+//SYSUT1   DD  DSN=&CABSFILY,                                                   
+//             DISP=(MOD,KEEP),                                                 
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                     03370001
+//SYSUT2   DD  DSN=DC08&RMTHOST..PFJ56Y.CABSTPPG(&GDGDISK1),                    
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(30,30),RLSE),                                        
+//             AVGREC=K,                                                        
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=300,BLKSIZE=0)                      
+//*                                                                     03440001
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SYSIN    DD  DUMMY                                                            
+//*                                                                     03490001
+//**********************************************************************03500001
+//*   S030A - CREATE TAPE BACKUP FILE FOR SITE A RECORDS                03510001
+//**********************************************************************03520001
+//*                                                                     03530001
+//S030A    EXEC PGM=IEBGENER,COND=(0,NE)                                03540001
+//*                                                                     03550001
+//SYSUT1   DD  DSN=&CABSFILA,                                                   
+//             DISP=SHR                                                         
+//*                                                                     03580001
+//SYSUT2   DD  DSN=DC08&RMTHOST..BU3.PFJ56A.CABSTPPG(&GDGTAPE1),                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=CTAPE,                                                      
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=300,BLKSIZE=0),                     
+//             RETPD=1095,                                                      
+//             DATACLAS=DCTPI010                                                
+//*                                                                     03650001
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SYSIN    DD  DUMMY                                                            
+//*                                                                     03700001
+//**********************************************************************03710001
+//*   S030K - CREATE TAPE BACKUP FILE FOR SITE K RECORDS                03720001
+//**********************************************************************03730001
+//*                                                                     03740001
+//S030K    EXEC PGM=IEBGENER,COND=(0,NE)                                03750001
+//*                                                                     03760001
+//SYSUT1   DD  DSN=&CABSFILK,                                                   
+//             DISP=SHR                                                         
+//*                                                                     03790001
+//SYSUT2   DD  DSN=DC08&RMTHOST..BU3.PFJ56K.CABSTPPG(&GDGTAPE1),                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=CTAPE,                                                      
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=300,BLKSIZE=0),                     
+//             RETPD=1095,                                                      
+//             DATACLAS=DCTPI010                                                
+//*                                                                     03860001
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SYSIN    DD  DUMMY                                                            
+//*                                                                     03910001
+//**********************************************************************03920001
+//*   S030L - CREATE TAPE BACKUP FILE FOR SITE L RECORDS                03930001
+//**********************************************************************03940001
+//*                                                                     03950001
+//S030L    EXEC PGM=IEBGENER,COND=(0,NE)                                03960001
+//*                                                                     03970001
+//SYSUT1   DD  DSN=&CABSFILL,                                                   
+//             DISP=SHR                                                         
+//*                                                                     04000001
+//SYSUT2   DD  DSN=DC08&RMTHOST..BU3.PFJ56L.CABSTPPG(&GDGTAPE1),                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=CTAPE,                                                      
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=300,BLKSIZE=0),                     
+//             RETPD=1095,                                                      
+//             DATACLAS=DCTPI010                                                
+//*                                                                     04070001
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SYSIN    DD  DUMMY                                                            
+//*                                                                     04120001
+//**********************************************************************04130001
+//*   S030M - CREATE TAPE BACKUP FILE FOR SITE M RECORDS                04140001
+//**********************************************************************04150001
+//*                                                                     04160001
+//S030M    EXEC PGM=IEBGENER,COND=(0,NE)                                04170001
+//*                                                                     04180001
+//SYSUT1   DD  DSN=&CABSFILM,                                                   
+//             DISP=SHR                                                         
+//*                                                                     04210001
+//SYSUT2   DD  DSN=DC08&RMTHOST..BU3.PFJ56M.CABSTPPG(&GDGTAPE1),                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=CTAPE,                                                      
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=300,BLKSIZE=0),                     
+//             RETPD=1095,                                                      
+//             DATACLAS=DCTPI010                                                
+//*                                                                     04280001
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SYSIN    DD  DUMMY                                                            
+//*                                                                     04330001
+//**********************************************************************04340001
+//*   S030O - CREATE TAPE BACKUP FILE FOR SITE O RECORDS                04350001
+//**********************************************************************04360001
+//*                                                                     04370001
+//S030O    EXEC PGM=IEBGENER,COND=(0,NE)                                04380001
+//*                                                                     04390001
+//SYSUT1   DD  DSN=&CABSFILO,                                                   
+//             DISP=SHR                                                         
+//*                                                                     04420001
+//SYSUT2   DD  DSN=DC08&RMTHOST..BU3.PFJ56O.CABSTPPG(&GDGTAPE1),                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=CTAPE,                                                      
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=300,BLKSIZE=0),                     
+//             RETPD=1095,                                                      
+//             DATACLAS=DCTPI010                                                
+//*                                                                     04490001
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SYSIN    DD  DUMMY                                                            
+//*                                                                     04540001
+//**********************************************************************04550001
+//*   S030Q - CREATE TAPE BACKUP FILE FOR SITE Q RECORDS                04560001
+//**********************************************************************04570001
+//*                                                                     04580001
+//S030Q    EXEC PGM=IEBGENER,COND=(0,NE)                                04590001
+//*                                                                     04600001
+//SYSUT1   DD  DSN=&CABSFILQ,                                                   
+//             DISP=SHR                                                         
+//*                                                                     04630001
+//SYSUT2   DD  DSN=DC08&RMTHOST..BU3.PFJ56Q.CABSTPPG(&GDGTAPE1),                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=CTAPE,                                                      
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=300,BLKSIZE=0),                     
+//             RETPD=1095,                                                      
+//             DATACLAS=DCTPI010                                                
+//*                                                                     04700001
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SYSIN    DD  DUMMY                                                            
+//*                                                                     04750001
+//**********************************************************************04760001
+//*   S030T - CREATE TAPE BACKUP FILE FOR SITE T RECORDS                04770001
+//**********************************************************************04780001
+//*                                                                     04790001
+//S030T    EXEC PGM=IEBGENER,COND=(0,NE)                                04800001
+//*                                                                     04810001
+//SYSUT1   DD  DSN=&CABSFILT,                                                   
+//             DISP=SHR                                                         
+//*                                                                     04840001
+//SYSUT2   DD  DSN=DC08&RMTHOST..BU3.PFJ56T.CABSTPPG(&GDGTAPE1),                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=CTAPE,                                                      
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=300,BLKSIZE=0),                     
+//             RETPD=1095,                                                      
+//             DATACLAS=DCTPI010                                                
+//*                                                                     04910001
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SYSIN    DD  DUMMY                                                            
+//*                                                                     04960001
+//**********************************************************************04970001
+//*   S030X - CREATE TAPE BACKUP FILE FOR SITE X RECORDS                04980001
+//**********************************************************************04990001
+//*                                                                     05000001
+//S030X    EXEC PGM=IEBGENER,COND=(0,NE)                                05010001
+//*                                                                     05020001
+//SYSUT1   DD  DSN=&CABSFILX,                                                   
+//             DISP=SHR                                                         
+//*                                                                     05050001
+//SYSUT2   DD  DSN=DC08&RMTHOST..BU3.PFJ56X.CABSTPPG(&GDGTAPE1),                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=CTAPE,                                                      
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=300,BLKSIZE=0),                     
+//             RETPD=1095,                                                      
+//             DATACLAS=DCTPI010                                                
+//*                                                                     05120001
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SYSIN    DD  DUMMY                                                            
+//*                                                                     05170001
+//**********************************************************************05180001
+//*   S030Y - CREATE TAPE BACKUP FILE FOR SITE Y RECORDS                05190001
+//**********************************************************************05200001
+//*                                                                     05210001
+//S030Y    EXEC PGM=IEBGENER,COND=(0,NE)                                05220001
+//*                                                                     05230001
+//SYSUT1   DD  DSN=&CABSFILY,                                                   
+//             DISP=SHR                                                         
+//*                                                                     05260001
+//SYSUT2   DD  DSN=DC08&RMTHOST..BU3.PFJ56Y.CABSTPPG(&GDGTAPE1),                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=CTAPE,                                                      
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=300,BLKSIZE=0),                     
+//             RETPD=1095,                                                      
+//             DATACLAS=DCTPI010                                                
+//*                                                                     05330001
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SYSIN    DD  DUMMY                                                            
+//*                                                                     05380001
+//**********************************************************************05390001
+//*   S040A - SELECT TRAILER RECORD FROM THE SITE A FILE                05400001
+//**********************************************************************05410001
+//*                                                                     05420001
+//S040A    EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                     05430001
+//*                                                                     05440001
+//SORTIN   DD  DSN=&CABSFILA,                                                   
+//             DISP=SHR                                                         
+//*                                                                     05470001
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ56A.CABSCNT,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(10,10),RLSE),                                        
+//             AVGREC=U                                                         
+//*                                                                     05540001
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56A),                               
+//             DISP=SHR                                                         
+//*                                                                     05570001
+//SORTPARM DD  DSN=D000.&PLIB..PARMLIB(DC08J56B),                               
+//             DISP=SHR                                                         
+//*                                                                     05600001
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                     05650001
+//**********************************************************************05660001
+//*   S040K - SELECT TRAILER RECORD FROM THE SITE K FILE                05670001
+//**********************************************************************05680001
+//*                                                                     05690001
+//S040K    EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                     05700001
+//*                                                                     05710001
+//SORTIN   DD  DSN=&CABSFILK,                                                   
+//             DISP=SHR                                                         
+//*                                                                     05740001
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ56K.CABSCNT,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(10,10),RLSE),                                        
+//             AVGREC=U                                                         
+//*                                                                     05810001
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56A),                               
+//             DISP=SHR                                                         
+//*                                                                     05840001
+//SORTPARM DD  DSN=D000.&PLIB..PARMLIB(DC08J56B),                               
+//             DISP=SHR                                                         
+//*                                                                     05870001
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                     05920001
+//**********************************************************************05930001
+//*   S040L - SELECT TRAILER RECORD FROM THE SITE L FILE                05940001
+//**********************************************************************05950001
+//*                                                                     05960001
+//S040L    EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                     05970001
+//*                                                                     05980001
+//SORTIN   DD  DSN=&CABSFILL,                                                   
+//             DISP=SHR                                                         
+//*                                                                     06010001
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ56L.CABSCNT,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(10,10),RLSE),                                        
+//             AVGREC=U                                                         
+//*                                                                     06080001
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56A),                               
+//             DISP=SHR                                                         
+//*                                                                     06110001
+//SORTPARM DD  DSN=D000.&PLIB..PARMLIB(DC08J56B),                               
+//             DISP=SHR                                                         
+//*                                                                     06140001
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                     06190001
+//**********************************************************************06200001
+//*   S040M - SELECT TRAILER RECORD FROM THE SITE M FILE                06210001
+//**********************************************************************06220001
+//*                                                                     06230001
+//S040M    EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                     06240001
+//*                                                                     06250001
+//SORTIN   DD  DSN=&CABSFILM,                                                   
+//             DISP=SHR                                                         
+//*                                                                     06280001
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ56M.CABSCNT,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(10,10),RLSE),                                        
+//             AVGREC=U                                                         
+//*                                                                     06350001
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56A),                               
+//             DISP=SHR                                                         
+//*                                                                     06380001
+//SORTPARM DD  DSN=D000.&PLIB..PARMLIB(DC08J56B),                               
+//             DISP=SHR                                                         
+//*                                                                     06410001
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                     06460001
+//**********************************************************************06470001
+//*   S040O - SELECT TRAILER RECORD FROM THE SITE O FILE                06480001
+//**********************************************************************06490001
+//*                                                                     06500001
+//S040O    EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                     06510001
+//*                                                                     06520001
+//SORTIN   DD  DSN=&CABSFILO,                                                   
+//             DISP=SHR                                                         
+//*                                                                     06550001
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ56O.CABSCNT,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(10,10),RLSE),                                        
+//             AVGREC=U                                                         
+//*                                                                     06620001
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56A),                               
+//             DISP=SHR                                                         
+//*                                                                     06650001
+//SORTPARM DD  DSN=D000.&PLIB..PARMLIB(DC08J56B),                               
+//             DISP=SHR                                                         
+//*                                                                     06680001
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                     06730001
+//**********************************************************************06740001
+//*   S040Q - SELECT TRAILER RECORD FROM THE SITE Q FILE                06750001
+//**********************************************************************06760001
+//*                                                                     06770001
+//S040Q    EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                     06780001
+//*                                                                     06790001
+//SORTIN   DD  DSN=&CABSFILQ,                                                   
+//             DISP=SHR                                                         
+//*                                                                     06820001
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ56Q.CABSCNT,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(10,10),RLSE),                                        
+//             AVGREC=U                                                         
+//*                                                                     06890001
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56A),                               
+//             DISP=SHR                                                         
+//*                                                                     06920001
+//SORTPARM DD  DSN=D000.&PLIB..PARMLIB(DC08J56B),                               
+//             DISP=SHR                                                         
+//*                                                                     06950001
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                     07000001
+//**********************************************************************07010001
+//*   S040T - SELECT TRAILER RECORD FROM THE SITE T FILE                07020001
+//**********************************************************************07030001
+//*                                                                     07040001
+//S040T    EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                     07050001
+//*                                                                     07060001
+//SORTIN   DD  DSN=&CABSFILT,                                                   
+//             DISP=SHR                                                         
+//*                                                                     07090001
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ56T.CABSCNT,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(10,10),RLSE),                                        
+//             AVGREC=U                                                         
+//*                                                                     07160001
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56A),                               
+//             DISP=SHR                                                         
+//*                                                                     07190001
+//SORTPARM DD  DSN=D000.&PLIB..PARMLIB(DC08J56B),                               
+//             DISP=SHR                                                         
+//*                                                                     07220001
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                     07270001
+//**********************************************************************07280001
+//*   S040X - SELECT TRAILER RECORD FROM THE SITE X FILE                07290001
+//**********************************************************************07300001
+//*                                                                     07310001
+//S040X    EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                     07320001
+//*                                                                     07330001
+//SORTIN   DD  DSN=&CABSFILX,                                                   
+//             DISP=SHR                                                         
+//*                                                                     07360001
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ56X.CABSCNT,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(10,10),RLSE),                                        
+//             AVGREC=U                                                         
+//*                                                                     07430001
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56A),                               
+//             DISP=SHR                                                         
+//*                                                                     07460001
+//SORTPARM DD  DSN=D000.&PLIB..PARMLIB(DC08J56B),                               
+//             DISP=SHR                                                         
+//*                                                                     07490001
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                     07540001
+//**********************************************************************07550001
+//*   S040Y - SELECT TRAILER RECORD FROM THE SITE Y FILE                07560001
+//**********************************************************************07570001
+//*                                                                     07580001
+//S040Y    EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                     07590001
+//*                                                                     07600001
+//SORTIN   DD  DSN=&CABSFILY,                                                   
+//             DISP=SHR                                                         
+//*                                                                     07630001
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ56Y.CABSCNT,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(10,10),RLSE),                                        
+//             AVGREC=U                                                         
+//*                                                                     07700001
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56A),                               
+//             DISP=SHR                                                         
+//*                                                                     07730001
+//SORTPARM DD  DSN=D000.&PLIB..PARMLIB(DC08J56B),                               
+//             DISP=SHR                                                         
+//*                                                                     07760001
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                     07810001
+//**********************************************************************07820001
+//*   S050A - CREATE LOAD FILE FOR SITE A (REMOVE HEADER/TRAILER RECS)  07830001
+//**********************************************************************07840001
+//*                                                                     07850001
+//S050A    EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                     07860001
+//*                                                                     07870001
+//SORTIN   DD  DSN=&CABSFILA,                                                   
+//             DISP=SHR                                                         
+//*                                                                     07900001
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ56A.CABSLOAD,                               
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(10,10),RLSE),                                        
+//             AVGREC=U                                                         
+//*                                                                     07970001
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56C),                               
+//             DISP=SHR                                                         
+//*                                                                     08000001
+//SORTPARM DD  DSN=D000.&PLIB..PARMLIB(DC08J56B),                               
+//             DISP=SHR                                                         
+//*                                                                     08030001
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                     08080001
+//**********************************************************************08090001
+//*   S050K - CREATE LOAD FILE FOR SITE K (REMOVE HEADER/TRAILER RECS)  08100001
+//**********************************************************************08110001
+//*                                                                     08120001
+//S050K    EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                     08130001
+//*                                                                     08140001
+//SORTIN   DD  DSN=&CABSFILK,                                                   
+//             DISP=SHR                                                         
+//*                                                                     08170001
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ56K.CABSLOAD,                               
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(10,10),RLSE),                                        
+//             AVGREC=U                                                         
+//*                                                                     08240001
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56C),                               
+//             DISP=SHR                                                         
+//*                                                                     08270001
+//SORTPARM DD  DSN=D000.&PLIB..PARMLIB(DC08J56B),                               
+//             DISP=SHR                                                         
+//*                                                                     08300001
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                     08350001
+//**********************************************************************08360001
+//*   S050L - CREATE LOAD FILE FOR SITE L (REMOVE HEADER/TRAILER RECS)  08370001
+//**********************************************************************08380001
+//*                                                                     08390001
+//S050L    EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                     08400001
+//*                                                                     08410001
+//SORTIN   DD  DSN=&CABSFILL,                                                   
+//             DISP=SHR                                                         
+//*                                                                     08440001
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ56L.CABSLOAD,                               
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(10,10),RLSE),                                        
+//             AVGREC=U                                                         
+//*                                                                     08510001
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56C),                               
+//             DISP=SHR                                                         
+//*                                                                     08540001
+//SORTPARM DD  DSN=D000.&PLIB..PARMLIB(DC08J56B),                               
+//             DISP=SHR                                                         
+//*                                                                     08570001
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                     08620001
+//**********************************************************************08630001
+//*   S050M - CREATE LOAD FILE FOR SITE M (REMOVE HEADER/TRAILER RECS)  08640001
+//**********************************************************************08650001
+//*                                                                     08660001
+//S050M    EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                     08670001
+//*                                                                     08680001
+//SORTIN   DD  DSN=&CABSFILM,                                                   
+//             DISP=SHR                                                         
+//*                                                                     08710001
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ56M.CABSLOAD,                               
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(10,10),RLSE),                                        
+//             AVGREC=U                                                         
+//*                                                                     08780001
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56C),                               
+//             DISP=SHR                                                         
+//*                                                                     08810001
+//SORTPARM DD  DSN=D000.&PLIB..PARMLIB(DC08J56B),                               
+//             DISP=SHR                                                         
+//*                                                                     08840001
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                     08890001
+//**********************************************************************08900001
+//*   S050O - CREATE LOAD FILE FOR SITE O (REMOVE HEADER/TRAILER RECS)  08910001
+//**********************************************************************08920001
+//*                                                                     08930001
+//S050O    EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                     08940001
+//*                                                                     08950001
+//SORTIN   DD  DSN=&CABSFILO,                                                   
+//             DISP=SHR                                                         
+//*                                                                     08980001
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ56O.CABSLOAD,                               
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(10,10),RLSE),                                        
+//             AVGREC=U                                                         
+//*                                                                     09050001
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56C),                               
+//             DISP=SHR                                                         
+//*                                                                     09080001
+//SORTPARM DD  DSN=D000.&PLIB..PARMLIB(DC08J56B),                               
+//             DISP=SHR                                                         
+//*                                                                     09110001
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                     09160001
+//**********************************************************************09170001
+//*   S050Q - CREATE LOAD FILE FOR SITE Q (REMOVE HEADER/TRAILER RECS)  09180001
+//**********************************************************************09190001
+//*                                                                     09200001
+//S050Q    EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                     09210001
+//*                                                                     09220001
+//SORTIN   DD  DSN=&CABSFILQ,                                                   
+//             DISP=SHR                                                         
+//*                                                                     09250001
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ56Q.CABSLOAD,                               
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(10,10),RLSE),                                        
+//             AVGREC=U                                                         
+//*                                                                     09320001
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56C),                               
+//             DISP=SHR                                                         
+//*                                                                     09350001
+//SORTPARM DD  DSN=D000.&PLIB..PARMLIB(DC08J56B),                               
+//             DISP=SHR                                                         
+//*                                                                     09380001
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                     09430001
+//**********************************************************************09440001
+//*   S050T - CREATE LOAD FILE FOR SITE T (REMOVE HEADER/TRAILER RECS)  09450001
+//**********************************************************************09460001
+//*                                                                     09470001
+//S050T    EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                     09480001
+//*                                                                     09490001
+//SORTIN   DD  DSN=&CABSFILT,                                                   
+//             DISP=SHR                                                         
+//*                                                                     09520001
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ56T.CABSLOAD,                               
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(10,10),RLSE),                                        
+//             AVGREC=U                                                         
+//*                                                                     09590001
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56C),                               
+//             DISP=SHR                                                         
+//*                                                                     09620001
+//SORTPARM DD  DSN=D000.&PLIB..PARMLIB(DC08J56B),                               
+//             DISP=SHR                                                         
+//*                                                                     09650001
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                     09700001
+//**********************************************************************09710001
+//*   S050X - CREATE LOAD FILE FOR SITE X (REMOVE HEADER/TRAILER RECS)  09720001
+//**********************************************************************09730001
+//*                                                                     09740001
+//S050X    EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                     09750001
+//*                                                                     09760001
+//SORTIN   DD  DSN=&CABSFILX,                                                   
+//             DISP=SHR                                                         
+//*                                                                     09790001
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ56X.CABSLOAD,                               
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(10,10),RLSE),                                        
+//             AVGREC=U                                                         
+//*                                                                     09860001
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56C),                               
+//             DISP=SHR                                                         
+//*                                                                     09890001
+//SORTPARM DD  DSN=D000.&PLIB..PARMLIB(DC08J56B),                               
+//             DISP=SHR                                                         
+//*                                                                     09920001
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                     09970001
+//**********************************************************************09980001
+//*   S050Y - CREATE LOAD FILE FOR SITE Y (REMOVE HEADER/TRAILER RECS)  09990001
+//**********************************************************************10000001
+//*                                                                     10010001
+//S050Y    EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                     10020001
+//*                                                                     10030001
+//SORTIN   DD  DSN=&CABSFILY,                                                   
+//             DISP=SHR                                                         
+//*                                                                     10060001
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ56Y.CABSLOAD,                               
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=300,BLKSIZE=0,DSORG=PS),                     
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(10,10),RLSE),                                        
+//             AVGREC=U                                                         
+//*                                                                     10130001
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56C),                               
+//             DISP=SHR                                                         
+//*                                                                     10160001
+//SORTPARM DD  DSN=D000.&PLIB..PARMLIB(DC08J56B),                               
+//             DISP=SHR                                                         
+//*                                                                     10190001
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                     10240001
+//**********************************************************************10250001
+//*   S060 - DELETE ORIGINAL CABS/MABS INTERFACE FILES                  10260001
+//**********************************************************************10270001
+//*                                                                     10280001
+//S060     EXEC PGM=IEFBR14,COND=(0,NE)                                 10290001
+//DDCABSA  DD  DSN=&CABSFILA,                                                   
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDCABSK  DD  DSN=&CABSFILK,                                                   
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDCABSL  DD  DSN=&CABSFILL,                                                   
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDCABSM  DD  DSN=&CABSFILM,                                                   
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDCABSO  DD  DSN=&CABSFILO,                                                   
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDCABSQ  DD  DSN=&CABSFILQ,                                                   
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDCABST  DD  DSN=&CABSFILT,                                                   
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDCABSX  DD  DSN=&CABSFILX,                                                   
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//DDCABSY  DD  DSN=&CABSFILY,                                                   
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                     10660001
+//**********************************************************************10670001
+//*   S070 - LOAD CABS TRAILER RECORD COUNT INFO TO RAO CYCLE TABLE     10680001
+//**********************************************************************10690001
+//*                                                                     10700001
+//*S070     EXEC PGM=BTQMAIN,COND=(0,NE)                                10710001
+//*                                                                     10720001
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*                                                                     10770001
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG,                                                    
+//*            DCB=(LRECL=137,RECFM=VBA)                                        
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     10830001
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56D),                              
+//*            DISP=SHR                                                         
+//*                                                                     10860001
+//*INFILEA  DD  DSN=DC08&RMTHOST..PFJ56A.CABSCNT,                               
+//*            DISP=(OLD,KEEP)                                                  
+//*INFILEK  DD  DSN=DC08&RMTHOST..PFJ56K.CABSCNT,                               
+//*            DISP=(OLD,KEEP)                                                  
+//*INFILEL  DD  DSN=DC08&RMTHOST..PFJ56L.CABSCNT,                               
+//*            DISP=(OLD,KEEP)                                                  
+//*INFILEM  DD  DSN=DC08&RMTHOST..PFJ56M.CABSCNT,                               
+//*            DISP=(OLD,KEEP)                                                  
+//*INFILEO  DD  DSN=DC08&RMTHOST..PFJ56O.CABSCNT,                               
+//*            DISP=(OLD,KEEP)                                                  
+//*INFILEQ  DD  DSN=DC08&RMTHOST..PFJ56Q.CABSCNT,                               
+//*            DISP=(OLD,KEEP)                                                  
+//*INFILET  DD  DSN=DC08&RMTHOST..PFJ56T.CABSCNT,                               
+//*            DISP=(OLD,KEEP)                                                  
+//*INFILEX  DD  DSN=DC08&RMTHOST..PFJ56X.CABSCNT,                               
+//*            DISP=(OLD,KEEP)                                                  
+//*INFILEY  DD  DSN=DC08&RMTHOST..PFJ56Y.CABSCNT,                               
+//*            DISP=(OLD,KEEP)                                                  
+//*                                                                     11050001
+//**********************************************************************11060001
+//*   S080 - DELETE PREVIOUS RECORDS FROM TMP DETAIL IN TABLES          11070001
+//**********************************************************************11080001
+//*                                                                     11090001
+//*S080     EXEC PGM=MLOAD,COND=(0,NE)                                  11100001
+//*                                                                     11110001
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*                                                                     11160001
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG,                                                    
+//*            DCB=(LRECL=137,RECFM=VBA)                                        
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     11220001
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56E),                              
+//*            DISP=SHR                                                         
+//*                                                                     11250001
+//**********************************************************************11260001
+//*   S090A - LOAD SITE A RECORDS TO CABS INPUT TABLE                   11270001
+//**********************************************************************11280001
+//*                                                                     11290001
+//*S090A    EXEC PGM=MLOAD,COND=(0,NE)                                  11300001
+//**                                                                    11310001
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//**                                                                    11360001
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG,                                                    
+//*            DCB=(LRECL=137,RECFM=VBA)                                        
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//**                                                                    11420001
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56F),                              
+//*            DISP=SHR                                                         
+//**                                                                    11450001
+//*INFILE   DD  DSN=DC08&RMTHOST..PFJ56A.CABSLOAD,                              
+//*            DISP=SHR                                                         
+//**                                                                    11480001
+//*--------PARM CONTAINING THE RAO TO BE LOADED TO THE TABLE            11490001
+//*         DD  DSN=D000.&PLIB..PARMLIB(DC08J5RA),                              
+//*            DISP=SHR                                                         
+//*                                                                     11520001
+//**********************************************************************11530001
+//*   S090K - LOAD SITE K RECORDS TO CABS INPUT TABLE                   11540001
+//**********************************************************************11550001
+//*                                                                     11560001
+//*S090K    EXEC PGM=MLOAD,COND=(0,NE)                                  11570001
+//*                                                                     11580001
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*                                                                     11630001
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG,                                                    
+//*            DCB=(LRECL=137,RECFM=VBA)                                        
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//**                                                                    11690001
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56F),                              
+//*             DISP=SHR                                                        
+//**                                                                    11720001
+//*INFILE   DD  DSN=DC08&RMTHOST..PFJ56K.CABSLOAD,                              
+//*            DISP=SHR                                                         
+//**                                                                    11750001
+//*--------PARM CONTAINING THE RAO TO BE LOADED TO THE TABLE            11760001
+//*RAOFILE  DD  DSN=D000.&PLIB..PARMLIB(DC08J5RK),                              
+//*            DISP=SHR                                                         
+//*                                                                     11790001
+//**********************************************************************11800001
+//*   S090L - LOAD SITE L RECORDS TO CABS INPUT TABLE                   11810001
+//**********************************************************************11820001
+//*                                                                     11830001
+//*S090L    EXEC PGM=MLOAD,COND=(0,NE)                                  11840001
+//*                                                                     11850001
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*                                                                     11900001
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG,                                                    
+//*            DCB=(LRECL=137,RECFM=VBA)                                        
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     11960001
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56F),                              
+//*            DISP=SHR                                                         
+//*                                                                     11990001
+//*INFILE   DD  DSN=DC08&RMTHOST..PFJ56L.CABSLOAD,                              
+//*            DISP=SHR                                                         
+//*                                                                     12020001
+//*--------PARM CONTAINING THE RAO TO BE LOADED TO THE TABLE            12030001
+//*RAOFILE  DD  DSN=D000.&PLIB..PARMLIB(DC08J5RL),                              
+//*            DISP=SHR                                                         
+//*                                                                     12060001
+//**********************************************************************12070001
+//*   S090M - LOAD SITE M RECORDS TO CABS INPUT TABLE                   12080001
+//**********************************************************************12090001
+//*                                                                     12100001
+//*S090M    EXEC PGM=MLOAD,COND=(0,NE)                                  12110001
+//*                                                                     12120001
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*                                                                     12170001
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG,                                                    
+//*            DCB=(LRECL=137,RECFM=VBA)                                        
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     12230001
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56F),                              
+//*            DISP=SHR                                                         
+//*                                                                     12260001
+//*INFILE   DD  DSN=DC08&RMTHOST..PFJ56M.CABSLOAD,                              
+//*            DISP=SHR                                                         
+//*                                                                     12290001
+//*--------PARM CONTAINING THE RAO TO BE LOADED TO THE TABLE            12300001
+//*RAOFILE  DD  DSN=D000.&PLIB..PARMLIB(DC08J5RM),                              
+//*            DISP=SHR                                                         
+//*                                                                     12330001
+//**********************************************************************12340001
+//*   S090O - LOAD SITE O RECORDS TO CABS INPUT TABLE                   12350001
+//**********************************************************************12360001
+//*                                                                     12370001
+//*S090O    EXEC PGM=MLOAD,COND=(0,NE)                                  12380001
+//*                                                                     12390001
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*                                                                     12440001
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG,                                                    
+//*            DCB=(LRECL=137,RECFM=VBA)                                        
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//**                                                                    12500001
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56F),                              
+//*            DISP=SHR                                                         
+//**                                                                    12530001
+//*INFILE   DD  DSN=DC08&RMTHOST..PFJ56O.CABSLOAD,                              
+//*            DISP=SHR                                                         
+//*                                                                     12560001
+//*--------PARM CONTAINING THE RAO TO BE LOADED TO THE TABLE            12570001
+//*RAOFILE  DD  DSN=D000.&PLIB..PARMLIB(DC08J5RO),                              
+//*            DISP=SHR                                                         
+//*                                                                     12600001
+//**********************************************************************12610001
+//*   S090Q - LOAD SITE Q RECORDS TO CABS INPUT TABLE                   12620001
+//**********************************************************************12630001
+//*                                                                     12640001
+//*S090Q    EXEC PGM=MLOAD,COND=(0,NE)                                  12650001
+//*                                                                     12660001
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*                                                                     12710001
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG,                                                    
+//*            DCB=(LRECL=137,RECFM=VBA)                                        
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     12770001
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56F),                              
+//*            DISP=SHR                                                         
+//*                                                                     12800001
+//*INFILE   DD  DSN=DC08&RMTHOST..PFJ56Q.CABSLOAD,                              
+//*            DISP=SHR                                                         
+//*                                                                     12830001
+//*--------PARM CONTAINING THE RAO TO BE LOADED TO THE TABLE            12840001
+//*RAOFILE  DD  DSN=D000.&PLIB..PARMLIB(DC08J5RQ),                              
+//*            DISP=SHR                                                         
+//*                                                                     12870001
+//**********************************************************************12880001
+//*   S090T - LOAD SITE T RECORDS TO CABS INPUT TABLE                   12890001
+//**********************************************************************12900001
+//*                                                                     12910001
+//*S090T    EXEC PGM=MLOAD,COND=(0,NE)                                  12920001
+//*                                                                     12930001
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*                                                                     12980001
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG,                                                    
+//*            DCB=(LRECL=137,RECFM=VBA)                                        
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     13040001
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56F),                              
+//*            DISP=SHR                                                         
+//*                                                                     13070001
+//*INFILE   DD  DSN=DC08&RMTHOST..PFJ56T.CABSLOAD,                              
+//*            DISP=SHR                                                         
+//*                                                                     13100001
+//*--------PARM CONTAINING THE RAO TO BE LOADED TO THE TABLE            13110001
+//*RAOFILE  DD  DSN=D000.&PLIB..PARMLIB(DC08J5RT),                              
+//*            DISP=SHR                                                         
+//*                                                                     13140001
+//**********************************************************************13150001
+//*   S090X - LOAD SITE X RECORDS TO CABS INPUT TABLE                   13160001
+//**********************************************************************13170001
+//*                                                                     13180001
+//*S090X    EXEC PGM=MLOAD,COND=(0,NE)                                  13190001
+//*                                                                     13200001
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*                                                                     13250001
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG,                                                    
+//*            DCB=(LRECL=137,RECFM=VBA)                                        
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//**                                                                    13310001
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56F),                              
+//*            DISP=SHR                                                         
+//*                                                                     13340001
+//*INFILE   DD  DSN=DC08&RMTHOST..PFJ56X.CABSLOAD,                              
+//*            DISP=SHR                                                         
+//*                                                                     13370001
+//*--------PARM CONTAINING THE RAO TO BE LOADED TO THE TABLE            13380001
+//*RAOFILE  DD  DSN=D000.&PLIB..PARMLIB(DC08J5RX),                              
+//*            DISP=SHR                                                         
+//*                                                                     13410001
+//**********************************************************************13420001
+//*   S090Y - LOAD SITE Y RECORDS TO CABS INPUT TABLE                   13430001
+//**********************************************************************13440001
+//*                                                                     13450001
+//*S090Y    EXEC PGM=MLOAD,COND=(0,NE)                                  13460001
+//*                                                                     13470001
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*                                                                     13520001
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG,                                                    
+//*            DCB=(LRECL=137,RECFM=VBA)                                        
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     13580001
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56F),                              
+//*            DISP=SHR                                                         
+//*                                                                     13610001
+//*INFILE   DD  DSN=DC08&RMTHOST..PFJ56Y.CABSLOAD,                              
+//*            DISP=SHR                                                         
+//*                                                                     13640001
+//*--------PARM CONTAINING THE RAO TO BE LOADED TO THE TABLE            13650001
+//*RAOFILE  DD  DSN=D000.&PLIB..PARMLIB(DC08J5RY),                              
+//*            DISP=SHR                                                         
+//*                                                                     13680001
+//**********************************************************************13690001
+//*   S100 - COMPARE TRAILER RECORD COUNT TO ACTUAL RECORD COUNT        13700001
+//**********************************************************************13710001
+//*                                                                     13720001
+//*S100     EXEC PGM=BTQMAIN,COND=(0,NE)                                13730001
+//*                                                                     13740001
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*                                                                     13800001
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG,                                                    
+//*            DCB=(LRECL=137,RECFM=VBA)                                        
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     13860001
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56G),                              
+//*            DISP=SHR                                                         
+//*                                                                             
+//*=====================================================================13900001
+//*=====================================================================13900001
+//*    UPDATE TPP STATUS AND PRODUCE REPORTS  (STEPS S110 - S210)       13890001
+//*    (CNUM STATUS/REPORT STEPS ARE AFTER THESE STEPS)                 13890001
+//*=====================================================================13900001
+//*=====================================================================13900001
+//*                                                                             
+//**********************************************************************13900001
+//*   S110 - UPDATE TPP TRANSACTION TABLE WITH CABS STATUS              13910001
+//*          FOR EXTEND AND RENEW ONLY (TRANS TYPE = E,R,X)             13920001
+//**********************************************************************13930001
+//*                                                                     13940001
+//*S110     EXEC PGM=BTQMAIN,COND=(0,NE)                                13950001
+//**                                                                    13960001
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*                                                                     14010001
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG,                                                    
+//*            DCB=(LRECL=137,RECFM=VBA)                                        
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//**                                                                    14070001
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56H),                              
+//*            DISP=SHR                                                         
+//*                                                                     14100001
+//**********************************************************************14110001
+//*   S115 - UPDATE TPP TRANSACTION TABLE WITH CABS STATUS              14120001
+//*   FOR NEW CONTRACTS FROM MONTH TO MONTH ONLY (TRAN TYPE = N)        14130001
+//**********************************************************************14140001
+//*                                                                     14150001
+//*S115     EXEC PGM=BTQMAIN,COND=(0,NE)                                14160001
+//*                                                                     14170001
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*                                                                     14220001
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG,                                                    
+//*            DCB=(LRECL=137,RECFM=VBA)                                        
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     14280001
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56I),                              
+//*            DISP=SHR                                                         
+//*                                                                     14310001
+//**********************************************************************14320001
+//*   S120 - EXPORT COMPLETED / ERROR RECORDS FROM TPP TRANSACTION TBL  14330001
+//*   TO BE INPUT INTO EMAIL PROGRAM                                    14330001
+//**********************************************************************14340001
+//*                                                                     14350001
+//*S120     EXEC PGM=XPORT,COND=(0,NE)                                  14360001
+//*                                                                     14370001
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*                                                                     14420001
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG,                                                    
+//*            DCB=(LRECL=137,RECFM=VBA)                                        
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     14480001
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56J),                              
+//*            DISP=SHR                                                         
+//*                                                                     14510001
+//*DATAOUT  DD  DSN=DC08&RMTHOST..PFJ56.TPPEMAIL,                               
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(200,(30,30),RLSE),                                        
+//*            AVGREC=K,                                                        
+//*            DCB=(LRECL=200,BLKSIZE=0,DSORG=PS,RECFM=FB)                      
+//*                                                                     14580001
+//**********************************************************************14590001
+//*   S130 - SEND EMAILS FOR COMPLETED / ERROR TPP RECORDS              14600001
+//*   CALLS SN07OM3 FROM PROGRAM - IF 'FROM' ADDRESS                            
+//*   NEEDS TO BE UPDATED, THE PROGRAM WILL NEED TO BE CHANGED                  
+//*   AND RECOMPILED.                                                           
+//*   THIS PROGRAM DYNAMICALLY OPENS THE FOLLOWING 2 FILES                      
+//*   TO FOR EACH EMAIL THAT IS SENT, THESE FILES MUST ALREADY                  
+//*   EXIST FOR THE ALLOCATE TO WORK (HIGH LEVEL IS DC08D ON TESTBED            
+//*   TOO):                                                                     
+//*      DC08D.PFJ56.CUIDFILE LRECL 80                                          
+//*      DC08D.PFJ56.MSGFILE  LREC 80                                           
+//**********************************************************************14610001
+//*                                                                     14620001
+//*S130     EXEC PGM=DC08J56E,COND=(0,NE)                               14630001
+//*                                                                     14640001
+//*STEPLIB  DD  DSN=D000.&LTL..LOADLIB,                                         
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&LPL..LOADLIB,                                          
+//*            DISP=SHR                                                         
+//*                                                                     14670001
+//*TPPEMAIL DD  DSN=DC08&RMTHOST..PFJ56.TPPEMAIL,                               
+//*            DISP=SHR                                                         
+//*                                                                     14700001
+//*SYSPRINT DD  SYSOUT=8                                                        
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSUDUMP DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//**********************************************************************00480001
+//*   DELETE PREVIOUS OUTPUT FILES                                      00490001
+//**********************************************************************00500001
+//*                                                                     00510001
+//*S135     EXEC PGM=IEFBR14,COND=(0,NE)                                00520001
+//*DDICS    DD  DSN=DC08&RMTHOST..PFJ56.TPPICS,                                 
+//*            DISP=(MOD,DELETE),                                               
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                     14740001
+//**********************************************************************14750001
+//*   S140 - CREATE TPP REPORT FOR ICS DEVELOPMENT TEAM                 14760001
+//**********************************************************************14770001
+//*                                                                     14780001
+//*S140     EXEC PGM=BTQMAIN,COND=(0,NE)                                14790001
+//*                                                                     14800001
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*                                                                     14850001
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG,                                                    
+//*            DCB=(LRECL=137,RECFM=VBA)                                        
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     14910001
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56K),                              
+//*            DISP=SHR                                                         
+//*                                                                     14940001
+//*RPTOUT   DD  DSN=DC08&RMTHOST..PFJ56.TPPICS,                                 
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(120,(10,10),RLSE),                                        
+//*            AVGREC=K,                                                        
+//*            DCB=(LRECL=120,BLKSIZE=0,DSORG=PS,RECFM=FB)                      
+//*                                                                     15010001
+//**********************************************************************15020001
+//*   S150 - SEND TPP EMAIL TO ICS DEVELOPMENT TEAM                     15030001
+//*  20131029 - SEE COMMENTS AT TOP                                             
+//**********************************************************************15040001
+//*                                                                     15050001
+//*S150     EXEC PGM=SN07OM3,COND=(0,NE),                               15060001
+//*           PARM=('CUID=DD:CUIDFILE',                                 15070001
+//*           'FROM=WCO.DEV@ATT.COM',                                           
+//*           'DSN=DC08&RMTHOST..PFJ56.TPPICS',                         15090014
+//*           'SUBJECT=ACAD TPP/CSPP TRANS')                            15100001
+//*                                                                     15110001
+//*CUIDFILE DD  DSN=DC08&RMTHOST..LU.PARMLIB(DC08J5EM),                         
+//*            DISP=SHR                                                         
+//*                                                                     15140005
+//*##################################################################   15150005
+//*###TPP: DELETE "P" WITH PROCESS DATE PASSED #############            15160005
+//*##################################################################   15170005
+//*                                                                     15180005
+//*------------------------------------------------------------------   15190006
+//* S160  DELETE ALL TPP RECORDS FROM ICSMABSR.TPP_TRANSACTIONS IN      15200013
+//*       'D' STATUS.                                                   15210013
+//*                                                                     15220013
+//*       IF A RECORD IS IN PENDING STATUS AND ITS CABS PROCESS DATE    15230013
+//*       HAS PASSED, LOAD TO TEMP TABLE ICSWORK.OLD_PENDING.           15240013
+//*       SET RETURN CODE TO 1010.                                      15250007
+//*                                                                     15260013
+//*       IF ANY ARE FOUND SET RETURN CODE TO 1010.                     15270013
+//*------------------------------------------------------------------   15280006
+//*                                                                     15290006
+//*S160     EXEC PGM=BTQMAIN,COND=(0,NE)                                15300013
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56L),                              
+//*            DISP=SHR                                                         
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     15410006
+//*------------------------------------------------------------------   15420001
+//* S170  IF A TPP RECORD IS IN PENDING STATUS AND ITS CABS PROCESS     15430013
+//*       DATE HAS PASSED, DELETE THE RECORD FROM                       15440013
+//*       ICSMABR.TPP_TRANSACTIONS.                                     15450013
+//*       COLLECT STATISTICS.                                           15460013
+//*------------------------------------------------------------------   15470013
+//*                                                                     15480013
+//*S170     EXEC PGM=BTQMAIN,COND=(0,NE)                                15490013
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56M),                              
+//*            DISP=SHR                                                         
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     15600001
+//*-------------------------------------------------------------------- 15610013
+//* S175  DELETE PREVIOUS FILES                                         15620013
+//*-------------------------------------------------------------------- 15630013
+//*                                                                     15640013
+//*S175     EXEC PGM=IEFBR14,COND=(0,NE)                                15650013
+//*OLD175   DD  DSN=DC08&RMTHOST..PFJ56.OLDPEND,                                
+//*            DISP=(MOD,DELETE),                                               
+//*            UNIT=&UN1,                                                       
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                     15700013
+//*-------------------------------------------------------------------- 15710013
+//* S180  EXPORT TPP PENDING STATUS RECORDS THAT WERE DELETED.          15720013
+//*-------------------------------------------------------------------- 15730013
+//*                                                                     15740013
+//*S180     EXEC PGM=XPORT,COND=(0,NE)                                  15750013
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56N),                              
+//*            DISP=SHR                                                         
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//**                                                                    15860013
+//*DATA1    DD  DSN=DC08&RMTHOST..PFJ56.OLDPEND,                                
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UN1,                                                       
+//*            DCB=(LRECL=133,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//*            SPACE=(133,(100,100),RLSE),                                      
+//*            AVGREC=K                                                         
+//*                                                                     15930017
+//*-------------------------------------------------------------------- 15940017
+//* S190  SEND EMAILS OF TPP PENDING RECORDS DELETED.                   15950017
+//*   CALLS SN07OM3 FROM PROGRAM - IF 'FROM' ADDRESS                            
+//*   NEEDS TO BE UPDATED, THE PROGRAM WILL NEED TO BE CHANGED                  
+//*   AND RECOMPILED.                                                           
+//*   THIS PROGRAM DYNAMICALLY OPENS THE FOLLOWING 2 FILES                      
+//*   TO FOR EACH EMAIL THAT IS SENT, THESE FILES MUST ALREADY                  
+//*   EXIST FOR THE ALLOCATE TO WORK (HIGH LEVEL IS DC08D ON TESTBED            
+//*   TOO):                                                                     
+//*      DC08D.PFJ56.CUIDPEND  LRECL 80                                         
+//*      DC08D.PFJ56.MSGPEND   LRECL 80                                         
+//*-------------------------------------------------------------------- 15960017
+//*                                                                     15970017
+//*S190     EXEC PGM=DC08J561,COND=(0,NE)                               16090022
+//*STEPLIB  DD  DSN=D000.&LTL..LOADLIB,                                         
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&LPL..LOADLIB,                                          
+//*            DISP=SHR                                                         
+//*                                                                     16140017
+//* ----------------- INPUT EXPORTED PENDING/DELETE RECS ----------     16150017
+//*                                                                     16160017
+//*PENEMAIL DD  DSN=DC08&RMTHOST..PFJ56.OLDPEND,                                
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSPUNCH DD  SYSOUT=&MSG                                                     
+//*SYSTSIN  DD  DUMMY                                                           
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSOUC   DD  SYSOUT=&MSG                                                     
+//*SYSDBOUT DD  SYSOUT=&MSG                                                     
+//*SYSABOUT DD  SYSOUT=&MSG                                                     
+//*SYSUDUMP DD  SYSOUT=&DUMP                                                    
+//*                                                                     13680001
+//**********************************************************************13690001
+//*   S200 - MOVE ERRORED AND COMPLETED TPP RECORDS FROM                13700001
+//*   ICSMABSR.TPP_TRANSACTIONS TO ICSMABS.TPP_TRANSACTIONS_HISTORY.    13700001
+//**********************************************************************13710001
+//*                                                                     13720001
+//*S200     EXEC PGM=BTQMAIN,COND=(0,NE)                                15490013
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56O),                              
+//*            DISP=SHR                                                         
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     13680001
+//**********************************************************************13690001
+//*   S210 - CREATE UNION VIEW OF BOTH TPP TABLES; COLLECT STATISTICS.  13700001
+//**********************************************************************13710001
+//*                                                                     13721001
+//*S210     EXEC PGM=BTQMAIN,COND=(0,NE)                                15490013
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56P),                              
+//*            DISP=SHR                                                         
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     16601017
+//*=====================================================================13900001
+//*=====================================================================13900001
+//*    UPDATE CNUM STATUS AND PRODUCE REPORTS                           13890001
+//*=====================================================================13900001
+//*=====================================================================13900001
+//*                                                                     14100001
+//**********************************************************************14110001
+//*   UPDATE CNUM TRANSACTION TABLE WITH CABS STATUS                    14120001
+//**********************************************************************14140001
+//*                                                                     14150001
+//*S400     EXEC PGM=BTQMAIN,COND=(0,NE)                                14160001
+//*                                                                     14170001
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*                                                                     14220001
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG,                                                    
+//*            DCB=(LRECL=137,RECFM=VBA)                                        
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     14280001
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56Q),                              
+//*            DISP=SHR                                                         
+//*                                                                     14310001
+//**********************************************************************14110001
+//*   POPULATE TMP TABLE THAT CONTAINS THE REPORT LINES FOR             14120001
+//*   COMPLETED AND ERRORED CNUM TRANSACTIONS.                                  
+//*   (REPORT LINES SORTED BY EMAIL ADDRESS)                            14120001
+//**********************************************************************14140001
+//*                                                                     14150001
+//*S410     EXEC PGM=BTQMAIN,COND=(0,NE)                                14160001
+//*                                                                     14170001
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*                                                                     14220001
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG,                                                    
+//*            DCB=(LRECL=137,RECFM=VBA)                                        
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     14280001
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56R),                              
+//*            DISP=SHR                                                         
+//*                                                                     14310001
+//**********************************************************************00480001
+//*   DELETE PREVIOUS CMUM REPORT OUTPUT FILE                           00490001
+//**********************************************************************00500001
+//*                                                                     00510001
+//*S420     EXEC PGM=IEFBR14,COND=(0,NE)                                00520001
+//*DEMAIL1  DD  DSN=DC08&RMTHOST..PFJ56.MAILRPT,                                
+//*            DISP=(MOD,DELETE),                                               
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                     01330001
+//**********************************************************************14320001
+//*   EXPORT REPORT LINES FROM CNUM TMP REPORT TABLE FOR INPUT          14330001
+//*   TO EMAIL PROGRAM.                                                         
+//*   (SORTED BY EMAIL ADDRESS AND RPT LINE ORDER)                      14330001
+//**********************************************************************14340001
+//*                                                                     14350001
+//*S430     EXEC PGM=XPORT,COND=(0,NE)                                  14360001
+//*                                                                     14370001
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*                                                                     14420001
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG,                                                    
+//*            DCB=(LRECL=137,RECFM=VBA)                                        
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     14480001
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56S),                              
+//*            DISP=SHR                                                         
+//*                                                                     14510001
+//*DATAOUT  DD  DSN=DC08&RMTHOST..PFJ56.MAILRPT,                                
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(220,(10,10),RLSE),                                        
+//*            AVGREC=K,                                                        
+//*            DCB=(LRECL=220,BLKSIZE=0,DSORG=PS,RECFM=FB)                      
+//*                                                                     15930017
+//**********************************************************************00480001
+//*   DELETE REPORT CREATED IN PGM DC08J562                             00490001
+//**********************************************************************00500001
+//*                                                                     00510001
+//*S435     EXEC PGM=IEFBR14,COND=(0,NE)                                00520001
+//*---- (THIS DSET IS ALLOCATED IN PGM DC08J562, SO USE DC08D NODE              
+//*DEMAIL1  DD  DSN=DC08D.PFJ56.ADDROUT,                                        
+//*            DISP=(MOD,DELETE),                                               
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//*---- (THIS DSET IS ALLOCATED IN PGM DC08J562, SO USE DC08D NODE              
+//*DEMAIL2  DD  DSN=DC08D.PFJ56.RPTOUT,                                         
+//*            DISP=(MOD,DELETE),                                               
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                     01330001
+//**********************************************************************00480001
+//*   PRE ALLOCATE DATASETS THAT ARE ALLOCATED IN PGM DC08J562                  
+//**********************************************************************00480001
+//*                                                                             
+//*S436     EXEC PGM=IEFBR14,COND=(0,NE)                                        
+//*ADDROUT  DD  DSN=DC08D.PFJ56.ADDROUT,                                        
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(BLKSIZE=0,LRECL=80,DSORG=PS,RECFM=FB),                      
+//*            SPACE=(80,(50,10),RLSE),                                         
+//*            AVGREC=K                                                         
+//*RPTOUT   DD  DSN=DC08D.PFJ56.RPTOUT,                                         
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(BLKSIZE=0,LRECL=170,DSORG=PS,RECFM=FB),                     
+//*            SPACE=(170,(500,100),RLSE),                                      
+//*            AVGREC=K                                                         
+//*                                                                             
+//**********************************************************************14320001
+//* EMAIL CNUM REPORTS BASED ON EMAIL IN RPT FILE                       15950017
+//*  CALLS SN07OM3  - THE 'FROM' ADDRESS COMES FROM A DATASET                   
+//*  SO CHANGE THE DSET IF THE FROM ADDRESS CHANGES.                            
+//*  ALSO THE 'OUT' FILES ARE PREALLOCATED ABOVE SO THEY WILL                   
+//*  EXIST BEFORE THE PGM ALLOCATES THEM.                                       
+//**********************************************************************14320001
+//*                                                                     15970017
+//*S440     EXEC PGM=DC08J562,COND=(0,NE)                               16090022
+//*STEPLIB  DD  DSN=D000.&LTL..LOADLIB,                                         
+//*            DISP=SHR                                                         
+//*        DD  DSN=D000.&LPL..LOADLIB,                                          
+//*            DISP=SHR                                                         
+//*                                                                     16160017
+//* ----INPUT----------------------------------------                   16150017
+//*RPTIN    DD  DSN=DC08&RMTHOST..PFJ56.MAILRPT,                                
+//*            DISP=SHR                                                         
+//*EMAILFRM DD  DSN=DC08&RMTHOST..LU.PARMLIB(DC08FROM),                         
+//*            DISP=SHR                                                         
+//*EMAILSUB DD  DSN=DC08&RMTHOST..LU.PARMLIB(DC08J56A),                         
+//*            DISP=SHR                                                         
+//*                                                                             
+//* ----FYI-OUTPUT (CREATED IN PREV STEP, DYNAMICALLY ALLOCATED IN PGM) 16150017
+//*ADDROUT  DD DC08D.PFJ56.ADDROUT                                              
+//*RPTOUT   DD DC08D.PFJ56.RPTOUT                                               
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSPUNCH DD  SYSOUT=&MSG                                                     
+//*SYSTSIN  DD  DUMMY                                                           
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSOUC   DD  SYSOUT=&MSG                                                     
+//*SYSDBOUT DD  SYSOUT=&MSG                                                     
+//*SYSABOUT DD  SYSOUT=&MSG                                                     
+//*SYSUDUMP DD  SYSOUT=&DUMP                                                    
+//*                                                                     14740001
+//**********************************************************************00480001
+//*   DELETE PREVIOUS CMUM REPORT OUTPUT FILE                           00490001
+//**********************************************************************00500001
+//*                                                                     00510001
+//*S450     EXEC PGM=IEFBR14,COND=(0,NE)                                00520001
+//*DEMAIL2  DD  DSN=DC08&RMTHOST..PFJ56.CNUMICS,                                
+//*            DISP=(MOD,DELETE),                                               
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                     01330001
+//**********************************************************************14750001
+//*   CREATE CNUM REPORT FOR ICS DEVELOPMENT TEAM                       14760001
+//*   TRANSACTIONS IN 'T' STATUS OVER 3 DAYS                                    
+//**********************************************************************14770001
+//*                                                                     14780001
+//*S460     EXEC PGM=BTQMAIN,COND=(0,NE)                                14790001
+//**                                                                    14800001
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*                                                                     14850001
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG,                                                    
+//*            DCB=(LRECL=137,RECFM=VBA)                                        
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     14910001
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56T),                              
+//*            DISP=SHR                                                         
+//*                                                                     14940001
+//*RPTOUT   DD  DSN=DC08&RMTHOST..PFJ56.CNUMICS,                                
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(120,(10,10),RLSE),                                        
+//*            AVGREC=K,                                                        
+//*            DCB=(LRECL=120,BLKSIZE=0,DSORG=PS,RECFM=FB)                      
+//*                                                                     15010001
+//**********************************************************************15020001
+//*    SEND CNUM EMAIL TO ICS DEVELOPMENT TEAM                          15030001
+//**********************************************************************15040001
+//*                                                                     15050001
+//*S470     EXEC PGM=SN07OM3,COND=(0,NE),                               15060001
+//*           PARM=('CUID=DD:CUIDFILE',                                 15070001
+//*           'F=WCO.DEV@ATT.COM',                                              
+//*           'DSN=DC08&RMTHOST..PFJ56.CNUMICS',                        15090014
+//*           'SUBJECT=ACAD-CNUM INVESTIGATION')                        15100001
+//*                                                                     15110001
+//*CUIDFILE DD  DSN=DC08&RMTHOST..LU.PARMLIB(DC08J5EM),                         
+//*            DISP=SHR                                                         
+//*                                                                     14310001
+//**********************************************************************14110001
+//*   MOVE COMPLETED, ERROR AND DELETE CNUM TRANSACTIONS TO HISTORY     14120001
+//*   TABLE.                                                                    
+//**********************************************************************14140001
+//*                                                                     14150001
+//*S480     EXEC PGM=BTQMAIN,COND=(0,NE)                                14160001
+//*                                                                     14170001
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*                                                                     14220001
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG,                                                    
+//*            DCB=(LRECL=137,RECFM=VBA)                                        
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     14280001
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J56U),                              
+//*            DISP=SHR                                                         
+//*                                                                     14310001
+//*                                                                             
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION BUSACCT MEMO                     
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF //CM829B// *         
+//*********************************************************************         
+//SMTSCON EXEC PROC=DWMTSCON,                                                   
+//   SOURCE='PFJ56A',REGION1='PF',TABLE='TABLX06',HLQ='DC08D',                  
+//   PARM1='MLOADHTN1NULL'                                                      
+//STEP01.LOADCARD DD DSN=D000.&PLIB..PARMLIB(DC08J56F),DISP=SHR                 
+//STEP02.SORTIN DD  DSN=DC08&RMTHOST..PFJ56A.CABSLOAD,DISP=SHR                  
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE                     *         
+//*********************************************************************         
+//SNOWCOPY EXEC PROC=MTSCON14,                                                  
+//   SOURCE='PFJ56A',REGION1='PF',TABLE='TABLX06',HLQ='DC08D'                   
+//**********************************************************************        
+//**********************************************************************16610001
+//*   END OF PROC DC08J56                                               16620001
+//**********************************************************************16630001
+  

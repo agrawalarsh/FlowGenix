@@ -1,0 +1,342 @@
+//DC08Q83 PROC LPL=LP,                                                          
+//*           DUMP='D,HOLD=YES',                                                
+//*           LPL=LP,                                                           
+//*           MSG='A',                                                          
+//*           NIWLPL=LP,                                                        
+//*           NIWSITE=,                                                         
+//            RMTHOST='D'                                                       
+//*           COND005='S001.RC EQ 0',                                           
+//*           COND010='S001.RC EQ 0 AND S005.RC EQ 0',                          
+//*           COND015='S001.RC EQ 0 AND S010.RC EQ 0',                          
+//*           COND020='S001.RC EQ 0 AND S015.RC EQ 0',                          
+//*           COND030='S001.RC EQ 0 AND S020.RC EQ 3',                          
+//*           COND040='S001.RC EQ 0 AND S010.COZLNCH.RC EQ 0',                  
+//*           COND045='S001.RC EQ 0 AND S040.RC EQ 0'                           
+//*                                                                             
+//S005     EXEC PGM=IEFBR14                                                     
+//*---------------------------------------                                      
+//DD1      DD  DSN=DC08&RMTHOST..PFK00.RETURN.TEMP&LPL,                         
+//             DISP=(MOD,DELETE,DELETE)                                         
+//* ELETE10 EXEC PGM=IDCAMS                                                     
+//* YSPRINT DD SYSOUT=*                                                         
+//* SYSIN    DD *                                                               
+//*   DELETE DC08D.PFK00.RETURN.FILE                                            
+//*   DELETE DC08D.PFK00.RETURN.TEMP                                            
+//*     SET MAXCC = 0                                                           
+//**********************************************************************        
+//**********************************************************************        
+//*                                                                             
+//*  FUSF 2009 PROJECT                                                          
+//*                                                                             
+//*  THIS CATALOGED PROCEDURE ACCOMPLISHES THE EXTRACTION AND                   
+//*  FORMATTING OF OCC CREDIT DATA FOR INPUT TO MABS/CABS. THIS                 
+//*  JOB IS USED AS A MEANS FOR INPUTTING SOUTHEAST DATA ONLY                   
+//*  FOR FUSF 2009 CHARGES/CREDITS.                                             
+//*                                                                             
+//*  BECAUSE ACAD JOB DC08J47D ALREADY CREATES A FILE OF                        
+//*  MECHANICALLY-CALCULATED CREDITS EACH WEEK, AND BECAUSE MABS                
+//*  ALREADY PICKS UP THE OUTPUT DATASET OF THAT JOB BASED UPON                 
+//*  A DATASET TRIGGER, THIS JOB ALSO PUTS ITS CREDITS INTO THAT                
+//*  DATASET NAME (DC08D.PFJ47.OCC) FOR SUBSEQUENT PICKUP BY MABS,              
+//*  WHICH THEN FEEDS THE CREDITS INTO CABS FOR INCLUSION ON THE                
+//*  BILLS.                                                                     
+//*                                                                             
+//*                                                                             
+//*  REVISION HISTORY:                                                          
+//*  09/09 MW - INITIAL CREATION                                                
+//*  08/10 KD - REVISED PROC TO ADD TWO NEW BTEQ STEPS S001 AND S045.           
+//*             PROC WILL EXECUTE ONLY IF STEP S001 RETURNS CC 0.               
+//*  08/11 MW - REVISED TO REMOVE 2009 FROM EMAIL REPORT HEADER                 
+//*                                                                             
+//*  2016/06 CS6266 - CHANGED EMAIL FROM WDW.SUPPORT@BELLSOUTH.COM              
+//*    TO WCO.DEV@ATT.COM (THE WDW.SUPPORT EMAIL DOESN'T EXIST)                 
+//*                                                                             
+//**********************************************************************        
+//**********************************************************************        
+//*                                                                             
+//*                                                                             
+//*--------------------------------------------------------------------         
+//*S001  CHECKS IF THE FUSF CHARGES WERE PROCESSED THIS RUN                     
+//*                                                                             
+//*      TABLES REFERENCED:                                                     
+//*      FUSFDB.CIRCUIT_DETAIL_HISTORY                                          
+//*      FUSFDB.CABS_BATCH                                                      
+//*                                                                             
+//*      IF THIS STEP RETURNS CC 3, REST OF THE STEPS IN THIS PROC WONT         
+//*      EXECUTE.                                                               
+//*                                                                             
+//*--------------------------------------------------------------------         
+//*******************************************************************           
+//* S002Z STEP WILL FETCH RECORDS AND ON THAT BASIS IT WILL DECIDE              
+//* THE RETURN CODE. IF RETURN CODE IS 3 IT WILL BYPASS ALL THE STEPS           
+//*******************************************************************           
+//*S002Z   EXEC PROC=COZPROC,                                                   
+//*       ARGS='-LF,T m05346@cdodpcoz3.prod.az.3pc.att.com:8203',               
+//*       COND=(0,NE)                                                           
+//*COZCFG   DD DSN=D000.LP.PARMLIB(COZCONN),DISP=SHR                            
+//*SNOWKEY DD DSN=DC08D.PRIVATE.KEY.FUSF,DISP=SHR                               
+//*STDIN    DD DSN=D000.&LPL..PARMLIB(PASSFIL1),DISP=SHR                        
+//*        DD DSN=D000.&LPL..PARMLIB(SF08Q83R),DISP=SHR                         
+//*COZLNCH.STDOUT  DD DSN=DC08D.PFK00.RETURN.FILE,                              
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=200,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//*            SPACE=(253,(100,25),RLSE)                                        
+//*SNOWOUT DD SYSOUT=*                                                          
+//********************************************************************          
+//* S001Z STEP WILL  UPDATE FUSFDB.CABS_BATCH                                   
+//********************************************************************          
+//*S001Z   EXEC PROC=COZPROC,                                                   
+//*       ARGS='-LF,T m05346@cdodpcoz3.prod.az.3pc.att.com:8203'                
+//*COZCFG   DD DSN=D000.LP.PARMLIB(COZCONN),DISP=SHR                            
+//*SNOWKEY DD DSN=DC08D.PRIVATE.KEY.FUSF,DISP=SHR                               
+//*STDIN    DD DSN=D000.&LPL..PARMLIB(PASSFIL1),DISP=SHR                        
+//*        DD DSN=D000.&LPL..PARMLIB(SF08Q83X),DISP=SHR                         
+//*SNOWOUT DD SYSOUT=*                                                          
+//******************************************************************            
+//** BELOW SPLIT STEP WILL CREATE THE EMPTY FILE IF THERE ARE ONLY              
+//** SPACES IN DC08D.PFK00.RETURN.FILE                                          
+//*******************************************************************           
+//*SPLIT   EXEC PGM=SORT,COND=(0,NE)                                            
+//*SORTIN  DD DSN=DC08D.PFK00.RETURN.FILE,DISP=SHR                              
+//*SORTOUT DD DSN=DC08D.PFK00.RETURN.TEMP,                                      
+//*           DISP=(NEW,CATLG,DELETE),                                          
+//*           UNIT=(SYSDA,5),                                                   
+//*           DCB=(LRECL=200,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//*           SPACE=(253,(100,25),RLSE)                                         
+//*SYSPRINT DD SYSOUT=*                                                         
+//*SYSOUT   DD SYSOUT=*                                                         
+//*SYSIN DD *                                                                   
+//*  SORT FIELDS=COPY                                                           
+//*  OMIT COND=(1,100,CH,EQ,C' ')                                               
+//*                                                                             
+//******************************************************************            
+//** BELOW S001 STEP WILL CHECK IF THERE ARE ANY RECORDS IN INPUT               
+//** FILE. IF YES, THEN IT WILL SET RETURN CODE TO 0 ELSE TO 3                  
+//** IF RETURN CODE IS 3 WE WILL BYPASSED ALL BELOW STEPS                       
+//****************************************************************              
+//*S001    EXEC PGM=IDCAMS,COND=(0,NE)                                          
+//*INFILE  DD DSN=DC08D.PFK00.RETURN.TEMP,DISP=SHR                              
+//*DD2     DD SYSOUT=*                                                          
+//*SYSPRINT DD SYSOUT=*                                                         
+//*SYSABEND DD SYSOUT=*                                                         
+//*SYSIN DD *                                                                   
+//*  PRINT INFILE(INFILE) COUNT(1)                                              
+//*  IF LASTCC EQ 0 THEN SET MAXCC = 0                                          
+//*                ELSE SET MAXCC = 3                                           
+//*                                                                             
+//*S001     EXEC  PGM=BTQMAIN                                           00024000
+//*                                                                     03267007
+//*STEPLIB  DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*NIWLOGON DD  DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                       
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*SYSIN    DD  DSN=D000.lp.PARMLIB(DC08Q83C),                                  
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S005   DELETE OLD DATASET                                                   
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*COND     IF (&COND005) THEN                                                  
+//*S005     EXEC  PGM=IEFBR14                                           00024000
+//*                                                                     03267007
+//*OCC      DD  DSN=DC08&RMTHOST..PFJ47.OCC,                                    
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//*COND     ENDIF                                                               
+//*                                                                             
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S010   EXTRACT (EXPORT) CREDITS FOR THE SOUTHEAST REGION                    
+//*                                                                             
+//*        TABLE REFERENCED:                                                    
+//*        FUSFDB.CIRCUIT_DETAIL_HISTORY                                        
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*COND     IF (&COND010) THEN                                                  
+//*S010    EXEC PROC=COZPROC,                                                   
+//*       ARGS='-LF,T m05346@cdodpcoz3.prod.az.3pc.att.com:8203'                
+//*COZCFG   DD DSN=D000.LP.PARMLIB(COZCONN),DISP=SHR                            
+//*SNOWKEY DD DSN=DC08D.PRIVATE.KEY.FUSF,DISP=SHR                               
+//*STDIN    DD DSN=D000.LP.PARMLIB(PASSFIL1),DISP=SHR                           
+//*        DD DSN=D000.LP.PARMLIB(SF08Q83A),DISP=SHR                            
+//*COZLNCH.STDOUT  DD DSN=DC08&RMTHOST..PFJ47.OCC,                              
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=253,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//*            SPACE=(253,(100,25),RLSE),                                       
+//*            AVGREC=K                                                         
+//*S010     EXEC  PGM=XPORT                                             00024000
+//*                                                                     03267007
+//*STEPLIB  DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*NIWLOGON DD  DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                       
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08Q83A),                               
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*                                                                     03267007
+//*DATAOUT  DD  DSN=DC08&RMTHOST..PFJ47.OCC,                                    
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=253,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//*            SPACE=(253,(100,25),RLSE),                                       
+//*            AVGREC=K                                                         
+//*                                                                     03267007
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*COND     ENDIF                                                               
+//*                                                                     03267007
+//*                                                                     03267007
+//*---------------------------------------------------------------------        
+//* S015   DELETE OLD DATASET                                                   
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*COND     IF (&COND015) THEN                                                  
+//*S015     EXEC  PGM=IEFBR14                                           00024000
+//*                                                                     03267007
+//*EMAIL    DD  DSN=DC08&RMTHOST..PFQ83.EMAIL,                                  
+//*            DISP=(MOD,DELETE,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//*COND     ENDIF                                                               
+//*                                                                             
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S020   PRODUCE REPORT OF CREDITS CREATED (SUBTOTALED BY STATE).             
+//*                                                                             
+//*        IF NO CREDITS WERE CREATED, THIS STEP WILL RETURN A ZERO.            
+//*                                                                             
+//*        IF CREDITS WERE CREATED, THIS STEP WILL RETURN A CONDITION           
+//*        CODE OF 3, WHICH WILL TRIGGER THE EMAIL STEP (S030) TO BE            
+//*        EXECUTED.                                                            
+//*                                                                             
+//*        TABLE REFERENCED:                                                    
+//*        FUSFDB.CIRCUIT_DETAIL_HISTORY                                        
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*COND     IF (&COND020) THEN                                                  
+//*S020     EXEC  PGM=BTQMAIN                                           00024000
+//*                                                                     03267007
+//*STEPLIB  DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*NIWLOGON DD  DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                       
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08Q83R),                               
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*RPTOUT   DD  DSN=DC08&RMTHOST..PFQ83.EMAIL,                                  
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            DCB=(LRECL=132,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//*            SPACE=(132,(10,5),RLSE),                                         
+//*            AVGREC=K                                                         
+//*                                                                     03267007
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*COND     ENDIF                                                               
+//*                                                                             
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S030   EMAIL OCC CREATION REPORT IF CREDITS WERE CREATED THIS RUN           
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*COND     IF (&COND030) THEN                                                  
+//*S030     EXEC PGM=SN07OM3,                                                   
+//*            PARM=('CUID=DD:CUIDFILE',                                        
+//*            'F=WCO.DEV@ATT.COM',                                             
+//*            'DSN=DC08&RMTHOST..PFQ83.EMAIL',                                 
+//*            'S=SE FUSF OC&CS')                                               
+//*                                                                             
+//*CUIDFILE DD  DSN=DC08&RMTHOST..LU.PARMLIB(DC08Q83B),                         
+//*            DISP=SHR                                                         
+//*COND     ENDIF                                                               
+//*                                                                             
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S040   BACK UP OCC FILE                                                     
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*COND     IF (&COND040) THEN                                                  
+//*S040     EXEC PGM=IEBGENER                                                   
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=*                                                        
+//*SYSIN    DD  DUMMY                                                           
+//*                                                                             
+//*SYSUT1   DD  DSN=DC08&RMTHOST..PFJ47.OCC,                                    
+//*            DISP=SHR                                                         
+//*                                                                             
+//*SYSUT2   DD  DSN=DC08&RMTHOST..BU3.PFQ83.OCCG(+1),                           
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            DCB=(SYS2.GDG,RECFM=FB,LRECL=253,BLKSIZE=0),                     
+//*            DATACLAS=DCTPI010,                                               
+//*            RETPD=1095,                                                      
+//*            UNIT=TAPE                                                        
+//*COND     ENDIF                                                               
+//*                                                                             
+//*                                                                             
+//*--------------------------------------------------------------------         
+//*S045  THE CLOSING OF SE CABS PULL: SETS THE SE_CABS_DT TO THE                
+//*      DATE OF THE SE CABS DATA PULL.                                         
+//*                                                                             
+//*      TABLES REFERENCED:                                                     
+//*      FUSFDB.CIRCUIT_DETAIL_HISTORY                                          
+//*      FUSFDB.CABS_BATCH                                                      
+//*--------------------------------------------------------------------         
+//*COND     IF (&COND045) THEN                                                  
+//*S045    EXEC PROC=COZPROC,                                                   
+//*       ARGS='-LF,T m05346@cdodpcoz3.prod.az.3pc.att.com:8203'                
+//*COZCFG   DD DSN=D000.LP.PARMLIB(COZCONN),DISP=SHR                            
+//*SNOWKEY DD DSN=DC08D.PRIVATE.KEY.FUSF,DISP=SHR                               
+//*STDIN    DD DSN=D000.&LPL..PARMLIB(PASSFIL1),DISP=SHR                        
+//*        DD DSN=D000.&LPL..PARMLIB(SF08Q83D),DISP=SHR                         
+//*SNOWOUT DD SYSOUT=*                                                          
+//*S045     EXEC  PGM=BTQMAIN                                           00024000
+//*                                                                     03267007
+//*STEPLIB  DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*NIWLOGON DD  DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                       
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*SYSIN    DD  DSN=D000.LP.PARMLIB(DC08Q83D),                                  
+//*            DISP=SHR                                                         
+//*                                                                     03267007
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*COND     ENDIF                                                               
+//*                                                                             
+//*                                                                             
+//*---------------------------------------------------------------------        
+//*        END OF CATALOGED PROCEDURE DC08Q83                                   
+//*---------------------------------------------------------------------        
+  

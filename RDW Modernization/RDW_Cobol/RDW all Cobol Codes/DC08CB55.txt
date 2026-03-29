@@ -1,0 +1,786 @@
+                                                                        11/06/03
+                                                                        DC08CB55
+                                                                           LV008
+00001  IDENTIFICATION DIVISION.                                         11/06/03
+00002  PROGRAM-ID. DC08CB55.                                            DC08CB55
+00003  AUTHOR.        GARY JOHNSON.                                        LV008
+00004  INSTALLATION.  BELLSOUTH SERVICES.                               DC08CB55
+00005  DATE-WRITTEN.  OCTOBER 10, 2003.                                 DC08CB55
+00006  DATE-COMPILED. DATE-WILL-BE-SUPPLIED-BY-OS.                      DC08CB55
+00007  SKIP2                                                            DC08CB55
+00008 ***********************N O T I C E******************************* DC08CB55
+00009 *   NOT FOR DISCLOSURE OUTSIDE THE BELLSOUTH COMPANIES          * DC08CB55
+00010 ***************************************************************** DC08CB55
+00011 *                                                               * DC08CB55
+00012 *  OBJECTIVES:  ADD SYSTEM ASSIGNED NUMBER (SAAN) TO THE        * DC08CB55
+00013 *               BILLDAY SCORE DECISION FILE AND SPLIT INTO      * DC08CB55
+00014 *               RES SCORE, RES DECISION, BUS SCORE,AND BUS      * DC08CB55
+00015 *               DECISION COMPONENTS FOR TABLE LOAD.             * DC08CB55
+00016 *               (THIS PGM IS MODELED AFTER DC08CB53).           * DC08CB55
+00017 *                                                               * DC08CB55
+00018 *  INPUT:      SAANACCT - VSAM FILE WITH CUSTOMER ACCOUNT       * DC08CB55
+00019 *                         NUMBERS AND SYSTEM ASSIGNED ACCOUNT   * DC08CB55
+00020 *                         NUMBERS                               * DC08CB55
+00021 *              BDAYIN   - COMBINED BDAY SCR/DEC FILE FR RAO'S   * DC08CB55
+00022 *              DATEFILE - DATE VALIDATION FILE                  * DC08CB55
+00023 *                                                               * DC08CB55
+00024 *  OUTPUT:     RBDAYSCR - RES BILLDAY SCORE FILE WITH SAAN      * DC08CB55
+00025 *              RBDAYDEC   RES BILLDAY DECISION FILE WITH SAAN   * DC08CB55
+00026 *              BBDAYSCR - BUS BILLDAY SCORE FILE WITH SAAN      * DC08CB55
+00027 *              BBDAYDEC   BUS BILLDAY DECISION FILE WITH SAAN   * DC08CB55
+00028 *                                                               * DC08CB55
+00029 *  MAJOR                                                        * DC08CB55
+00030 *  FUNCTIONS:  RANDOMLY READ SAAN FILE AND REPLACE CUSTOMER     * DC08CB55
+00031 *              ACCOUNT NUMBER ON FILE WITH SAAN                 * DC08CB55
+00032 *                                                               * DC08CB55
+00033 *  CALLED                                                       * DC08CB55
+00034 *  PROGRAMS:   (USES COPYLIBS TO ACCESS SHARED CODE)            * DC08CB55
+00035 *              CALL STANDARD DATE ROUTINE (SN01APD)             * DC08CB55
+00036 *                                                               * DC08CB55
+00037 *+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++* DC08CB55
+00038 *                  HISTORY OF PROGRAM                           * DC08CB55
+00039 *  DATE      CHANGES                                   USERID   * DC08CB55
+00040 *  10/10/03  ORIGINAL CODE COPIED FROM DC08CB53        PZKQRCQ  * DC08CB55
+00041 ***************************************************************** DC08CB55
+00042  ENVIRONMENT DIVISION.                                            DC08CB55
+00043  SKIP2                                                            DC08CB55
+00044  CONFIGURATION SECTION.                                           DC08CB55
+00045  SKIP2                                                            DC08CB55
+00046  SOURCE-COMPUTER. IBM-370.                                        DC08CB55
+00047  OBJECT-COMPUTER. IBM-370.                                        DC08CB55
+00048  SKIP2                                                            DC08CB55
+00049  SPECIAL-NAMES.                                                   DC08CB55
+00050      C01 IS TOP-OF-PAGE.                                          DC08CB55
+00051                                                                   DC08CB55
+00052  EJECT                                                            DC08CB55
+00053  INPUT-OUTPUT SECTION.                                            DC08CB55
+00054  SKIP2                                                            DC08CB55
+00055  FILE-CONTROL.                                                    DC08CB55
+00056                                                                   DC08CB55
+00057      SELECT I-SAANACCT      ASSIGN TO  SAANACCT                   DC08CB55
+00058             ORGANIZATION    IS         INDEXED                    DC08CB55
+00059             ACCESS          IS         DYNAMIC                    DC08CB55
+00060             RECORD KEY      IS         SAANACCT-KEY               DC08CB55
+00061             FILE STATUS     IS         WS-SL-IND-VSAM-STATUS.     DC08CB55
+00062                                                                   DC08CB55
+00063      SELECT I-DATEFILE      ASSIGN TO  DATEFILE                   DC08CB55
+00064             FILE STATUS     IS         WS-IND-FILE-STATUS.        DC08CB55
+00065                                                                   DC08CB55
+00066      SELECT I-BDAYIN        ASSIGN TO  BDAYIN                     DC08CB55
+00067             FILE STATUS     IS         WS-IND-FILE-STATUS.        DC08CB55
+00068                                                                   DC08CB55
+00069      SELECT O-RBDAYSCR      ASSIGN TO  RBDAYSCR                   DC08CB55
+00070             FILE STATUS     IS         WS-IND-FILE-STATUS.        DC08CB55
+00071                                                                   DC08CB55
+00072      SELECT O-RBDAYDEC      ASSIGN TO  RBDAYDEC                   DC08CB55
+00073             FILE STATUS     IS         WS-IND-FILE-STATUS.        DC08CB55
+00074                                                                   DC08CB55
+00075      SELECT O-BBDAYSCR      ASSIGN TO  BBDAYSCR                   DC08CB55
+00076             FILE STATUS     IS         WS-IND-FILE-STATUS.        DC08CB55
+00077                                                                   DC08CB55
+00078      SELECT O-BBDAYDEC      ASSIGN TO  BBDAYDEC                   DC08CB55
+00079             FILE STATUS     IS         WS-IND-FILE-STATUS.        DC08CB55
+00080                                                                   DC08CB55
+00081  DATA DIVISION.                                                   DC08CB55
+00082  SKIP2                                                            DC08CB55
+00083  FILE SECTION.                                                    DC08CB55
+00084  SKIP2                                                            DC08CB55
+00085  FD  I-DATEFILE                                                   DC08CB55
+00086      LABEL RECORDS ARE STANDARD                                   DC08CB55
+00087      RECORDING MODE F                                             DC08CB55
+00088      RECORD CONTAINS 24  CHARACTERS                               DC08CB55
+00089      BLOCK CONTAINS 0 CHARACTERS                                  DC08CB55
+00090      DATA RECORD IS I-DATEFILE-REC.                               DC08CB55
+00091  SKIP1                                                            DC08CB55
+00092  01  I-DATEFILE-REC.                                              DC08CB55
+00093      COPY DC08CXY1.                                               DC08CB55
+00094  SKIP2                                                            DC08CB55
+00095  FD  I-BDAYIN                                                     DC08CB55
+00096      LABEL RECORDS ARE STANDARD                                   DC08CB55
+00097      RECORDING MODE F                                             DC08CB55
+00098      RECORD CONTAINS  440 CHARACTERS                              DC08CB55
+00099      BLOCK CONTAINS 0 CHARACTERS                                  DC08CB55
+00100      DATA RECORDS ARE I-BDAYSCR-REC                               DC08CB55
+00101                       I-BDAYDEC-REC.                              DC08CB55
+00102  SKIP1                                                            DC08CB55
+00103  01  I-BDAYSCR-REC.                                               DC08CB55
+00104      COPY DC08CB20.                                               DC08CB55
+00105  01  I-BDAYDEC-REC.                                               DC08CB55
+00106      COPY DC08CB21.                                               DC08CB55
+00107  SKIP2                                                            DC08CB55
+00108  FD  O-RBDAYSCR                                                   DC08CB55
+00109      LABEL RECORDS ARE STANDARD                                   DC08CB55
+00110      RECORDING MODE F                                             DC08CB55
+00111      RECORD CONTAINS  432 CHARACTERS                              DC08CB55
+00112      BLOCK CONTAINS 0 CHARACTERS                                  DC08CB55
+00113      DATA RECORD IS O-RBDAYSCR-REC.                               DC08CB55
+00114  SKIP1                                                            DC08CB55
+00115  01  O-RBDAYSCR-REC.                                              DC08CB55
+00116      COPY DC08CB58.                                               DC08CB55
+00117  SKIP2                                                            DC08CB55
+00118  FD  O-RBDAYDEC                                                   DC08CB55
+00119      LABEL RECORDS ARE STANDARD                                   DC08CB55
+00120      RECORDING MODE F                                             DC08CB55
+00121      RECORD CONTAINS  378 CHARACTERS                              DC08CB55
+00122      BLOCK CONTAINS 0 CHARACTERS                                  DC08CB55
+00123      DATA RECORD IS O-RBDAYDEC-REC.                               DC08CB55
+00124  SKIP1                                                            DC08CB55
+00125  01  O-RBDAYDEC-REC.                                              DC08CB55
+00126      COPY DC08CB59.                                               DC08CB55
+00127  SKIP2                                                            DC08CB55
+00128  FD  O-BBDAYSCR                                                   DC08CB55
+00129      LABEL RECORDS ARE STANDARD                                   DC08CB55
+00130      RECORDING MODE F                                             DC08CB55
+00131      RECORD CONTAINS  432 CHARACTERS                              DC08CB55
+00132      BLOCK CONTAINS 0 CHARACTERS                                  DC08CB55
+00133      DATA RECORD IS O-BBDAYSCR-REC.                               DC08CB55
+00134  SKIP1                                                            DC08CB55
+00135  01  O-BBDAYSCR-REC.                                              DC08CB55
+00136      COPY DC08CB58.                                               DC08CB55
+00137  SKIP2                                                            DC08CB55
+00138  FD  O-BBDAYDEC                                                   DC08CB55
+00139      LABEL RECORDS ARE STANDARD                                   DC08CB55
+00140      RECORDING MODE F                                             DC08CB55
+00141      RECORD CONTAINS  378 CHARACTERS                              DC08CB55
+00142      BLOCK CONTAINS 0 CHARACTERS                                  DC08CB55
+00143      DATA RECORD IS O-BBDAYDEC-REC.                               DC08CB55
+00144  SKIP1                                                            DC08CB55
+00145  01  O-BBDAYDEC-REC.                                              DC08CB55
+00146      COPY DC08CB59.                                               DC08CB55
+00147  SKIP2                                                            DC08CB55
+00148  FD  I-SAANACCT                                                   DC08CB55
+00149      RECORD CONTAINS 47  CHARACTERS                               DC08CB55
+00150      DATA RECORD IS I-SAANACCT-REC.                               DC08CB55
+00151  SKIP1                                                            DC08CB55
+00152  01  I-SAANACCT-REC.                                              DC08CB55
+00153      COPY DC08CX71.                                               DC08CB55
+00154  EJECT                                                            DC08CB55
+00155  WORKING-STORAGE SECTION.                                         DC08CB55
+00156  01  FILLER                         PIC X(32)                     DC08CB55
+00157                          VALUE 'WORKING-STORAGE BEGINS HERE'.     DC08CB55
+00158  SKIP2                                                            DC08CB55
+00159 ************************************************************      DC08CB55
+00160 *                  CONSTANTS                                      DC08CB55
+00161 ************************************************************      DC08CB55
+00162  01  CONSTANTS.                                                   DC08CB55
+00163        05  WS-CON-NO                         PIC X  VALUE 'N'.    DC08CB55
+00164        05  WS-CON-YES                        PIC X  VALUE 'Y'.    DC08CB55
+00165  SKIP2                                                            DC08CB55
+00166 ************************************************************      DC08CB55
+00167 *                  COUNTERS                                       DC08CB55
+00168 ************************************************************      DC08CB55
+00169  01  COUNTERS.                                                    DC08CB55
+00170        05  WS-CTR-READ-BDAYIN                PIC 9(09) COMP-3     DC08CB55
+00171                                                     VALUE ZEROS.  DC08CB55
+00172        05  WS-CTR-R-SCR-WRITE                PIC 9(09) COMP-3     DC08CB55
+00173                                                     VALUE ZEROS.  DC08CB55
+00174        05  WS-CTR-R-DEC-WRITE                PIC 9(09) COMP-3     DC08CB55
+00175                                                     VALUE ZEROS.  DC08CB55
+00176        05  WS-CTR-B-SCR-WRITE                PIC 9(09) COMP-3     DC08CB55
+00177                                                     VALUE ZEROS.  DC08CB55
+00178        05  WS-CTR-B-DEC-WRITE                PIC 9(09) COMP-3     DC08CB55
+00179                                                     VALUE ZEROS.  DC08CB55
+00180  SKIP2                                                            DC08CB55
+00181 ************************************************************      DC08CB55
+00182 *                  INDICATORS                                     DC08CB55
+00183 ************************************************************      DC08CB55
+00184  01  INDICATORS.                                                  DC08CB55
+00185                                                                   DC08CB55
+00186        05  WS-IND-EOF-BDAYIN                 PIC X  VALUE 'N'.    DC08CB55
+00187            88  WS-IND-NOT-EOF-BDAYIN                VALUE 'N'.    DC08CB55
+00188            88  WS-IND-EOF-BDAYIN-REACHED            VALUE 'Y'.    DC08CB55
+00189                                                                   DC08CB55
+00190        05  WS-IND-EOF-DATEFILE               PIC X  VALUE 'N'.    DC08CB55
+00191            88  WS-IND-NOT-EOF-DATEFILE              VALUE 'N'.    DC08CB55
+00192            88  WS-IND-EOF-DATEFILE-REACHED          VALUE 'Y'.    DC08CB55
+00193                                                                   DC08CB55
+00194        05  WS-IND-FILE-STATUS.                                    DC08CB55
+00195            10  WS-IND-FILE-STATUS-POS1       PIC X.               DC08CB55
+00196                88  WS-IND-STATUS-OK      VALUES ARE '0' THRU '1'. DC08CB55
+00197                88  WS-IND-STATUS-BAD     VALUES ARE '2' THRU '9'. DC08CB55
+00198            10  WS-IND-FILE-STATUS-POS2       PIC X.               DC08CB55
+00199                                                                   DC08CB55
+00200 ************************************************************      DC08CB55
+00201 *                  DATES                                          DC08CB55
+00202 ************************************************************      DC08CB55
+00203                                                                   DC08CB55
+00204        COPY DC08CWD0.                                             DC08CB55
+00205                                                                   DC08CB55
+00206  EJECT                                                            DC08CB55
+00207 ************************************************************      DC08CB55
+00208 *                  DISPLAY MESSAGES                               DC08CB55
+00209 ************************************************************      DC08CB55
+00210                                                                   DC08CB55
+00211  01  DISPLAY-MESSAGES.                                            DC08CB55
+00212        05  WS-RPT-HEADING-1.                                      DC08CB55
+00213            10 WS-RPT-HEADING-1-CC            PIC X  VALUE '1'.    DC08CB55
+00214            10 FILLER                         PIC X(25)            DC08CB55
+00215                                                     VALUE SPACES. DC08CB55
+00216            10 FILLER                         PIC X(26)            DC08CB55
+00217               VALUE 'SIW/ICD PROGRAM STATISTICS'.                 DC08CB55
+00218        05  WS-RPT-HEADING-2.                                      DC08CB55
+00219            10 WS-RPT-HEADING-2-CC            PIC X  VALUE ' '.    DC08CB55
+00220            10 FILLER                         PIC X(15)            DC08CB55
+00221                                                     VALUE SPACES. DC08CB55
+00222            10 FILLER                         PIC X(49)            DC08CB55
+00223        VALUE 'BILLDAY SCORE/DECISION SAAN ASSIGNMENT (DC08CB55)'. DC08CB55
+00224        05  WS-RPT-HEADING-3.                                      DC08CB55
+00225            10 WS-RPT-HEADING-3-CC            PIC X  VALUE ' '.    DC08CB55
+00226            10 FILLER                         PIC X(10)            DC08CB55
+00227                                              VALUE 'RUN DATE: '.  DC08CB55
+00228            10 WS-RPT-HEADING-MONTH           PIC XX.              DC08CB55
+00229            10 FILLER                         PIC X  VALUE '/'.    DC08CB55
+00230            10 WS-RPT-HEADING-DAY             PIC XX.              DC08CB55
+00231            10 FILLER                         PIC X  VALUE '/'.    DC08CB55
+00232            10 WS-RPT-HEADING-YEAR            PIC XXXX.            DC08CB55
+00233        05  WS-RPT-HEADING-4.                                      DC08CB55
+00234            10 WS-RPT-HEADING-4-CC            PIC X  VALUE ' '.    DC08CB55
+00235            10 FILLER                         PIC X(30)            DC08CB55
+00236               VALUE 'VALIDATION START DATE USED:   '.             DC08CB55
+00237            10 WS-RPT-VALID-MONTH             PIC XX.              DC08CB55
+00238            10 FILLER                         PIC X  VALUE '/'.    DC08CB55
+00239            10 WS-RPT-VALID-DAY               PIC XX.              DC08CB55
+00240            10 FILLER                         PIC X  VALUE '/'.    DC08CB55
+00241            10 WS-RPT-VALID-YEAR              PIC XXXX.            DC08CB55
+00242                                                                   DC08CB55
+00243        05  WS-RPT-RECS-READ.                                      DC08CB55
+00244            10 FILLER                         PIC X  VALUE ' '.    DC08CB55
+00245            10 FILLER                         PIC X(40) VALUE      DC08CB55
+00246                       'RECORDS READ           (BDAYIN) :     '.   DC08CB55
+00247            10 FILLER                         PIC X  VALUE ' '.    DC08CB55
+00248            10 WS-RPT-RECS-READ-CNT           PIC ZZZ,ZZZ,ZZ9.     DC08CB55
+00249        05  WS-RPT-SAAN-RECS-FOUND.                                DC08CB55
+00250            10 FILLER                         PIC X  VALUE ' '.    DC08CB55
+00251            10 FILLER                         PIC X(40) VALUE      DC08CB55
+00252                       'RECORDS FOUND          (SAANACCT):    '.   DC08CB55
+00253            10 FILLER                         PIC X  VALUE ' '.    DC08CB55
+00254            10 WS-RPT-SAAN-RECS-CNT           PIC ZZZ,ZZZ,ZZ9.     DC08CB55
+00255        05  WS-RPT-R-SCR-WRITTEN.                                  DC08CB55
+00256            10 FILLER                         PIC X  VALUE ' '.    DC08CB55
+00257            10 FILLER                         PIC X(40) VALUE      DC08CB55
+00258                       'RES SCORE RECS WRITTEN (RBDAYSCR):    '.   DC08CB55
+00259            10 FILLER                         PIC X  VALUE ' '.    DC08CB55
+00260            10 WS-RPT-R-SCR-WRITTEN-CNT       PIC ZZZ,ZZZ,ZZ9.     DC08CB55
+00261        05  WS-RPT-R-DEC-WRITTEN.                                  DC08CB55
+00262            10 FILLER                         PIC X  VALUE ' '.    DC08CB55
+00263            10 FILLER                         PIC X(40) VALUE      DC08CB55
+00264                       'RES DEC   RECS WRITTEN (RBDAYDEC):    '.   DC08CB55
+00265            10 FILLER                         PIC X  VALUE ' '.    DC08CB55
+00266            10 WS-RPT-R-DEC-WRITTEN-CNT       PIC ZZZ,ZZZ,ZZ9.     DC08CB55
+00267                                                                   DC08CB55
+00268        05  WS-RPT-B-SCR-WRITTEN.                                  DC08CB55
+00269            10 FILLER                         PIC X  VALUE ' '.    DC08CB55
+00270            10 FILLER                         PIC X(40) VALUE      DC08CB55
+00271                       'BUS SCORE RECS WRITTEN (BBDAYSCR):    '.   DC08CB55
+00272            10 FILLER                         PIC X  VALUE ' '.    DC08CB55
+00273            10 WS-RPT-B-SCR-WRITTEN-CNT       PIC ZZZ,ZZZ,ZZ9.     DC08CB55
+00274        05  WS-RPT-B-DEC-WRITTEN.                                  DC08CB55
+00275            10 FILLER                         PIC X  VALUE ' '.    DC08CB55
+00276            10 FILLER                         PIC X(40) VALUE      DC08CB55
+00277                       'BUS DEC   RECS WRITTEN (RBDAYDEC):    '.   DC08CB55
+00278            10 FILLER                         PIC X  VALUE ' '.    DC08CB55
+00279            10 WS-RPT-B-DEC-WRITTEN-CNT       PIC ZZZ,ZZZ,ZZ9.     DC08CB55
+00280                                                                   DC08CB55
+00281 ************************************************************      DC08CB55
+00282 *                  ERROR-MESSAGES                                 DC08CB55
+00283 ************************************************************      DC08CB55
+00284      COPY DC08CWS9.                                               DC08CB55
+00285                                                                   DC08CB55
+00286        05  WS-ERR-READ-BDAYIN                PIC X(40)            DC08CB55
+00287                 VALUE '**  UNABLE TO READ BDAYIN FILE        **'. DC08CB55
+00288        05  WS-ERR-R-SCR-WRITE                PIC X(40)            DC08CB55
+00289                 VALUE '**  UNABLE TO WRITE RBDAYSCR FILE     **'. DC08CB55
+00290        05  WS-ERR-R-DEC-WRITE                PIC X(40)            DC08CB55
+00291                 VALUE '**  UNABLE TO WRITE RBDAYDEC FILE     **'. DC08CB55
+00292        05  WS-ERR-B-SCR-WRITE                PIC X(40)            DC08CB55
+00293                 VALUE '**  UNABLE TO WRITE BBDAYSCR FILE     **'. DC08CB55
+00294        05  WS-ERR-B-DEC-WRITE                PIC X(40)            DC08CB55
+00295                 VALUE '**  UNABLE TO WRITE BBDAYDEC FILE     **'. DC08CB55
+00296        05  WS-ERR-READ-DATEFILE              PIC X(40)            DC08CB55
+00297                 VALUE '**  UNABLE TO READ DATEFILE RECORD    **'. DC08CB55
+00298        05  WS-ERR-EMPTY-DATEFILE              PIC X(40)           DC08CB55
+00299                 VALUE '**  DATE VALIDATION FILE IS EMPTY     **'. DC08CB55
+00300        05  WS-ERR-INVALID-EXT-DATE           PIC X(40)            DC08CB55
+00301                 VALUE '** INVALID SOURCE  DATE ON INPUT FILE **'. DC08CB55
+00302  EJECT                                                            DC08CB55
+00303 ************************************************************      DC08CB55
+00304 * VARIABLES USED IN THE SAAN LOOKUP LOGIC                         DC08CB55
+00305 ************************************************************      DC08CB55
+00306      COPY DC08CX72.                                               DC08CB55
+00307                                                                   DC08CB55
+00308  01  FILLER                         PIC X(32)                     DC08CB55
+00309                          VALUE 'WORKING-STORAGE ENDS HERE  '.     DC08CB55
+00310  EJECT                                                            DC08CB55
+00311  PROCEDURE DIVISION.                                              DC08CB55
+00312 ************************************************************      DC08CB55
+00313 *                                                          *      DC08CB55
+00314 *            0000-MAINLINE                                 *      DC08CB55
+00315 *                                                          *      DC08CB55
+00316 * PURPOSE:   CONTROLS THE FLOW OF THE LOGIC.               *      DC08CB55
+00317 *                                                          *      DC08CB55
+00318 * CALLS:     0010-INITIALIZATION                           *      DC08CB55
+00319 *            0020-DISPLAY-STATS                            *      DC08CB55
+00320 *            1200-BDAYIN-PROCESS-REC.                      *      DC08CB55
+00321 *                                                          *      DC08CB55
+00322 * CALLED BY: NONE.                                         *      DC08CB55
+00323 *                                                          *      DC08CB55
+00324 ************************************************************      DC08CB55
+00325                                                                   DC08CB55
+00326  0000-MAINLINE.                                                   DC08CB55
+00327                                                                   DC08CB55
+00328      PERFORM 0010-INITIALIZATION                                  DC08CB55
+00329         THRU 0010-INITIALIZATION-EXIT.                            DC08CB55
+00330                                                                   DC08CB55
+00331      PERFORM 1200-BDAYIN-PROCESS-REC                              DC08CB55
+00332         THRU 1200-BDAYIN-PROCESS-REC-EXT                          DC08CB55
+00333            UNTIL WS-IND-EOF-BDAYIN-REACHED.                       DC08CB55
+00334                                                                   DC08CB55
+00335      PERFORM 0020-DISPLAY-STATS                                   DC08CB55
+00336         THRU 0020-DISPLAY-STATS-EXIT.                             DC08CB55
+00337                                                                   DC08CB55
+00338      CLOSE            I-BDAYIN                                    DC08CB55
+00339                       I-DATEFILE                                  DC08CB55
+00340                       I-SAANACCT                                  DC08CB55
+00341                       O-RBDAYSCR                                  DC08CB55
+00342                       O-RBDAYDEC                                  DC08CB55
+00343                       O-BBDAYSCR                                  DC08CB55
+00344                       O-BBDAYDEC.                                 DC08CB55
+00345                                                                   DC08CB55
+00346      GOBACK.                                                      DC08CB55
+00347                                                                   DC08CB55
+00348  EJECT                                                            DC08CB55
+00349 ************************************************************      DC08CB55
+00350 *                                                          *      DC08CB55
+00351 *            0010-INITIALIZATION                           *      DC08CB55
+00352 *                                                          *      DC08CB55
+00353 * PURPOSE:   PREPARE FOR PROCESSING.                       *      DC08CB55
+00354 *                                                          *      DC08CB55
+00355 * LOGIC:     OPENS FILES, PERFORM INITIAL READ, AND        *      DC08CB55
+00356 *            MOVE RUN DATE TO REPORT HEADER.               *      DC08CB55
+00357 *                                                          *      DC08CB55
+00358 * CALLS:     1110-READ-BDAYIN.                             *      DC08CB55
+00359 *                                                          *      DC08CB55
+00360 * CALLED BY: 0000-MAINLINE.                                *      DC08CB55
+00361 *                                                          *      DC08CB55
+00362 ************************************************************      DC08CB55
+00363                                                                   DC08CB55
+00364  0010-INITIALIZATION.                                             DC08CB55
+00365                                                                   DC08CB55
+00366      OPEN     INPUT   I-BDAYIN                                    DC08CB55
+00367                       I-DATEFILE                                  DC08CB55
+00368                       I-SAANACCT                                  DC08CB55
+00369               OUTPUT  O-RBDAYSCR                                  DC08CB55
+00370                       O-RBDAYDEC                                  DC08CB55
+00371                       O-BBDAYSCR                                  DC08CB55
+00372                       O-BBDAYDEC.                                 DC08CB55
+00373                                                                   DC08CB55
+00374      PERFORM 1110-READ-BDAYIN                                     DC08CB55
+00375         THRU 1110-READ-BDAYIN-EXIT.                               DC08CB55
+00376                                                                   DC08CB55
+00377      PERFORM 1120-READ-DATEFILE                                   DC08CB55
+00378         THRU 1120-READ-DATEFILE-EXIT.                             DC08CB55
+00379                                                                   DC08CB55
+00380 *--- SET THE RUN DATE, EXTRACT DATE AND RAO ----------------      DC08CB55
+00381      PERFORM DC08CPD0.                                            DC08CB55
+00382                                                                   DC08CB55
+00383      MOVE DC08CPD0-RUN-DATE-MM   TO  WS-RPT-HEADING-MONTH.        DC08CB55
+00384      MOVE DC08CPD0-RUN-DATE-DD   TO  WS-RPT-HEADING-DAY.          DC08CB55
+00385      MOVE DC08CPD0-RUN-DATE-YYYY TO  WS-RPT-HEADING-YEAR.         DC08CB55
+00386                                                                   DC08CB55
+00387      MOVE DR-START-DATE               TO DC08CPD0-EXTRACT-DATE.   DC08CB55
+00388      MOVE DC08CPD0-EXTRACT-DATE-MM    TO WS-RPT-VALID-MONTH.      DC08CB55
+00389      MOVE DC08CPD0-EXTRACT-DATE-DD    TO WS-RPT-VALID-DAY.        DC08CB55
+00390      MOVE DC08CPD0-EXTRACT-DATE-YYYY  TO WS-RPT-VALID-YEAR.       DC08CB55
+00391                                                                   DC08CB55
+00392      DISPLAY WS-RPT-HEADING-1    UPON SYSOUT.                     DC08CB55
+00393      DISPLAY WS-RPT-HEADING-2    UPON SYSOUT.                     DC08CB55
+00394      DISPLAY ' '                 UPON SYSOUT.                     DC08CB55
+00395      DISPLAY WS-RPT-HEADING-3    UPON SYSOUT.                     DC08CB55
+00396      DISPLAY WS-RPT-HEADING-4    UPON SYSOUT.                     DC08CB55
+00397      DISPLAY ' '                 UPON SYSOUT.                     DC08CB55
+00398                                                                   DC08CB55
+00399  0010-INITIALIZATION-EXIT.       EXIT.                            DC08CB55
+00400                                                                   DC08CB55
+00401 *--- ROUTINE TO SET RUN DATE, EXTRACT DATE AND RAO ----           DC08CB55
+00402      COPY DC08CPD0.                                               DC08CB55
+00403                                                                   DC08CB55
+00404  EJECT                                                            DC08CB55
+00405 ************************************************************      DC08CB55
+00406 *                                                          *      DC08CB55
+00407 *            0020-DISPLAY-STATS                            *      DC08CB55
+00408 *                                                          *      DC08CB55
+00409 * PURPOSE:   DISPLAYS STATISTICS FOR THIS RUN.             *      DC08CB55
+00410 *                                                          *      DC08CB55
+00411 * CALLS:     NONE.                                         *      DC08CB55
+00412 *                                                          *      DC08CB55
+00413 * CALLED BY: 0000-MAINLINE.                                *      DC08CB55
+00414 *                                                          *      DC08CB55
+00415 ************************************************************      DC08CB55
+00416                                                                   DC08CB55
+00417  0020-DISPLAY-STATS.                                              DC08CB55
+00418                                                                   DC08CB55
+00419      MOVE WS-CTR-READ-BDAYIN        TO WS-RPT-RECS-READ-CNT.      DC08CB55
+00420      MOVE WS-SL-CTR-READ-SAANACCT-ACCT TO WS-RPT-SAAN-RECS-CNT.   DC08CB55
+00421      MOVE WS-CTR-R-SCR-WRITE        TO WS-RPT-R-SCR-WRITTEN-CNT.  DC08CB55
+00422      MOVE WS-CTR-R-DEC-WRITE        TO WS-RPT-R-DEC-WRITTEN-CNT.  DC08CB55
+00423      MOVE WS-CTR-B-SCR-WRITE        TO WS-RPT-B-SCR-WRITTEN-CNT.  DC08CB55
+00424      MOVE WS-CTR-B-DEC-WRITE        TO WS-RPT-B-DEC-WRITTEN-CNT.  DC08CB55
+00425                                                                   DC08CB55
+00426      DISPLAY WS-RPT-RECS-READ                UPON SYSOUT.         DC08CB55
+00427      DISPLAY ' '                             UPON SYSOUT.         DC08CB55
+00428      DISPLAY WS-RPT-SAAN-RECS-FOUND          UPON SYSOUT.         DC08CB55
+00429      DISPLAY ' '                             UPON SYSOUT.         DC08CB55
+00430      DISPLAY WS-RPT-R-SCR-WRITTEN            UPON SYSOUT.         DC08CB55
+00431      DISPLAY WS-RPT-R-DEC-WRITTEN            UPON SYSOUT.         DC08CB55
+00432      DISPLAY ' '                             UPON SYSOUT.         DC08CB55
+00433      DISPLAY WS-RPT-B-SCR-WRITTEN            UPON SYSOUT.         DC08CB55
+00434      DISPLAY WS-RPT-B-DEC-WRITTEN            UPON SYSOUT.         DC08CB55
+00435      DISPLAY ' '                             UPON SYSOUT.         DC08CB55
+00436      DISPLAY '*** END OF DC08CB55 ***'       UPON SYSOUT.         DC08CB55
+00437                                                                   DC08CB55
+00438  0020-DISPLAY-STATS-EXIT.  EXIT.                                  DC08CB55
+00439  EJECT                                                            DC08CB55
+00440 ************************************************************      DC08CB55
+00441 *                                                          *      DC08CB55
+00442 *            1110-READ-BDAYIN                              *      DC08CB55
+00443 *                                                          *      DC08CB55
+00444 * PURPOSE:   HANDLE READING THE BDAYIN FILE.               *      DC08CB55
+00445 *                                                          *      DC08CB55
+00446 * LOGIC:     READ THE CADM BDAYIN FILE. AT END OF          *      DC08CB55
+00447 *            FILE, IT SETS THE EOF FLAG.                   *      DC08CB55
+00448 *                                                          *      DC08CB55
+00449 * CALLS:     9999-ABORT                                    *      DC08CB55
+00450 *                                                          *      DC08CB55
+00451 * CALLED BY: 0010-INITIALIZATION                           *      DC08CB55
+00452 *            1200-BDAYIN-PROCESS-REC.                      *      DC08CB55
+00453 *                                                          *      DC08CB55
+00454 ************************************************************      DC08CB55
+00455                                                                   DC08CB55
+00456  1110-READ-BDAYIN.                                                DC08CB55
+00457                                                                   DC08CB55
+00458      READ I-BDAYIN AT END                                         DC08CB55
+00459            MOVE WS-CON-YES  TO  WS-IND-EOF-BDAYIN.                DC08CB55
+00460                                                                   DC08CB55
+00461      IF WS-IND-EOF-BDAYIN-REACHED                                 DC08CB55
+00462         NEXT SENTENCE                                             DC08CB55
+00463                                                                   DC08CB55
+00464      ELSE                                                         DC08CB55
+00465                                                                   DC08CB55
+00466         IF WS-IND-STATUS-OK                                       DC08CB55
+00467            ADD 1            TO  WS-CTR-READ-BDAYIN                DC08CB55
+00468                                                                   DC08CB55
+00469         ELSE                                                      DC08CB55
+00470            MOVE WS-ERR-READ-BDAYIN                                DC08CB55
+00471                             TO  WS-ERR-MESSAGE4                   DC08CB55
+00472            MOVE WS-IND-FILE-STATUS                                DC08CB55
+00473                             TO  WS-ERR-FILE-STATUS                DC08CB55
+00474            PERFORM 9999-ABORT                                     DC08CB55
+00475         END-IF                                                    DC08CB55
+00476      END-IF.                                                      DC08CB55
+00477                                                                   DC08CB55
+00478  1110-READ-BDAYIN-EXIT. EXIT.                                     DC08CB55
+00479  EJECT                                                            DC08CB55
+00480 ************************************************************      DC08CB55
+00481 *                                                          *      DC08CB55
+00482 *            1120-READ-DATEFILE                            *      DC08CB55
+00483 *                                                          *      DC08CB55
+00484 * PURPOSE:   HANDLE READING THE DATE VALIDATION FILE.      *      DC08CB55
+00485 *                                                          *      DC08CB55
+00486 * CALLS:     9999-ABORT                                    *      DC08CB55
+00487 *                                                          *      DC08CB55
+00488 * CALLED BY: 0010-INITIALIZATION                           *      DC08CB55
+00489 *                                                          *      DC08CB55
+00490 ************************************************************      DC08CB55
+00491                                                                   DC08CB55
+00492  1120-READ-DATEFILE.                                              DC08CB55
+00493                                                                   DC08CB55
+00494      READ I-DATEFILE  AT END                                      DC08CB55
+00495            MOVE WS-CON-YES  TO  WS-IND-EOF-DATEFILE.              DC08CB55
+00496                                                                   DC08CB55
+00497      IF WS-IND-EOF-DATEFILE-REACHED                               DC08CB55
+00498            MOVE WS-ERR-EMPTY-DATEFILE                             DC08CB55
+00499                             TO  WS-ERR-MESSAGE4                   DC08CB55
+00500            MOVE WS-IND-FILE-STATUS                                DC08CB55
+00501                             TO  WS-ERR-FILE-STATUS                DC08CB55
+00502            PERFORM 9999-ABORT                                     DC08CB55
+00503                                                                   DC08CB55
+00504      ELSE                                                         DC08CB55
+00505                                                                   DC08CB55
+00506         IF WS-IND-STATUS-OK                                       DC08CB55
+00507            NEXT SENTENCE                                          DC08CB55
+00508                                                                   DC08CB55
+00509         ELSE                                                      DC08CB55
+00510            MOVE WS-ERR-READ-DATEFILE                              DC08CB55
+00511                             TO  WS-ERR-MESSAGE4                   DC08CB55
+00512            MOVE WS-IND-FILE-STATUS                                DC08CB55
+00513                             TO  WS-ERR-FILE-STATUS                DC08CB55
+00514            PERFORM 9999-ABORT                                     DC08CB55
+00515         END-IF                                                    DC08CB55
+00516      END-IF.                                                      DC08CB55
+00517                                                                   DC08CB55
+00518  1120-READ-DATEFILE-EXIT.   EXIT.                                 DC08CB55
+00519  EJECT                                                            DC08CB55
+00520 ************************************************************      DC08CB55
+00521 *                                                          *      DC08CB55
+00522 *            1200-BDAYIN-PROCESS-REC                       *      DC08CB55
+00523 *                                                          *      DC08CB55
+00524 * PURPOSE:   PROCESS BDAYIN RECORDS.                       *      DC08CB55
+00525 *                                                          *      DC08CB55
+00526 * LOGIC:     BUILDS THE KEY TO READ THE SAAN FILE, THEN    *      DC08CB55
+00527 *            CONTROLS THE LOGIC TO CREATE AND WRITE THE    *      DC08CB55
+00528 *            OUTPUT RECORD, AND READ THE NEXT BDAYIN       *      DC08CB55
+00529 *            RECORD.                                       *      DC08CB55
+00530 *                                                          *      DC08CB55
+00531 * CALLS:     1110-READ-BDAYIN                              *      DC08CB55
+00532 *            1810-BDAYIN-WRITE                             *      DC08CB55
+00533 *            6100-SL-SAAN-LOOKUP.                          *      DC08CB55
+00534 *                                                          *      DC08CB55
+00535 * CALLED BY: 0000-MAINLINE.                                *      DC08CB55
+00536 *                                                          *      DC08CB55
+00537 ************************************************************      DC08CB55
+00538                                                                   DC08CB55
+00539  1200-BDAYIN-PROCESS-REC.                                         DC08CB55
+00540                                                                   DC08CB55
+00541      IF DR-START-DATE = BD-SCR-SOURCE-DATE OF I-BDAYSCR-REC       DC08CB55
+00542         NEXT SENTENCE                                             DC08CB55
+00543                                                                   DC08CB55
+00544      ELSE                                                         DC08CB55
+00545         MOVE WS-ERR-INVALID-EXT-DATE                              DC08CB55
+00546                             TO  WS-ERR-MESSAGE4                   DC08CB55
+00547         MOVE WS-IND-FILE-STATUS                                   DC08CB55
+00548                             TO  WS-ERR-FILE-STATUS                DC08CB55
+00549         DISPLAY 'BDAY ACCOUNT NUMBER   = '                        DC08CB55
+00550                         BD-SCR-ACCOUNT-NUMBER OF I-BDAYSCR-REC    DC08CB55
+00551         DISPLAY 'BDAY SOURCE  DATE     = '                        DC08CB55
+00552                         BD-SCR-SOURCE-DATE OF I-BDAYSCR-REC       DC08CB55
+00553         DISPLAY 'EXPECTED START DATE =    ' DR-START-DATE         DC08CB55
+00554         PERFORM 9999-ABORT                                        DC08CB55
+00555                                                                   DC08CB55
+00556      END-IF.                                                      DC08CB55
+00557                                                                   DC08CB55
+00558      MOVE BD-SCR-ACCOUNT-NUMBER OF I-BDAYSCR-REC                  DC08CB55
+00559                                  TO WS-SL-ACCTNO.                 DC08CB55
+00560                                                                   DC08CB55
+00561      MOVE BD-SCR-CONNECT-DATE    OF I-BDAYSCR-REC                 DC08CB55
+00562                                  TO WS-SL-CONNECT-DATE.           DC08CB55
+00563                                                                   DC08CB55
+00564      PERFORM 6100-SL-SAAN-LOOKUP                                  DC08CB55
+00565         THRU 6100-SL-SAAN-LOOKUP-EXIT.                            DC08CB55
+00566                                                                   DC08CB55
+00567      IF BD-SCR-RES-BUS-IND OF I-BDAYSCR-REC = '1'                 DC08CB55
+00568         IF BD-SCR-RTA-INSTR-CODE OF I-BDAYSCR-REC =               DC08CB55
+00569             'RSCORE  ' OR 'RNOMODEL'                              DC08CB55
+00570            PERFORM 1810-RBDAY-SCR-WRITE                           DC08CB55
+00571               THRU 1810-RBDAY-SCR-WRITE-EXIT                      DC08CB55
+00572         ELSE                                                      DC08CB55
+00573            PERFORM 1820-RBDAY-DEC-WRITE                           DC08CB55
+00574               THRU 1820-RBDAY-DEC-WRITE-EXIT                      DC08CB55
+00575         END-IF                                                    DC08CB55
+00576      ELSE                                                         DC08CB55
+00577      IF BD-SCR-RES-BUS-IND OF I-BDAYSCR-REC NOT = '1'             DC08CB55
+00578         IF BD-SCR-RTA-INSTR-CODE OF I-BDAYSCR-REC =               DC08CB55
+00579             'RSCORE  ' OR 'RNOMODEL'                              DC08CB55
+00580            PERFORM 1830-BBDAY-SCR-WRITE                           DC08CB55
+00581               THRU 1830-BBDAY-SCR-WRITE-EXIT                      DC08CB55
+00582         ELSE                                                      DC08CB55
+00583            PERFORM 1840-BBDAY-DEC-WRITE                           DC08CB55
+00584               THRU 1840-BBDAY-DEC-WRITE-EXIT                      DC08CB55
+00585         END-IF                                                    DC08CB55
+00586      END-IF.                                                      DC08CB55
+00587                                                                   DC08CB55
+00588      PERFORM 1110-READ-BDAYIN                                     DC08CB55
+00589         THRU 1110-READ-BDAYIN-EXIT.                               DC08CB55
+00590                                                                   DC08CB55
+00591  1200-BDAYIN-PROCESS-REC-EXT. EXIT.                               DC08CB55
+00592  EJECT                                                            DC08CB55
+00593 ************************************************************      DC08CB55
+00594 *                                                          *      DC08CB55
+00595 *            1810-RBDAY-SCR-WRITE                          *      DC08CB55
+00596 *                                                          *      DC08CB55
+00597 * PURPOSE:   MOVES THE SAAN FROM THE VSAM RECORD AND OTHER *      DC08CB55
+00598 *            INPUT FIELDS TO THE OUTPUT RES SCORE   RECORD *      DC08CB55
+00599 *            AND WRITES THE RES SCORE   OUTPUT RECORD.     *      DC08CB55
+00600 *                                                          *      DC08CB55
+00601 * CALLS:     9999-ABORT.                                   *      DC08CB55
+00602 *                                                          *      DC08CB55
+00603 * CALLED BY: 1200-BDAYIN-PROCESS-REC.                      *      DC08CB55
+00604 *                                                          *      DC08CB55
+00605 ************************************************************      DC08CB55
+00606  1810-RBDAY-SCR-WRITE.                                            DC08CB55
+00607                                                                   DC08CB55
+00608      INITIALIZE O-RBDAYSCR-REC.                                   DC08CB55
+00609                                                                   DC08CB55
+00610      MOVE WS-SL-SAAN-NBR             TO BD-SCR-SAAN               DC08CB55
+00611                                      OF O-RBDAYSCR-REC.           DC08CB55
+00612      MOVE WS-SL-ACCT-SEQ             TO BD-SCR-ACCT-SEQ           DC08CB55
+00613                                      OF O-RBDAYSCR-REC.           DC08CB55
+00614                                                                   DC08CB55
+00615      MOVE BD-SCR-HEADER OF I-BDAYSCR-REC                          DC08CB55
+00616           TO BD-SCR-HEADER OF O-RBDAYSCR-REC.                     DC08CB55
+00617      MOVE BD-SCR-DATA-FIELDS OF I-BDAYSCR-REC                     DC08CB55
+00618           TO BD-SCR-DATA-FIELDS OF O-RBDAYSCR-REC.                DC08CB55
+00619                                                                   DC08CB55
+00620      WRITE O-RBDAYSCR-REC.                                        DC08CB55
+00621                                                                   DC08CB55
+00622      IF WS-IND-STATUS-OK                                          DC08CB55
+00623         ADD 1                    TO  WS-CTR-R-SCR-WRITE           DC08CB55
+00624      ELSE                                                         DC08CB55
+00625         MOVE WS-ERR-R-SCR-WRITE                                   DC08CB55
+00626                                  TO  WS-ERR-MESSAGE4              DC08CB55
+00627         MOVE WS-IND-FILE-STATUS                                   DC08CB55
+00628                                  TO  WS-ERR-FILE-STATUS           DC08CB55
+00629         PERFORM 9999-ABORT                                        DC08CB55
+00630      END-IF.                                                      DC08CB55
+00631                                                                   DC08CB55
+00632  1810-RBDAY-SCR-WRITE-EXIT.   EXIT.                               DC08CB55
+00633  EJECT                                                            DC08CB55
+00634 ************************************************************      DC08CB55
+00635 *                                                          *      DC08CB55
+00636 *            1820-RBDAY-DEC-WRITE                          *      DC08CB55
+00637 *                                                          *      DC08CB55
+00638 * PURPOSE:   MOVES THE SAAN FROM THE VSAM RECORD AND OTHER *      DC08CB55
+00639 *            INPUT FIELDS TO THE OUTPUT RES DEC  RECORD    *      DC08CB55
+00640 *            AND WRITES THE RES DEC  OUTPUT RECORD.        *      DC08CB55
+00641 *                                                          *      DC08CB55
+00642 * CALLS:     9999-ABORT.                                   *      DC08CB55
+00643 *                                                          *      DC08CB55
+00644 * CALLED BY: 1200-BDAYIN-PROCESS-REC.                      *      DC08CB55
+00645 *                                                          *      DC08CB55
+00646 ************************************************************      DC08CB55
+00647  1820-RBDAY-DEC-WRITE.                                            DC08CB55
+00648                                                                   DC08CB55
+00649      INITIALIZE O-RBDAYDEC-REC.                                   DC08CB55
+00650                                                                   DC08CB55
+00651      MOVE WS-SL-SAAN-NBR             TO BD-DEC-SAAN               DC08CB55
+00652                                      OF O-RBDAYDEC-REC.           DC08CB55
+00653      MOVE WS-SL-ACCT-SEQ             TO BD-DEC-ACCT-SEQ           DC08CB55
+00654                                      OF O-RBDAYDEC-REC.           DC08CB55
+00655                                                                   DC08CB55
+00656      MOVE BD-DEC-HEADER OF I-BDAYDEC-REC                          DC08CB55
+00657           TO BD-DEC-HEADER OF O-RBDAYDEC-REC.                     DC08CB55
+00658      MOVE BD-DEC-DATA-FIELDS OF I-BDAYDEC-REC                     DC08CB55
+00659           TO BD-DEC-DATA-FIELDS OF O-RBDAYDEC-REC.                DC08CB55
+00660                                                                   DC08CB55
+00661      WRITE O-RBDAYDEC-REC.                                        DC08CB55
+00662                                                                   DC08CB55
+00663      IF WS-IND-STATUS-OK                                          DC08CB55
+00664         ADD 1                    TO  WS-CTR-R-DEC-WRITE           DC08CB55
+00665      ELSE                                                         DC08CB55
+00666         MOVE WS-ERR-R-DEC-WRITE                                   DC08CB55
+00667                                  TO  WS-ERR-MESSAGE4              DC08CB55
+00668         MOVE WS-IND-FILE-STATUS                                   DC08CB55
+00669                                  TO  WS-ERR-FILE-STATUS           DC08CB55
+00670         PERFORM 9999-ABORT                                        DC08CB55
+00671      END-IF.                                                      DC08CB55
+00672                                                                   DC08CB55
+00673  1820-RBDAY-DEC-WRITE-EXIT.  EXIT.                                DC08CB55
+00674  EJECT                                                            DC08CB55
+00675 ************************************************************      DC08CB55
+00676 *                                                          *      DC08CB55
+00677 *            1830-BBDAY-SCR-WRITE                          *      DC08CB55
+00678 *                                                          *      DC08CB55
+00679 * PURPOSE:   MOVES THE SAAN FROM THE VSAM RECORD AND OTHER *      DC08CB55
+00680 *            INPUT FIELDS TO THE OUTPUT BUS SCORE   RECORD *      DC08CB55
+00681 *            AND WRITES THE BUS SCORE   OUTPUT RECORD.     *      DC08CB55
+00682 *                                                          *      DC08CB55
+00683 * CALLS:     9999-ABORT.                                   *      DC08CB55
+00684 *                                                          *      DC08CB55
+00685 * CALLED BY: 1200-BDAYIN-PROCESS-REC.                      *      DC08CB55
+00686 *                                                          *      DC08CB55
+00687 ************************************************************      DC08CB55
+00688  1830-BBDAY-SCR-WRITE.                                            DC08CB55
+00689                                                                   DC08CB55
+00690      INITIALIZE O-BBDAYSCR-REC.                                   DC08CB55
+00691                                                                   DC08CB55
+00692      MOVE WS-SL-SAAN-NBR             TO BD-SCR-SAAN               DC08CB55
+00693                                      OF O-BBDAYSCR-REC.           DC08CB55
+00694      MOVE WS-SL-ACCT-SEQ             TO BD-SCR-ACCT-SEQ           DC08CB55
+00695                                      OF O-BBDAYSCR-REC.           DC08CB55
+00696                                                                   DC08CB55
+00697      MOVE BD-SCR-HEADER OF I-BDAYSCR-REC                          DC08CB55
+00698           TO BD-SCR-HEADER OF O-BBDAYSCR-REC.                     DC08CB55
+00699      MOVE BD-SCR-DATA-FIELDS OF I-BDAYSCR-REC                     DC08CB55
+00700           TO BD-SCR-DATA-FIELDS OF O-BBDAYSCR-REC.                DC08CB55
+00701                                                                   DC08CB55
+00702      WRITE O-BBDAYSCR-REC.                                        DC08CB55
+00703                                                                   DC08CB55
+00704      IF WS-IND-STATUS-OK                                          DC08CB55
+00705         ADD 1                    TO  WS-CTR-B-SCR-WRITE           DC08CB55
+00706      ELSE                                                         DC08CB55
+00707         MOVE WS-ERR-B-SCR-WRITE                                   DC08CB55
+00708                                  TO  WS-ERR-MESSAGE4              DC08CB55
+00709         MOVE WS-IND-FILE-STATUS                                   DC08CB55
+00710                                  TO  WS-ERR-FILE-STATUS           DC08CB55
+00711         PERFORM 9999-ABORT                                        DC08CB55
+00712      END-IF.                                                      DC08CB55
+00713                                                                   DC08CB55
+00714  1830-BBDAY-SCR-WRITE-EXIT.   EXIT.                               DC08CB55
+00715  EJECT                                                            DC08CB55
+00716 ************************************************************      DC08CB55
+00717 *                                                          *      DC08CB55
+00718 *            1840-BBDAY-DEC-WRITE                          *      DC08CB55
+00719 *                                                          *      DC08CB55
+00720 * PURPOSE:   MOVES THE SAAN FROM THE VSAM RECORD AND OTHER *      DC08CB55
+00721 *            INPUT FIELDS TO THE OUTPUT BUS DEC  RECORD    *      DC08CB55
+00722 *            AND WRITES THE BUS DEC  OUTPUT RECORD.        *      DC08CB55
+00723 *                                                          *      DC08CB55
+00724 * CALLS:     9999-ABORT.                                   *      DC08CB55
+00725 *                                                          *      DC08CB55
+00726 * CALLED BY: 1200-BDAYIN-PROCESS-REC.                      *      DC08CB55
+00727 *                                                          *      DC08CB55
+00728 ************************************************************      DC08CB55
+00729  1840-BBDAY-DEC-WRITE.                                            DC08CB55
+00730                                                                   DC08CB55
+00731      INITIALIZE O-BBDAYDEC-REC.                                   DC08CB55
+00732                                                                   DC08CB55
+00733      MOVE WS-SL-SAAN-NBR             TO BD-DEC-SAAN               DC08CB55
+00734                                      OF O-BBDAYDEC-REC.           DC08CB55
+00735      MOVE WS-SL-ACCT-SEQ             TO BD-DEC-ACCT-SEQ           DC08CB55
+00736                                      OF O-BBDAYDEC-REC.           DC08CB55
+00737                                                                   DC08CB55
+00738      MOVE BD-DEC-HEADER OF I-BDAYDEC-REC                          DC08CB55
+00739           TO BD-DEC-HEADER OF O-BBDAYDEC-REC.                     DC08CB55
+00740      MOVE BD-DEC-DATA-FIELDS OF I-BDAYDEC-REC                     DC08CB55
+00741           TO BD-DEC-DATA-FIELDS OF O-BBDAYDEC-REC.                DC08CB55
+00742                                                                   DC08CB55
+00743      WRITE O-BBDAYDEC-REC.                                        DC08CB55
+00744                                                                   DC08CB55
+00745      IF WS-IND-STATUS-OK                                          DC08CB55
+00746         ADD 1                    TO  WS-CTR-B-DEC-WRITE           DC08CB55
+00747      ELSE                                                         DC08CB55
+00748         MOVE WS-ERR-B-DEC-WRITE                                   DC08CB55
+00749                                  TO  WS-ERR-MESSAGE4              DC08CB55
+00750         MOVE WS-IND-FILE-STATUS                                   DC08CB55
+00751                                  TO  WS-ERR-FILE-STATUS           DC08CB55
+00752         PERFORM 9999-ABORT                                        DC08CB55
+00753      END-IF.                                                      DC08CB55
+00754                                                                   DC08CB55
+00755  1840-BBDAY-DEC-WRITE-EXIT.  EXIT.                                DC08CB55
+00756  EJECT                                                            DC08CB55
+00757 *6100-SL-SAAN-LOOKUP.                                             DC08CB55
+00758      COPY DC08CX73.                                               DC08CB55
+00759 *6100-SL-SAAN-LOOKUP-EXIT.                                        DC08CB55
+00760  EJECT                                                            DC08CB55
+00761 ************************************************************      DC08CB55
+00762 *                                                          *      DC08CB55
+00763 *            9999-ABORT.                                   *      DC08CB55
+00764 *                                                          *      DC08CB55
+00765 * PURPOSE:   ABORT THE PROGRAM WITH AN ERROR MESSAGE.      *      DC08CB55
+00766 *                                                          *      DC08CB55
+00767 * LOGIC:     DISPLAY ERROR MESSAGES PREPARED BY THE        *      DC08CB55
+00768 *            CALLING ROUTINE.  THEN STOP THE PROGRAM.      *      DC08CB55
+00769 *                                                          *      DC08CB55
+00770 * CALLS:     NONE.                                         *      DC08CB55
+00771 *                                                          *      DC08CB55
+00772 * CALLED BY: 1110-READ-BDAYIN                              *      DC08CB55
+00773 *            1810-BDAYIN-WRITE                             *      DC08CB55
+00774 *            6100-SL-SAAN-LOOKUP.                          *      DC08CB55
+00775 *                                                          *      DC08CB55
+00776 ************************************************************      DC08CB55
+00777                                                                   DC08CB55
+00778  9999-ABORT.                                                      DC08CB55
+00779                                                                   DC08CB55
+00780      COPY DC08CPD9.                                               DC08CB55
+00781                                                                   DC08CB55
+00782 ******************** END OF PROGRAM DC08CB55 ******************   DC08CB55
+  

@@ -1,0 +1,1497 @@
+                                                                        11/04/03
+                                                                        DC08J16B
+                                                                           LV063
+00001  IDENTIFICATION DIVISION.                                         08/29/02
+00002                                                                           
+00003  PROGRAM-ID.       DC08J16B.                                         LV023
+00004                                                                           
+00005  INSTALLATION.     BST.                                                   
+00006                                                                           
+00007  DATE-WRITTEN.     MARCH 2003.                                            
+00008                                                                           
+00009  DATE-COMPILED.                                                           
+00010                                                                           
+00011 *REMARKS.                                                                 
+00012 *                                                                         
+00013 * PROGRAM FUNCTION:                                                       
+00012 *                                                                         
+00014 *    THIS PROGRAM READS A FILE OF MERGED CIRCUIT/USOC RECORDS             
+00015 *    FROM ACAD-C, ALONG WITH A FILE OF EXPORTED 'ACTIVE' RECORDS          
+00016 *    FROM THE ICSMABSR.LIGHTGATE_MASTER TABLE. THE TWO FILES              
+      *    ARE MATCHED TO COMPUTE OCC CREDITS.                                  
+00021 *                                                                         
+      *    A SEPARATE FILE OF EXPORTED 'LIABILITY' RECORDS FROM TABLE           
+      *    ICSMABSR.LIGHTGATE_MASTER IS ALSO READ TO COMPUTE CREDITS.           
+      *    THE STATUS_IND FOR THESE RECORDS IS DYNAMICALLY CHANGED FROM         
+      *    'L' TO 'I'.                                                          
+00021 *                                                                         
+00022 *    AN OUTPUT FILE OF EXPIRED CIRCUITS IS CREATED FOR LATER USE          
+00022 *    IN THE PROCEDURE (EMAIL REPORT).                                     
+00021 *                                                                         
+00022 *    AN OUTPUT FILE OF UNMATCHED MASTER RECORDS IS CREATED FOR            
+00022 *    LATER USE IN THE PROCEDURE (EMAIL REPORT).  THE STATUS_IND           
+00022 *    FOR THESE RECORDS IS DYNAMICALLY CHANGED FROM 'A' TO 'D' ON          
+00022 *    TABLE ICSMABSR.LIGHTGATE_MASTER.                                     
+00021 *                                                                         
+00022 *    AN OUTPUT FILE OF OCC CREDITS IS CREATED FOR SUBSEQUENT INPUT        
+00022 *    TO CABS.                                                             
+00021 *                                                                         
+00022 *    AUDIT DETAIL RECORDS FOR CREDITS GENERATED ARE INSERTED              
+00022 *    DIRECTLY INTO TERADATA TABLE ICSMABS.LIGHTGATE_AUDIT_DETAIL.         
+00021 *                                                                         
+00022 *    THIS PROGRAM WAS WRITTEN IN MARCH 2003 AS PART OF WORK               
+00023 *    REQUEST 0301143-E.                                                   
+00024 *                                                                         
+00025 *    USER ABEND CODES FOLLOW:                                             
+00026 *    3501 - TERADATA CALL ERROR                                           
+00026 *    3502 - USCC BP TABLE OVERFLOW                                        
+00024 *                                                                         
+00025 *    USER RETURN CODES FOLLOW:                                            
+00026 *    3535 - NO OUTPUT OCC RECORDS THIS RUN                                
+00031 *                                                                         
+00032 * CALLS:                                                                  
+00033 *    SN01AAB  - STD. ABEND ROUTINE                                        
+00033 *    TERADATA                                                             
+00034 *                                                                         
+00035 *                                                                         
+00036 * REVISIONS:                                                              
+00040 *                                                                         
+00040 * 11/03 MW REVISED TO SET RETURN CODE 3535 WHEN NO OCC RECORDS ARE        
+00040 *          OUTPUT - TIED TO NEW RCFLIB MEMBER FOR THIS JOB - USED         
+00040 *          TO CONTROL EXECUTION OF SUBSEQUENT PROCSTEPS TO SAVE           
+00040 *          OUTPUT TAPES AND POTENTIALLY CONFUSING EMAILS. LOGIC FOR       
+00040 *          NOMATCHES REVISED TO INSURE THAT BP IS INCLUDED IN MATCH.      
+00041  EJECT                                                                    
+00043                                                                           
+00042  ENVIRONMENT DIVISION.                                                    
+00043                                                                           
+00044                                                                           
+00045  CONFIGURATION SECTION.                                                   
+00046                                                                           
+00047  SOURCE-COMPUTER.  IBM-370.                                               
+00048  OBJECT-COMPUTER.  IBM-370.                                               
+00049                                                                           
+00050                                                                           
+00051  INPUT-OUTPUT SECTION.                                                    
+00052                                                                           
+00053  FILE-CONTROL.                                                            
+00054                                                                           
+00055      SELECT IN-USOCCIRC-FILE  ASSIGN TO UT-S-INFILE1.                     
+00055      SELECT IN-ACTVMAST-FILE  ASSIGN TO UT-S-INFILE2.                     
+00055      SELECT IN-LIABMAST-FILE  ASSIGN TO UT-S-INFILE3.                     
+00056      SELECT OUT-EXPCIRC-FILE  ASSIGN TO UT-S-OUTFILE1.                    
+00056      SELECT OUT-NOMATCH-FILE  ASSIGN TO UT-S-OUTFILE2.                    
+00056      SELECT OUT-CREDITS-FILE  ASSIGN TO UT-S-OUTFILE3.                    
+00057  EJECT                                                                    
+00059                                                                           
+00058  DATA DIVISION.                                                           
+00059                                                                           
+00060                                                                           
+00061  FILE SECTION.                                                            
+00062                                                                           
+00064                                                                           
+00065  FD  IN-USOCCIRC-FILE                                                     
+00066      RECORDING MODE F                                                     
+00067      RECORD CONTAINS 103 CHARACTERS                                       
+00068      BLOCK CONTAINS 0 RECORDS                                             
+00069      LABEL RECORDS ARE STANDARD                                           
+00070      DATA RECORD IS IN-USOCCIRC-RECORD.                                   
+00071                                                                           
+00072  01  IN-USOCCIRC-RECORD       PIC X(103).                                 
+00063                                                                           
+00064                                                                           
+00065  FD  IN-ACTVMAST-FILE                                                     
+00066      RECORDING MODE F                                                     
+00067      RECORD CONTAINS 83 CHARACTERS                                        
+00068      BLOCK CONTAINS 0 RECORDS                                             
+00069      LABEL RECORDS ARE STANDARD                                           
+00070      DATA RECORD IS IN-ACTVMAST-RECORD.                                   
+00071                                                                           
+00072  01  IN-ACTVMAST-RECORD       PIC X(83).                                  
+00063                                                                           
+00064                                                                           
+00065  FD  IN-LIABMAST-FILE                                                     
+00066      RECORDING MODE F                                                     
+00067      RECORD CONTAINS 83 CHARACTERS                                        
+00068      BLOCK CONTAINS 0 RECORDS                                             
+00069      LABEL RECORDS ARE STANDARD                                           
+00070      DATA RECORD IS IN-LIABMAST-RECORD.                                   
+00071                                                                           
+00072  01  IN-LIABMAST-RECORD       PIC X(83).                                  
+00073                                                                           
+00057  EJECT                                                                    
+00074                                                                           
+00075  FD  OUT-EXPCIRC-FILE                                                     
+00076      RECORDING MODE F                                                     
+00077      RECORD CONTAINS 83 CHARACTERS                                        
+00078      BLOCK CONTAINS 0 RECORDS                                             
+00079      LABEL RECORDS ARE STANDARD                                           
+00080      DATA RECORD IS OUT-EXPCIRC-RECORD.                                   
+00081                                                                           
+00082  01  OUT-EXPCIRC-RECORD       PIC X(83).                                  
+00073                                                                           
+00074                                                                           
+00075  FD  OUT-NOMATCH-FILE                                                     
+00076      RECORDING MODE F                                                     
+00077      RECORD CONTAINS 83 CHARACTERS                                        
+00078      BLOCK CONTAINS 0 RECORDS                                             
+00079      LABEL RECORDS ARE STANDARD                                           
+00080      DATA RECORD IS OUT-NOMATCH-RECORD.                                   
+00081                                                                           
+00082  01  OUT-NOMATCH-RECORD       PIC X(83).                                  
+00073                                                                           
+00074                                                                           
+00075  FD  OUT-CREDITS-FILE                                                     
+00076      RECORDING MODE F                                                     
+00077      RECORD CONTAINS 253 CHARACTERS                                       
+00078      BLOCK CONTAINS 0 RECORDS                                             
+00079      LABEL RECORDS ARE STANDARD                                           
+00080      DATA RECORD IS OUT-CREDITS-RECORD.                                   
+00081                                                                           
+00082  01  OUT-CREDITS-RECORD       PIC X(253).                                 
+00083  EJECT                                                                    
+00059                                                                           
+00084  WORKING-STORAGE SECTION.                                                 
+00085                                                                           
+00086 *****************************************************************         
+00087 *                        WORK AREAS                             *         
+00088 *****************************************************************         
+00089                                                                           
+00090  01  FILLER                             PIC X(40) VALUE                   
+00091      'WORKING STORAGE FOR DC08J16B BEGINS HERE'.                          
+00092                                                                           
+00093  01  SN01AAB                            PIC X(8)  VALUE                   
+00094                                                   'SN01AAB '.             
+00115                                                                           
+00116  01  USER-ABEND-CODE                    PIC S9(9) VALUE ZERO              
+00117                                                   COMP SYNC.              
+00095                                                                           
+00096  01  PPRTEXT                            PIC X(7)  VALUE                   
+00097                                                   'PPRTEXT'.              
+00098  01  LOGON-STRING.                                                        
+00099      49  FILLER                         PIC S9(4) COMP                    
+00100                                                   VALUE +0007.            
+00101      49  FILLER                         PIC X(7)  VALUE 'ICSLOAD'.        
+00102                                                                           
+00103  01  ERROR-MSG.                                                           
+00104      49  FILLER                         PIC S9(4) COMP                    
+00105                                                   VALUE ZERO.             
+00106      49  ERROR-TXT                      PIC X(255)                        
+00107                                                   VALUE SPACES.           
+00108                                                                           
+00109  01  ERROR-CODE                         PIC S9(9) COMP                    
+00110                                                   VALUE ZERO.             
+00111  01  MAX-LENGTH                         PIC S9(4) COMP                    
+00112                                                   VALUE +255.             
+00113  01  OUT-CODE                           PIC -(15)9.                       
+00114  01  REQUEST-TYPE                       PIC X(16) VALUE SPACES.           
+00083  EJECT                                                                    
+00059                                                                           
+00119  01  INPUT-FILE1-IND                    PIC X     VALUE 'N'.              
+00120      88  END-INPUT-FILE1                          VALUE 'Y'.              
+00115                                                                           
+00119  01  INPUT-FILE2-IND                    PIC X     VALUE 'N'.              
+00120      88  END-INPUT-FILE2                          VALUE 'Y'.              
+00115                                                                           
+00119  01  INPUT-FILE3-IND                    PIC X     VALUE 'N'.              
+00120      88  END-INPUT-FILE3                          VALUE 'Y'.              
+00115                                                                           
+00119  01  MA-MATCH-IND                       PIC X     VALUE 'N'.              
+00120      88  MA-MATCH-FOUND                           VALUE 'Y'.              
+00115                                                                           
+00119  01  END-AUDIT-DETAILS-IND              PIC X     VALUE 'N'.              
+00120      88  END-AUDIT-DETAILS                        VALUE 'Y'.              
+00124                                                                           
+00125  01  WS-INPUT-RECORD-COUNT              PIC 9(9)  VALUE ZERO.             
+00125  01  WS-INPUT-LIAB-RECORD-COUNT         PIC 9(9)  VALUE ZERO.             
+00126  01  WS-OCC-RECORD-COUNT                PIC 9(9)  VALUE ZERO.             
+00128  01  WS-EXPIRED-CIRC-RECORD-COUNT       PIC 9(9)  VALUE ZERO.             
+00128  01  WS-NOMATCH-RECORD-COUNT            PIC 9(9)  VALUE ZERO.             
+                                                                                
+00128  01  WS-FETCH-COUNT                     PIC 9(9)  VALUE ZERO.             
+00128  01  WS-FETCH-ACCUM-REVENUE             PIC S9(9)V99 VALUE ZERO.          
+00128  01  WS-FETCH-ACCUM-CREDIT              PIC S9(9)V99 VALUE ZERO.          
+                                                                                
+00086  01  WS-SAVE-UC-RAO                     PIC X(03) VALUE SPACES.           
+00086  01  WS-SAVE-UC-STATE                   PIC X(02) VALUE SPACES.           
+00086  01  WS-SAVE-UC-BILL-DATE               PIC X(08) VALUE SPACES.           
+                                                                                
+00086  01  WS-STATUS-INDICATORS.                                                
+00086      05  WS-STATUS-IND-D                PIC X     VALUE 'D'.              
+00086      05  WS-STATUS-IND-I                PIC X     VALUE 'I'.              
+                                                                                
+00086  01  WS-USCC-BP-TABLE.                                                    
+           05  WS-USCC-BP-TBL-ENTRIES         OCCURS 10 TIMES                   
+                                              INDEXED BY BP-IDX,                
+                                                         BP-IDX2.               
+               10  WS-USCC-TBL-BP             PIC X(2).                         
+                                                                                
+00086  01  WS-LIAB-AUDIT-DATE.                                                  
+00086      05  WS-LIAB-AUDIT-DATE-YYYY        PIC 9(04) VALUE ZERO.             
+00086      05  WS-LIAB-AUDIT-DATE-MM          PIC 9(02) VALUE ZERO.             
+00086      05  WS-LIAB-AUDIT-DATE-DD          PIC 9(02) VALUE ZERO.             
+00083  EJECT                                                                    
+00059                                                                           
+00086 *****************************************************************         
+00088 ***  ACCUMULATOR FOR CONTRACT TERM > 36 & <= 60 MONTHS        ***         
+00086 *****************************************************************         
+00128  01  WS-ACCUM-UC-REV-TERM1              PIC S9(9)V99 VALUE ZERO.          
+                                                                                
+00086 *****************************************************************         
+00088 ***  ACCUMULATOR FOR CONTRACT TERM > 60 MONTHS                ***         
+00086 *****************************************************************         
+00128  01  WS-ACCUM-UC-REV-TERM2              PIC S9(9)V99 VALUE ZERO.          
+                                                                                
+00086 *****************************************************************         
+00088 ***  COMPUTED CREDIT FIELD FOR TERM 1, OPTION 1               ***         
+00086 *****************************************************************         
+00128  01  WS-TERM1-OPT1-CREDIT-AMT           PIC S9(9)V99 VALUE ZERO.          
+                                                                                
+00086 *****************************************************************         
+00088 ***  COMPUTED CREDIT FIELD FOR TERM 2, OPTION 1               ***         
+00086 *****************************************************************         
+00128  01  WS-TERM2-OPT1-CREDIT-AMT           PIC S9(9)V99 VALUE ZERO.          
+00059                                                                           
+00059                                                                           
+00059                                                                           
+00150  01  HOLD-UC-KEY.                                                         
+00151      05  HOLD-UC-ACNA-BAN               PIC X(13) VALUE SPACES.           
+00151      05  HOLD-UC-CIRCUIT                PIC X(45) VALUE SPACES.           
+                                                                                
+00150  01  HOLD-MA-KEY.                                                         
+00151      05  HOLD-MA-ACNA-BAN               PIC X(13) VALUE SPACES.           
+00151      05  HOLD-MA-CIRCUIT                PIC X(45) VALUE SPACES.           
+                                                                                
+00150  01  HOLD-MA-BAN.                                                         
+           05  HOLD-MA-BAN-NPA                PIC X(3)  VALUE SPACES.           
+           05  FILLER                         PIC X(1)  VALUE SPACES.           
+           05  HOLD-MA-BAN-DD                 PIC X(2)  VALUE SPACES.           
+           05  FILLER                         PIC X(4)  VALUE SPACES.           
+00149  EJECT                                                                    
+                                                                                
+00150  01  CUR-TIME.                                                            
+00151      05  CUR-HOUR                       PIC 99    VALUE ZERO.             
+00152      05  CUR-MINUTE                     PIC 99    VALUE ZERO.             
+00153      05  CUR-SECOND                     PIC 99    VALUE ZERO.             
+00154      05  CUR-HUNDRED                    PIC 99    VALUE ZERO.             
+00155                                                                           
+00156  01  FORMAT-TIME.                                                         
+00157      05  CUR-HOUR                       PIC 99    VALUE ZERO.             
+00158      05  FILLER                         PIC X     VALUE ':'.              
+00159      05  CUR-MINUTE                     PIC 99    VALUE ZERO.             
+00160      05  FILLER                         PIC X     VALUE ':'.              
+00161      05  CUR-SECOND                     PIC 99    VALUE ZERO.             
+00162      05  FILLER                         PIC X     VALUE ':'.              
+00163      05  CUR-HUNDRED                    PIC 99    VALUE ZERO.             
+00164                                                                           
+00165  01  RUN-TIME.                                                            
+00166      05  IN-TIME-HH                     PIC 99    VALUE ZERO.             
+00167      05  IN-TIME-MM                     PIC 99    VALUE ZERO.             
+00168      05  IN-TIME-SS                     PIC 99    VALUE ZERO.             
+00169                                                                           
+00170  01  RUN-DATE.                                                            
+00171      05  IN-YEAR                        PIC 99    VALUE ZERO.             
+00172      05  IN-MONTH                       PIC 99    VALUE ZERO.             
+00173      05  IN-DAY                         PIC 99    VALUE ZERO.             
+00169                                                                           
+00170  01  PROCESS-DATE.                                                        
+00171      05  PROCESS-YEAR-CENTURY           PIC 99    VALUE 20.               
+00172      05  REFORMAT-RUN-DATE.                                               
+00172          10  PROCESS-DATE-YY            PIC 9(2)  VALUE ZERO.             
+00172          10  PROCESS-DATE-MM            PIC 9(2)  VALUE ZERO.             
+00172          10  PROCESS-DATE-DD            PIC 9(2)  VALUE ZERO.             
+00174  EJECT                                                                    
+                                                                                
+00178 *****************************************************************         
+00179 *    INPUT USOCCIRC RECORD LAYOUT                               *         
+00180 *****************************************************************         
+00169                                                                           
+00175  01  WS-UC-RECORD.                                                        
+           05  WS-UC-ACNA-BAN.                                                  
+00176          10  WS-UC-ACNA                 PIC X(03)  VALUE SPACES.          
+00176          10  WS-UC-BAN.                                                   
+00176              15  FILLER                 PIC X(04)  VALUE SPACES.          
+00176              15  WS-UC-BAN-BP           PIC X(02)  VALUE SPACES.          
+00176              15  FILLER                 PIC X(04)  VALUE SPACES.          
+00176      05  FILLER                         PIC X(03)  VALUE SPACES.          
+00176      05  WS-UC-COS                      PIC X(05)  VALUE SPACES.          
+00176      05  WS-UC-USOC                     PIC X(05)  VALUE SPACES.          
+00176      05  WS-UC-TERM                     PIC 9(03)  VALUE ZERO.          6A
+00176      05  WS-UC-REV                      PIC S9(9)V99                    6A
+                                                         VALUE ZERO.            
+00176      05  WS-UC-BP                       PIC X(08)  VALUE SPACES.          
+00176      05  WS-UC-RAO                      PIC X(03)  VALUE SPACES.          
+00176      05  WS-UC-STATE                    PIC X(02)  VALUE SPACES.          
+00176      05  WS-UC-LATA                     PIC X(03)  VALUE SPACES.          
+00176      05  WS-UC-NR-IND                   PIC X(01)  VALUE SPACES.          
+00176      05  WS-UC-CIRCUIT                  PIC X(45)  VALUE SPACES.          
+00176      05  WS-UC-CONTRACT-TYPE            PIC X(01)  VALUE SPACES.          
+               88  WS-UC-CONTRACT-TYPE-IS-T              VALUE 'T'.             
+00174  EJECT                                                                    
+                                                                                
+00178 *****************************************************************         
+00179 *    INPUT ACTVMAST & LIABMAST RECORD LAYOUT                              
+00180 *****************************************************************         
+00169                                                                           
+00175  01  WS-MA-RECORD.                                                        
+           05  WS-MA-ACNA-BAN.                                                  
+00176          10  WS-MA-ACNA                 PIC X(03)  VALUE SPACES.          
+00176          10  WS-MA-BAN                  PIC X(10)  VALUE SPACES.        6A
+00176      05  WS-MA-CIRCUIT                  PIC X(45)  VALUE SPACES.          
+00176      05  WS-MA-STATUS-IND               PIC X(01)  VALUE SPACES.          
+00176      05  WS-MA-CUID                     PIC X(07)  VALUE SPACES.          
+00176      05  WS-MA-DATE-UPLOADED            PIC X(08)  VALUE SPACES.          
+00176      05  WS-MA-EXPIRATION-DATE          PIC X(08)  VALUE SPACES.          
+00176      05  WS-MA-OPTION-IND               PIC X(01)  VALUE SPACES.          
+               88  WS-MA-OPTION-1                        VALUE '1'.             
+               88  WS-MA-OPTION-2                        VALUE '2'.             
+00174  EJECT                                                                    
+                                                                                
+00178 *****************************************************************         
+00179 *    OUTPUT OCC RECORD LAYOUT                                   *         
+00180 *****************************************************************         
+00169                                                                           
+00175  01  WS-OCC-RECORD.                                                       
+           03  WS-OCC-RECORD-DETAIL.                                            
+               COPY MQ20N50.                                                    
+           03  WS-OCC-RECORD-RAO              PIC X(03)  VALUE SPACES.          
+00174  EJECT                                                                    
+                                                                                
+00178 *****************************************************************         
+00179 *    OUTPUT AUDIT DETAIL RECORD LAYOUT (TERADATA TABLE)         *         
+00180 *****************************************************************         
+00169                                                                           
+00175  01  WS-AUDIT-RECORD.                                                     
+           05  WS-AUDIT-BILL-DATE             PIC X(08)  VALUE SPACES.          
+00176      05  WS-AUDIT-ACNA                  PIC X(03)  VALUE SPACES.          
+00176      05  WS-AUDIT-BAN                   PIC X(10)  VALUE SPACES.        6A
+00176      05  WS-AUDIT-CIRCUIT               PIC X(45)  VALUE SPACES.          
+00176      05  WS-AUDIT-OPTION-IND            PIC X(01)  VALUE SPACES.          
+00176      05  WS-AUDIT-STATE-CD              PIC X(02)  VALUE SPACES.          
+00176      05  WS-AUDIT-RAO                   PIC X(03)  VALUE SPACES.          
+00176      05  WS-AUDIT-TPP-REVENUE-AMT       PIC S9(9)V99 VALUE ZERO           
+                                                           COMP-3.              
+00176      05  WS-AUDIT-CREDIT-AMT            PIC S9(9)V99 VALUE ZERO           
+                                                           COMP-3.              
+00176      05  WS-AUDIT-LIABILITY-AMT         PIC S9(9)V99 VALUE ZERO           
+                                                           COMP-3.              
+00177  EJECT                                                                    
+                                                                                
+00178 *****************************************************************         
+00179 *   TABLE HOST VARIABLES                                        *         
+00180 *****************************************************************         
+00181  01  AUDIT-TABLE-FIELDS.                                                  
+           05  AUDIT-TABLE-BILL-DATE          PIC X(08)  VALUE SPACES.          
+00176      05  AUDIT-TABLE-ACNA               PIC X(03)  VALUE SPACES.          
+00176      05  AUDIT-TABLE-BAN                PIC X(10)  VALUE SPACES.        6A
+00176      05  AUDIT-TABLE-CIRCUIT            PIC X(45)  VALUE SPACES.          
+00176      05  AUDIT-TABLE-OPTION-IND         PIC X(01)  VALUE SPACES.          
+00176      05  AUDIT-TABLE-STATE-CD           PIC X(02)  VALUE SPACES.          
+00176      05  AUDIT-TABLE-RAO                PIC X(03)  VALUE SPACES.          
+00176      05  AUDIT-TABLE-TPP-REVENUE-AMT    PIC S9(9)V99 VALUE ZERO           
+                                                           COMP-3.              
+00176      05  AUDIT-TABLE-CREDIT-AMT         PIC S9(9)V99 VALUE ZERO           
+                                                           COMP-3.              
+00176      05  AUDIT-TABLE-LIABILITY-AMT      PIC S9(9)V99 VALUE ZERO           
+                                                           COMP-3.              
+                                                                                
+00191                                                                           
+00191                                                                           
+00192                                                                           
+00193 *****************************************************************         
+00194 *   DECLARE CURSOR                                              *         
+00195 *****************************************************************         
+00196       EXEC SQL                                                            
+00197         DECLARE AUDCSR CURSOR FOR                                         
+00198            SELECT BILL_DATE,                                              
+00199                   ACNA,                                                   
+00200                   BAN,                                                    
+                        CIRCUIT,                                                
+                        OPTION_IND,                                             
+                        STATE_CD,                                               
+                        RAO,                                                    
+                        TPP_REVENUE,                                            
+                        CREDIT,                                                 
+                        LIABILITY                                               
+00201            FROM ICSMABS.LIGHTGATE_AUDIT_DETAIL                            
+00202            WHERE ACNA            = :WS-MA-ACNA                            
+00205              AND BAN             = :WS-MA-BAN                             
+00206              AND CIRCUIT         = :WS-MA-CIRCUIT                         
+00208       END-EXEC.                                                           
+00209  EJECT                                                                    
+                                                                                
+00210      EXEC SQL                                                             
+00211         INCLUDE SQLCA                                                     
+00212      END-EXEC.                                                            
+00213  EJECT                                                                    
+                                                                                
+00214  PROCEDURE DIVISION.                                                      
+00215                                                                           
+00216                                                                           
+00217 *****************************************************************         
+00218 *                                                               *         
+00219 *                     0000-MAINLINE                             *         
+00220 *                                                               *         
+00221 *****************************************************************         
+00222                                                                           
+00223  0000-MAINLINE.                                                           
+00225                                                                           
+00226      ACCEPT RUN-DATE FROM DATE.                                           
+00227      ACCEPT RUN-TIME FROM TIME.                                           
+00225                                                                           
+00291      MOVE RUN-DATE TO REFORMAT-RUN-DATE.                                  
+00225                                                                           
+00291      PERFORM 0030-TERADATA-LOGON.                                         
+00225                                                                           
+           INITIALIZE WS-USCC-BP-TABLE.                                         
+00228                                                                           
+00229      OPEN INPUT  IN-USOCCIRC-FILE                                         
+00229                  IN-ACTVMAST-FILE                                         
+00229                  IN-LIABMAST-FILE                                         
+00230           OUTPUT OUT-EXPCIRC-FILE                                         
+00230                  OUT-NOMATCH-FILE                                         
+00230                  OUT-CREDITS-FILE.                                        
+00228                                                                           
+00217 ***  PROCESS ACTIVE MASTER RECORDS  *****************************         
+00233                                                                           
+00234      READ IN-USOCCIRC-FILE INTO WS-UC-RECORD                              
+00235         AT END                                                            
+00236            MOVE 'Y' TO INPUT-FILE1-IND.                                   
+00233                                                                           
+00234      READ IN-ACTVMAST-FILE INTO WS-MA-RECORD                              
+00235         AT END                                                            
+00236            MOVE 'Y' TO INPUT-FILE2-IND.                                   
+00237                                                                           
+00238      IF NOT END-INPUT-FILE1                                               
+              MOVE WS-UC-ACNA-BAN TO HOLD-UC-ACNA-BAN                           
+              MOVE WS-UC-CIRCUIT  TO HOLD-UC-CIRCUIT                            
+00237                                                                           
+              SET BP-IDX TO 1                                                   
+              MOVE WS-UC-BAN-BP TO WS-USCC-TBL-BP (BP-IDX)                      
+                                                                                
+              IF NOT END-INPUT-FILE2                                            
+00239            ADD 1                TO WS-INPUT-RECORD-COUNT                  
+                 MOVE WS-MA-ACNA-BAN  TO HOLD-MA-ACNA-BAN                       
+                 MOVE WS-MA-CIRCUIT   TO HOLD-MA-CIRCUIT                        
+                                                                                
+00240            PERFORM 1000-PROCESS-INPUT                                     
+00241               UNTIL END-INPUT-FILE2                                       
+                                                                                
+              ELSE                                                              
+                 DISPLAY 'INPUT FILE OF MASTER RECS EMPTY'                      
+              END-IF                                                            
+           ELSE                                                                 
+              DISPLAY 'INPUT FILE OF USOCCIRC INFO RECS EMPTY'                  
+00242      END-IF.                                                              
+00228                                                                           
+00217 *****************************************************************         
+00213  EJECT                                                                    
+00228                                                                           
+00217 ***  PROCESS LIABILITY MASTER RECORDS  **************************         
+00233                                                                           
+00234      READ IN-LIABMAST-FILE INTO WS-MA-RECORD                              
+00235         AT END                                                            
+00236            MOVE 'Y' TO INPUT-FILE3-IND.                                   
+00237                                                                           
+00238      IF NOT END-INPUT-FILE3                                               
+              ADD 1 TO WS-INPUT-LIAB-RECORD-COUNT                               
+00233         PERFORM 2000-PROCESS-LIABILITY                                    
+                 UNTIL END-INPUT-FILE3                                          
+           END-IF.                                                              
+00233                                                                           
+00217 *****************************************************************         
+00213  EJECT                                                                    
+00243                                                                           
+00244      DISPLAY '************************************************'.          
+00244      DISPLAY '***  RECORD COUNTS FROM PROCESSING:  ***********'.          
+00245      DISPLAY 'INPUT ACTIVE MASTER RECORD COUNT = '.                       
+00245      DISPLAY WS-INPUT-RECORD-COUNT.                                       
+00247      DISPLAY '************************************************'.          
+00246      DISPLAY 'INPUT LIABILITY MASTER RECORD COUNT = '.                    
+00246      DISPLAY WS-INPUT-LIAB-RECORD-COUNT.                                  
+00247      DISPLAY '************************************************'.          
+00246      DISPLAY 'EXPIRED CIRCUIT RECORD COUNT = '.                           
+00246      DISPLAY WS-EXPIRED-CIRC-RECORD-COUNT.                                
+00247      DISPLAY '************************************************'.          
+00246      DISPLAY 'UNMATCHED MASTER RECORD COUNT = '.                          
+00246      DISPLAY WS-NOMATCH-RECORD-COUNT.                                     
+00247      DISPLAY '************************************************'.          
+00246      DISPLAY 'OCC OUTPUT RECORD COUNT  = '.                               
+00246      DISPLAY WS-OCC-RECORD-COUNT.                                         
+00247      DISPLAY '************************************************'.          
+00247      DISPLAY '************************************************'.          
+00277                                                                           
+00278      PERFORM 0040-TERADATA-LOGOFF.                                        
+00277                                                                           
+00278      IF WS-OCC-RECORD-COUNT = ZERO                                        
+00525         MOVE +3535 TO RETURN-CODE                                         
+00525         DISPLAY 'CONDITION CODE 3535 - NO OUTPUT OCC RECORDS'             
+           END-IF.                                                              
+00277                                                                           
+00229      CLOSE IN-USOCCIRC-FILE                                               
+00229            IN-ACTVMAST-FILE                                               
+00229            IN-LIABMAST-FILE                                               
+00230            OUT-EXPCIRC-FILE                                               
+00230            OUT-NOMATCH-FILE                                               
+00230            OUT-CREDITS-FILE.                                              
+00277                                                                           
+           DISPLAY 'BP TABLE  1 = ' WS-USCC-TBL-BP (1).                         
+           DISPLAY 'BP TABLE  2 = ' WS-USCC-TBL-BP (2).                         
+           DISPLAY 'BP TABLE  3 = ' WS-USCC-TBL-BP (3).                         
+           DISPLAY 'BP TABLE  4 = ' WS-USCC-TBL-BP (4).                         
+           DISPLAY 'BP TABLE  5 = ' WS-USCC-TBL-BP (5).                         
+           DISPLAY 'BP TABLE  6 = ' WS-USCC-TBL-BP (6).                         
+           DISPLAY 'BP TABLE  7 = ' WS-USCC-TBL-BP (7).                         
+           DISPLAY 'BP TABLE  8 = ' WS-USCC-TBL-BP (8).                         
+           DISPLAY 'BP TABLE  9 = ' WS-USCC-TBL-BP (9).                         
+           DISPLAY 'BP TABLE 10 = ' WS-USCC-TBL-BP (10).                        
+00280                                                                           
+00281      GOBACK.                                                              
+00320  EJECT                                                                    
+                                                                                
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0010-READ-USOCCIRC                          *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0010-READ-USOCCIRC.                                                      
+00352                                                                           
+00234      READ IN-USOCCIRC-FILE INTO WS-UC-RECORD                              
+00235         AT END                                                            
+00236            MOVE 'Y' TO INPUT-FILE1-IND.                                   
+00352                                                                           
+00238      IF NOT END-INPUT-FILE1                                               
+              MOVE WS-UC-ACNA-BAN TO HOLD-UC-ACNA-BAN                           
+              MOVE WS-UC-CIRCUIT  TO HOLD-UC-CIRCUIT                            
+00352                                                                           
+              PERFORM 0015-POPULATE-BP-TABLE                                    
+           END-IF.                                                              
+                                                                                
+                                                                                
+                                                                                
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0015-POPULATE-BP-TABLE                      *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0015-POPULATE-BP-TABLE.                                                  
+00352                                                                           
+              SET BP-IDX2 TO 1.                                                 
+              SEARCH WS-USCC-BP-TBL-ENTRIES                                     
+                 VARYING BP-IDX2                                                
+                 AT END                                                         
+                      SET BP-IDX UP BY 1                                        
+                      IF BP-IDX LESS THAN 11                                    
+                         MOVE WS-UC-BAN-BP TO WS-USCC-TBL-BP (BP-IDX)           
+                      ELSE                                                      
+                         DISPLAY 'BP TABLE OVERFLOW ERROR'                      
+                         MOVE +3502 TO USER-ABEND-CODE                          
+                         PERFORM C999-USER-ABEND                                
+                      END-IF                                                    
+                 WHEN WS-USCC-TBL-BP (BP-IDX2) = WS-UC-BAN-BP                   
+                      NEXT SENTENCE                                             
+              END-SEARCH.                                                       
+00320  EJECT                                                                    
+00320                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   0020-READ-MASTER                            *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  0020-READ-MASTER.                                                        
+00352                                                                           
+00234      READ IN-ACTVMAST-FILE INTO WS-MA-RECORD                              
+00235         AT END                                                            
+00236            MOVE 'Y' TO INPUT-FILE2-IND.                                   
+00352                                                                           
+00238      IF NOT END-INPUT-FILE2                                               
+              ADD 1 TO WS-INPUT-RECORD-COUNT                                    
+              MOVE WS-MA-ACNA-BAN TO HOLD-MA-ACNA-BAN                           
+              MOVE WS-MA-CIRCUIT  TO HOLD-MA-CIRCUIT                            
+           END-IF.                                                              
+00282  EJECT                                                                    
+00283 *****************************************************************         
+00284 *                                                               *         
+00285 *                   0030-TERADATA-LOGON                         *         
+00286 *                                                               *         
+00287 *****************************************************************         
+00288                                                                           
+00289  0030-TERADATA-LOGON.                                                     
+00290                                                                           
+00291      MOVE 'LOGON' TO REQUEST-TYPE.                                        
+00292                                                                           
+00293      EXEC SQL                                                             
+00294           LOGON :LOGON-STRING                                             
+00295      END-EXEC.                                                            
+00296                                                                           
+00297      PERFORM C990-ERROR-CHECK.                                            
+00298                                                                           
+00299      PERFORM C980-FORMAT-CUR-TIME.                                        
+00300      DISPLAY FORMAT-TIME, ' LOGON TERADATA'.                              
+00320  EJECT                                                                    
+00301                                                                         80
+00302 *****************************************************************         
+00303 *                                                               *         
+00304 *                   0040-TERADATA-LOGOFF                        *         
+00305 *                                                               *         
+00306 *****************************************************************         
+00307                                                                           
+00308  0040-TERADATA-LOGOFF.                                                    
+00309                                                                           
+00310      MOVE 'LOGOFF' TO REQUEST-TYPE.                                       
+00311                                                                           
+00312      EXEC SQL                                                             
+00313           LOGOFF                                                          
+00314      END-EXEC.                                                            
+00315                                                                           
+00316      PERFORM C990-ERROR-CHECK.                                            
+00317                                                                           
+00318      PERFORM C980-FORMAT-CUR-TIME.                                        
+00319      DISPLAY FORMAT-TIME, ' LOGOFF TERADATA'.                             
+00320  EJECT                                                                    
+00315                                                                           
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   1000-PROCESS-INPUT                          *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  1000-PROCESS-INPUT.                                                      
+00328                                                                           
+00329      IF WS-MA-EXPIRATION-DATE GREATER THAN PROCESS-DATE                   
+00352                                                                           
+00353         IF HOLD-MA-KEY = HOLD-UC-KEY                                      
+00352                                                                           
+                 MOVE 'Y' TO MA-MATCH-IND                                       
+00352                                                                           
+                 PERFORM 1010-ACCUM-REVENUE                                     
+00352                                                                           
+00352            PERFORM 0010-READ-USOCCIRC                                     
+00352                                                                           
+              ELSE                                                              
+                 IF HOLD-MA-KEY GREATER THAN HOLD-UC-KEY                        
+00352                                                                           
+                    PERFORM 0010-READ-USOCCIRC                                  
+                                                                                
+                 ELSE                                                           
+                    IF HOLD-MA-KEY LESS THAN HOLD-UC-KEY                        
+                                                                                
+                       IF MA-MATCH-FOUND                                        
+                                                                                
+                          PERFORM 1100-PROCESS-MA-TOTAL                         
+                                                                                
+                          MOVE ZERO TO WS-ACCUM-UC-REV-TERM1                    
+                                       WS-ACCUM-UC-REV-TERM2                    
+                          MOVE 'N'  TO MA-MATCH-IND                             
+                       ELSE                                                     
+                          PERFORM 1005-SEARCH-BP-TABLE                          
+                       END-IF                                                   
+00352                                                                           
+                       PERFORM 0020-READ-MASTER                                 
+00352                                                                           
+                    END-IF                                                      
+                 END-IF                                                         
+              END-IF                                                            
+00332      ELSE                                                                 
+00333         WRITE OUT-EXPCIRC-RECORD FROM WS-MA-RECORD                        
+00334         ADD 1 TO WS-EXPIRED-CIRC-RECORD-COUNT                             
+00336                                                                           
+              PERFORM 0020-READ-MASTER                                          
+00340                                                                           
+00335      END-IF.                                                              
+00344  EJECT                                                                    
+00315                                                                           
+00345 *****************************************************************         
+00346 *                                                               *         
+00347 *                   1005-SEARCH-BP-TABLE                        *         
+00348 *                                                               *         
+00349 *****************************************************************         
+00350                                                                           
+00351  1005-SEARCH-BP-TABLE.                                                    
+                                                                                
+           MOVE WS-MA-BAN TO HOLD-MA-BAN.                                       
+                                                                                
+           SET BP-IDX2 TO 1.                                                    
+                                                                                
+           SEARCH WS-USCC-BP-TBL-ENTRIES                                        
+              VARYING BP-IDX2                                                   
+              WHEN WS-USCC-TBL-BP (BP-IDX2) = HOLD-MA-BAN-DD                    
+                 WRITE OUT-NOMATCH-RECORD FROM WS-MA-RECORD                     
+                 ADD 1 TO WS-NOMATCH-RECORD-COUNT                               
+                 PERFORM 1020-UPDATE-STATUS-IND                                 
+           END-SEARCH.                                                          
+00344  EJECT                                                                    
+00315                                                                           
+00345 *****************************************************************         
+00346 *                                                               *         
+00347 *                   1010-ACCUM-REVENUE                          *         
+00348 *                                                               *         
+00349 *****************************************************************         
+00350                                                                           
+00351  1010-ACCUM-REVENUE.                                                      
+                                                                                
+           IF WS-UC-CONTRACT-TYPE-IS-T                                          
+              MOVE WS-UC-BP    TO WS-SAVE-UC-BILL-DATE                          
+              MOVE WS-UC-RAO   TO WS-SAVE-UC-RAO                                
+              MOVE WS-UC-STATE TO WS-SAVE-UC-STATE                              
+                                                                                
+              IF (WS-UC-TERM GREATER THAN 36) AND                               
+                 (WS-UC-TERM LESS THAN 60 OR WS-UC-TERM = 60)                   
+                                                                                
+                 ADD WS-UC-REV TO WS-ACCUM-UC-REV-TERM1                         
+              ELSE                                                              
+                 IF WS-UC-TERM GREATER THAN 60                                  
+                    ADD WS-UC-REV TO WS-ACCUM-UC-REV-TERM2                      
+                 END-IF                                                         
+              END-IF                                                            
+           END-IF.                                                              
+00374  EJECT                                                                    
+00315                                                                           
+00375 *****************************************************************         
+00376 *                                                               *         
+00377 *                   1020-UPDATE-STATUS-IND                      *         
+00378 *                                                               *         
+00379 *****************************************************************         
+00380                                                                           
+00381  1020-UPDATE-STATUS-IND.                                                  
+00374                                                                           
+00355      MOVE 'UPDATE MASTER' TO REQUEST-TYPE.                                
+00356                                                                           
+00357      EXEC SQL                                                             
+00358           UPDATE ICSMABSR.LIGHTGATE_MASTER                                
+00359           SET STATUS_IND = :WS-STATUS-IND-D                               
+                WHERE ICSMABSR.LIGHTGATE_MASTER.CUID =                          
+                      :WS-MA-CUID                                               
+                AND                                                             
+                      ICSMABSR.LIGHTGATE_MASTER.DATE_UPLOADED =                 
+                      :WS-MA-DATE-UPLOADED                                      
+                AND                                                             
+                      ICSMABSR.LIGHTGATE_MASTER.ACNA =                          
+                      :WS-MA-ACNA                                               
+                AND                                                             
+                      ICSMABSR.LIGHTGATE_MASTER.BAN =                           
+                      :WS-MA-BAN                                                
+                AND                                                             
+                      ICSMABSR.LIGHTGATE_MASTER.CIRCUIT =                       
+                      :WS-MA-CIRCUIT                                            
+                AND                                                             
+                      ICSMABSR.LIGHTGATE_MASTER.EXPIRATION_DATE =               
+                      :WS-MA-EXPIRATION-DATE                                    
+                AND                                                             
+                      ICSMABSR.LIGHTGATE_MASTER.OPTION_IND =                    
+                      :WS-MA-OPTION-IND                                         
+00362      END-EXEC.                                                            
+00363                                                                           
+00364      PERFORM C990-ERROR-CHECK.                                            
+00363                                                                           
+00364      IF SQLCODE = 0                                                       
+              DISPLAY 'STATUS UPDATED TO -D- FOR: ' WS-MA-RECORD                
+           END-IF.                                                              
+00344  EJECT                                                                    
+00315                                                                           
+00345 *****************************************************************         
+00346 *                                                               *         
+00347 *                   1100-PROCESS-MA-TOTAL                       *         
+00348 *                                                               *         
+00349 *****************************************************************         
+00350                                                                           
+00351  1100-PROCESS-MA-TOTAL.                                                   
+                                                                                
+           IF WS-MA-OPTION-1                                                    
+              COMPUTE WS-TERM1-OPT1-CREDIT-AMT ROUNDED =                        
+00350                 WS-ACCUM-UC-REV-TERM1 * .08                               
+              COMPUTE WS-TERM2-OPT1-CREDIT-AMT ROUNDED =                        
+00350                 WS-ACCUM-UC-REV-TERM2 * .12                               
+              PERFORM 1110-GENERATE-OPTION1-CREDIT                              
+           ELSE                                                                 
+              IF WS-MA-OPTION-2                                                 
+                 PERFORM 1130-CHECK-AUDIT-TABLE                                 
+              END-IF                                                            
+           END-IF.                                                              
+00374  EJECT                                                                    
+00315                                                                           
+00375 *****************************************************************         
+00376 *                                                               *         
+00377 *                   1110-GENERATE-OPTION1-CREDIT                *         
+00378 *                                                               *         
+00379 *****************************************************************         
+00380                                                                           
+00381  1110-GENERATE-OPTION1-CREDIT.                                            
+00374                                                                           
+00539      INITIALIZE WS-OCC-RECORD.                                            
+00374                                                                           
+           MOVE WS-MA-BAN            TO CRIS-CABS-ACCOUNT-NUMBER.               
+           MOVE IN-MONTH             TO CRIS-CABS-MM.                           
+           MOVE IN-DAY               TO CRIS-CABS-DD.                           
+           MOVE IN-YEAR              TO CRIS-CABS-YY.                           
+           MOVE WS-MA-ACNA           TO CRIS-CABS-ACNA.                         
+           MOVE 'Y78'                TO CRIS-CABS-PHRASE-CODE.                  
+           MOVE '0'                  TO CRIS-CABS-ICO-IND.                      
+           MOVE ZERO                 TO CRIS-CABS-LATA                          
+                                        CRIS-CABS-RATE-INTRA.                   
+           COMPUTE CRIS-CABS-RATE-INTER ROUNDED =                               
+              WS-TERM1-OPT1-CREDIT-AMT + WS-TERM2-OPT1-CREDIT-AMT.              
+           MOVE 'GK0'                TO CRIS-CABS-AC-CODE-INTER                 
+                                        CRIS-CABS-AC-CODE-INTRA.                
+           MOVE SPACES               TO CRIS-CABS-PIU                           
+                                        CRIS-CABS-SPEC-RATE-IND                 
+                                        CRIS-CABS-PICC-APPL-IND.                
+           EVALUATE TRUE                                                        
+              WHEN WS-SAVE-UC-STATE = 'AL'                                      
+                 MOVE '1' TO CRIS-CABS-STATE-ID                                 
+              WHEN WS-SAVE-UC-STATE = 'FL'                                      
+                 MOVE '2' TO CRIS-CABS-STATE-ID                                 
+              WHEN WS-SAVE-UC-STATE = 'GA'                                      
+                 MOVE '3' TO CRIS-CABS-STATE-ID                                 
+              WHEN WS-SAVE-UC-STATE = 'KY'                                      
+                 MOVE '4' TO CRIS-CABS-STATE-ID                                 
+              WHEN WS-SAVE-UC-STATE = 'LA'                                      
+                 MOVE '5' TO CRIS-CABS-STATE-ID                                 
+              WHEN WS-SAVE-UC-STATE = 'MS'                                      
+                 MOVE '6' TO CRIS-CABS-STATE-ID                                 
+              WHEN WS-SAVE-UC-STATE = 'NC'                                      
+                 MOVE '7' TO CRIS-CABS-STATE-ID                                 
+              WHEN WS-SAVE-UC-STATE = 'SC'                                      
+                 MOVE '8' TO CRIS-CABS-STATE-ID                                 
+              WHEN WS-SAVE-UC-STATE = 'TN'                                      
+                 MOVE '9' TO CRIS-CABS-STATE-ID                                 
+           END-EVALUATE.                                                        
+                                                                                
+00374  EJECT                                                                    
+                                                                                
+           MOVE WS-MA-BAN            TO HOLD-MA-BAN.                            
+           MOVE HOLD-MA-BAN-NPA      TO CRIS-CABS-STATE-NPA.                    
+           MOVE WS-MA-CIRCUIT        TO CRIS-CABS-NAR-REC-1.                    
+           MOVE SPACES               TO CRIS-CABS-NAR-REC-2                     
+                                        CRIS-CABS-NAR-REC-3                     
+                                        CRIS-CABS-NAR-REC-4.                    
+           MOVE '0'                  TO CRIS-CABS-PIU-APPL.                     
+           MOVE '1'                  TO CRIS-CABS-INIT-PREV.                    
+           MOVE WS-SAVE-UC-RAO       TO WS-OCC-RECORD-RAO.                      
+                                                                                
+           IF CRIS-CABS-RATE-INTER = ZERO                                       
+              NEXT SENTENCE                                                     
+           ELSE                                                                 
+              WRITE OUT-CREDITS-RECORD FROM WS-OCC-RECORD                       
+              ADD 1 TO WS-OCC-RECORD-COUNT                                      
+              PERFORM 1111-GENERATE-OPTION1-AUDIT                               
+           END-IF.                                                              
+00374  EJECT                                                                    
+                                                                                
+00375 *****************************************************************         
+00376 *                                                               *         
+00377 *                   1111-GENERATE-OPTION1-AUDIT                 *         
+00378 *                                                               *         
+00379 *****************************************************************         
+00380                                                                           
+00381  1111-GENERATE-OPTION1-AUDIT.                                             
+00374                                                                           
+00539      MOVE WS-SAVE-UC-BILL-DATE TO WS-AUDIT-BILL-DATE.                     
+           MOVE WS-MA-ACNA           TO WS-AUDIT-ACNA.                          
+           MOVE WS-MA-BAN            TO WS-AUDIT-BAN.                           
+           MOVE WS-MA-CIRCUIT        TO WS-AUDIT-CIRCUIT.                       
+           MOVE WS-MA-OPTION-IND     TO WS-AUDIT-OPTION-IND.                    
+           MOVE WS-SAVE-UC-STATE     TO WS-AUDIT-STATE-CD.                      
+           MOVE WS-SAVE-UC-RAO       TO WS-AUDIT-RAO.                           
+           MOVE ZERO                 TO WS-AUDIT-LIABILITY-AMT.                 
+                                                                                
+           COMPUTE WS-AUDIT-TPP-REVENUE-AMT ROUNDED =                           
+                WS-ACCUM-UC-REV-TERM1 + WS-ACCUM-UC-REV-TERM2.                  
+                                                                                
+           COMPUTE WS-AUDIT-CREDIT-AMT ROUNDED =                                
+                WS-TERM1-OPT1-CREDIT-AMT + WS-TERM2-OPT1-CREDIT-AMT.            
+                                                                                
+           PERFORM 1111A-INSERT-AUDIT-DETAIL.                                   
+00374  EJECT                                                                    
+                                                                                
+00375 *****************************************************************         
+00376 *                                                               *         
+00377 *                   1111A-INSERT-AUDIT-DETAIL                   *         
+00378 *                                                               *         
+00379 *****************************************************************         
+00380                                                                           
+00381  1111A-INSERT-AUDIT-DETAIL.                                               
+00374                                                                           
+00355      MOVE 'INSERT AUDIT' TO REQUEST-TYPE.                                 
+00356                                                                           
+00357      EXEC SQL                                                             
+00358           INSERT INTO ICSMABS.LIGHTGATE_AUDIT_DETAIL                      
+00359           VALUES                                                          
+                  (:WS-AUDIT-BILL-DATE,                                         
+00176              :WS-AUDIT-ACNA,                                              
+00176              :WS-AUDIT-BAN,                                               
+00176              :WS-AUDIT-CIRCUIT,                                           
+00176              :WS-AUDIT-OPTION-IND,                                        
+00176              :WS-AUDIT-STATE-CD,                                          
+00176              :WS-AUDIT-RAO,                                               
+00176              :WS-AUDIT-TPP-REVENUE-AMT,                                   
+00176              :WS-AUDIT-CREDIT-AMT,                                        
+00176              :WS-AUDIT-LIABILITY-AMT)                                     
+00362      END-EXEC.                                                            
+00363                                                                           
+00364      PERFORM C990-ERROR-CHECK.                                            
+00374  EJECT                                                                    
+                                                                                
+00375 *****************************************************************         
+00376 *                                                               *         
+00377 *                   1130-CHECK-AUDIT-TABLE                      *         
+00378 *                                                               *         
+00379 *****************************************************************         
+00380                                                                           
+00381  1130-CHECK-AUDIT-TABLE.                                                  
+00374                                                                           
+00539      MOVE 'OPEN CURSOR' TO REQUEST-TYPE.                                  
+                                                                                
+           EXEC SQL                                                             
+                OPEN AUDCSR                                                     
+           END-EXEC.                                                            
+                                                                                
+           PERFORM C990-ERROR-CHECK.                                            
+                                                                                
+           IF SQLCODE = 0                                                       
+              MOVE 'N'  TO END-AUDIT-DETAILS-IND                                
+              MOVE ZERO TO WS-FETCH-COUNT                                       
+                           WS-FETCH-ACCUM-REVENUE                               
+                                                                                
+              PERFORM 1131-FETCH-AUDIT-DETAILS                                  
+                 UNTIL END-AUDIT-DETAILS                                        
+                                                                                
+              IF WS-FETCH-COUNT = 3                                             
+                 PERFORM 1132-GENERATE-OPTION2-CREDIT                           
+                 MOVE WS-FETCH-ACCUM-REVENUE TO WS-AUDIT-CREDIT-AMT             
+                 MOVE ZERO                   TO WS-AUDIT-TPP-REVENUE-AMT        
+              ELSE                                                              
+                 MOVE ZERO                   TO WS-AUDIT-CREDIT-AMT             
+                 COMPUTE WS-AUDIT-TPP-REVENUE-AMT =                             
+                         WS-ACCUM-UC-REV-TERM1 + WS-ACCUM-UC-REV-TERM2          
+              END-IF                                                            
+                                                                                
+              PERFORM 1133-GENERATE-OPTION2-AUDIT                               
+                                                                                
+           END-IF.                                                              
+                                                                                
+00374  EJECT                                                                    
+                                                                                
+           MOVE 'CLOSE CURSOR' TO REQUEST-TYPE.                                 
+                                                                                
+           EXEC SQL                                                             
+                CLOSE AUDCSR                                                    
+           END-EXEC.                                                            
+                                                                                
+           PERFORM C990-ERROR-CHECK.                                            
+00320  EJECT                                                                    
+                                                                                
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   1131-FETCH-AUDIT-DETAILS                    *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  1131-FETCH-AUDIT-DETAILS.                                                
+                                                                                
+           MOVE 'FETCH DETAILS' TO REQUEST-TYPE.                                
+                                                                                
+           EXEC SQL                                                             
+                FETCH AUDCSR                                                    
+                INTO :AUDIT-TABLE-BILL-DATE,                                    
+                     :AUDIT-TABLE-ACNA,                                         
+                     :AUDIT-TABLE-BAN,                                          
+                     :AUDIT-TABLE-CIRCUIT,                                      
+                     :AUDIT-TABLE-OPTION-IND,                                   
+                     :AUDIT-TABLE-STATE-CD,                                     
+                     :AUDIT-TABLE-RAO,                                          
+                     :AUDIT-TABLE-TPP-REVENUE-AMT,                              
+                     :AUDIT-TABLE-CREDIT-AMT,                                   
+                     :AUDIT-TABLE-LIABILITY-AMT                                 
+           END-EXEC.                                                            
+                                                                                
+           PERFORM C990-ERROR-CHECK.                                            
+                                                                                
+           IF SQLCODE = 0                                                       
+              ADD 1                           TO WS-FETCH-COUNT                 
+              ADD AUDIT-TABLE-TPP-REVENUE-AMT TO WS-FETCH-ACCUM-REVENUE         
+           ELSE                                                                 
+              IF SQLCODE = +100 OR -100                                         
+                 MOVE 'Y' TO END-AUDIT-DETAILS-IND                              
+              END-IF                                                            
+           END-IF.                                                              
+00320  EJECT                                                                    
+                                                                                
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   1132-GENERATE-OPTION2-CREDIT                *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  1132-GENERATE-OPTION2-CREDIT.                                            
+                                                                                
+00539      INITIALIZE WS-OCC-RECORD.                                            
+00374                                                                           
+           MOVE WS-MA-BAN            TO CRIS-CABS-ACCOUNT-NUMBER.               
+           MOVE IN-MONTH             TO CRIS-CABS-MM.                           
+           MOVE IN-DAY               TO CRIS-CABS-DD.                           
+           MOVE IN-YEAR              TO CRIS-CABS-YY.                           
+           MOVE WS-MA-ACNA           TO CRIS-CABS-ACNA.                         
+           MOVE 'Y78'                TO CRIS-CABS-PHRASE-CODE.                  
+           MOVE '0'                  TO CRIS-CABS-ICO-IND.                      
+           MOVE ZERO                 TO CRIS-CABS-LATA                          
+                                        CRIS-CABS-RATE-INTRA.                   
+           MOVE WS-FETCH-ACCUM-REVENUE                                          
+                                     TO CRIS-CABS-RATE-INTER.                   
+           MOVE 'GK0'                TO CRIS-CABS-AC-CODE-INTER                 
+                                        CRIS-CABS-AC-CODE-INTRA.                
+           MOVE SPACES               TO CRIS-CABS-PIU                           
+                                        CRIS-CABS-SPEC-RATE-IND                 
+                                        CRIS-CABS-PICC-APPL-IND.                
+           EVALUATE TRUE                                                        
+              WHEN WS-SAVE-UC-STATE = 'AL'                                      
+                 MOVE '1' TO CRIS-CABS-STATE-ID                                 
+              WHEN WS-SAVE-UC-STATE = 'FL'                                      
+                 MOVE '2' TO CRIS-CABS-STATE-ID                                 
+              WHEN WS-SAVE-UC-STATE = 'GA'                                      
+                 MOVE '3' TO CRIS-CABS-STATE-ID                                 
+              WHEN WS-SAVE-UC-STATE = 'KY'                                      
+                 MOVE '4' TO CRIS-CABS-STATE-ID                                 
+              WHEN WS-SAVE-UC-STATE = 'LA'                                      
+                 MOVE '5' TO CRIS-CABS-STATE-ID                                 
+              WHEN WS-SAVE-UC-STATE = 'MS'                                      
+                 MOVE '6' TO CRIS-CABS-STATE-ID                                 
+              WHEN WS-SAVE-UC-STATE = 'NC'                                      
+                 MOVE '7' TO CRIS-CABS-STATE-ID                                 
+              WHEN WS-SAVE-UC-STATE = 'SC'                                      
+                 MOVE '8' TO CRIS-CABS-STATE-ID                                 
+              WHEN WS-SAVE-UC-STATE = 'TN'                                      
+                 MOVE '9' TO CRIS-CABS-STATE-ID                                 
+           END-EVALUATE.                                                        
+                                                                                
+00320  EJECT                                                                    
+                                                                                
+           MOVE WS-MA-BAN            TO HOLD-MA-BAN.                            
+           MOVE HOLD-MA-BAN-NPA      TO CRIS-CABS-STATE-NPA.                    
+           MOVE WS-MA-CIRCUIT        TO CRIS-CABS-NAR-REC-1.                    
+           MOVE SPACES               TO CRIS-CABS-NAR-REC-2                     
+                                        CRIS-CABS-NAR-REC-3                     
+                                        CRIS-CABS-NAR-REC-4.                    
+           MOVE '0'                  TO CRIS-CABS-PIU-APPL.                     
+           MOVE '1'                  TO CRIS-CABS-INIT-PREV.                    
+           MOVE WS-SAVE-UC-RAO       TO WS-OCC-RECORD-RAO.                      
+                                                                                
+           IF CRIS-CABS-RATE-INTER = ZERO                                       
+              NEXT SENTENCE                                                     
+           ELSE                                                                 
+              WRITE OUT-CREDITS-RECORD FROM WS-OCC-RECORD                       
+              ADD 1 TO WS-OCC-RECORD-COUNT                                      
+           END-IF.                                                              
+00374  EJECT                                                                    
+                                                                                
+00375 *****************************************************************         
+00376 *                                                               *         
+00377 *                   1133-GENERATE-OPTION2-AUDIT                 *         
+00378 *                                                               *         
+00379 *****************************************************************         
+00380                                                                           
+00381  1133-GENERATE-OPTION2-AUDIT.                                             
+00374                                                                           
+00539      MOVE WS-SAVE-UC-BILL-DATE TO WS-AUDIT-BILL-DATE.                     
+           MOVE WS-MA-ACNA           TO WS-AUDIT-ACNA.                          
+           MOVE WS-MA-BAN            TO WS-AUDIT-BAN.                           
+           MOVE WS-MA-CIRCUIT        TO WS-AUDIT-CIRCUIT.                       
+           MOVE WS-MA-OPTION-IND     TO WS-AUDIT-OPTION-IND.                    
+           MOVE WS-SAVE-UC-STATE     TO WS-AUDIT-STATE-CD.                      
+           MOVE WS-SAVE-UC-RAO       TO WS-AUDIT-RAO.                           
+           MOVE ZERO                 TO WS-AUDIT-LIABILITY-AMT.                 
+                                                                                
+           PERFORM 1111A-INSERT-AUDIT-DETAIL.                                   
+00320  EJECT                                                                    
+                                                                                
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   2000-PROCESS-LIABILITY                      *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  2000-PROCESS-LIABILITY.                                                  
+00328                                                                           
+00329      PERFORM 2100-FETCH-LIAB-HISTORY.                                     
+00328                                                                           
+00329      PERFORM 2200-GENERATE-LIAB-CREDIT.                                   
+                                                                                
+           PERFORM 2300-GENERATE-LIAB-AUDIT.                                    
+00328                                                                           
+00329      PERFORM 2400-UPDATE-STATUS-IND.                                      
+00233                                                                           
+00234      READ IN-LIABMAST-FILE INTO WS-MA-RECORD                              
+00235         AT END                                                            
+00236            MOVE 'Y' TO INPUT-FILE3-IND.                                   
+00237                                                                           
+00238      IF NOT END-INPUT-FILE3                                               
+              ADD 1 TO WS-INPUT-LIAB-RECORD-COUNT                               
+           END-IF.                                                              
+00530  EJECT                                                                    
+                                                                                
+00531 *****************************************************************         
+00532 *                                                               *         
+00533 *                   2100-FETCH-LIAB-HISTORY                     *         
+00534 *                                                               *         
+00535 *****************************************************************         
+00536                                                                           
+00537  2100-FETCH-LIAB-HISTORY.                                                 
+00374                                                                           
+00539      MOVE 'OPEN CURSOR' TO REQUEST-TYPE.                                  
+                                                                                
+           EXEC SQL                                                             
+                OPEN AUDCSR                                                     
+           END-EXEC.                                                            
+                                                                                
+           PERFORM C990-ERROR-CHECK.                                            
+                                                                                
+           IF SQLCODE = 0                                                       
+              MOVE 'N'  TO END-AUDIT-DETAILS-IND                                
+              MOVE ZERO TO WS-FETCH-ACCUM-CREDIT                                
+                                                                                
+              PERFORM 2110-FETCH-AUDIT-DETAILS                                  
+                 UNTIL END-AUDIT-DETAILS                                        
+                                                                                
+           END-IF.                                                              
+                                                                                
+           MOVE 'CLOSE CURSOR' TO REQUEST-TYPE.                                 
+                                                                                
+           EXEC SQL                                                             
+                CLOSE AUDCSR                                                    
+           END-EXEC.                                                            
+                                                                                
+           PERFORM C990-ERROR-CHECK.                                            
+00320  EJECT                                                                    
+                                                                                
+00321 *****************************************************************         
+00322 *                                                               *         
+00323 *                   2110-FETCH-AUDIT-DETAILS                    *         
+00324 *                                                               *         
+00325 *****************************************************************         
+00326                                                                           
+00327  2110-FETCH-AUDIT-DETAILS.                                                
+                                                                                
+           MOVE 'FETCH DETAILS' TO REQUEST-TYPE.                                
+                                                                                
+           EXEC SQL                                                             
+                FETCH AUDCSR                                                    
+                INTO :AUDIT-TABLE-BILL-DATE,                                    
+                     :AUDIT-TABLE-ACNA,                                         
+                     :AUDIT-TABLE-BAN,                                          
+                     :AUDIT-TABLE-CIRCUIT,                                      
+                     :AUDIT-TABLE-OPTION-IND,                                   
+                     :AUDIT-TABLE-STATE-CD,                                     
+                     :AUDIT-TABLE-RAO,                                          
+                     :AUDIT-TABLE-TPP-REVENUE-AMT,                              
+                     :AUDIT-TABLE-CREDIT-AMT,                                   
+                     :AUDIT-TABLE-LIABILITY-AMT                                 
+           END-EXEC.                                                            
+                                                                                
+           PERFORM C990-ERROR-CHECK.                                            
+                                                                                
+           IF SQLCODE = 0                                                       
+              ADD AUDIT-TABLE-CREDIT-AMT TO WS-FETCH-ACCUM-CREDIT               
+           ELSE                                                                 
+              IF SQLCODE = +100 OR -100                                         
+                 MOVE 'Y' TO END-AUDIT-DETAILS-IND                              
+              END-IF                                                            
+           END-IF.                                                              
+00530  EJECT                                                                    
+                                                                                
+00531 *****************************************************************         
+00532 *                                                               *         
+00533 *                   2200-GENERATE-LIAB-CREDIT                   *         
+00534 *                                                               *         
+00535 *****************************************************************         
+00536                                                                           
+00537  2200-GENERATE-LIAB-CREDIT.                                               
+00374                                                                           
+00539      INITIALIZE WS-OCC-RECORD.                                            
+00374                                                                           
+           MOVE WS-MA-BAN            TO CRIS-CABS-ACCOUNT-NUMBER.               
+           MOVE IN-MONTH             TO CRIS-CABS-MM.                           
+           MOVE IN-DAY               TO CRIS-CABS-DD.                           
+           MOVE IN-YEAR              TO CRIS-CABS-YY.                           
+           MOVE WS-MA-ACNA           TO CRIS-CABS-ACNA.                         
+           MOVE 'Y79'                TO CRIS-CABS-PHRASE-CODE.                  
+           MOVE '0'                  TO CRIS-CABS-ICO-IND.                      
+           MOVE ZERO                 TO CRIS-CABS-LATA                          
+                                        CRIS-CABS-RATE-INTRA.                   
+           MOVE WS-FETCH-ACCUM-CREDIT                                           
+                                     TO CRIS-CABS-RATE-INTER.                   
+           MOVE 'GK0'                TO CRIS-CABS-AC-CODE-INTER                 
+                                        CRIS-CABS-AC-CODE-INTRA.                
+           MOVE SPACES               TO CRIS-CABS-PIU                           
+                                        CRIS-CABS-SPEC-RATE-IND                 
+                                        CRIS-CABS-PICC-APPL-IND.                
+           EVALUATE TRUE                                                        
+              WHEN AUDIT-TABLE-STATE-CD = 'AL'                                  
+                 MOVE '1' TO CRIS-CABS-STATE-ID                                 
+              WHEN AUDIT-TABLE-STATE-CD = 'FL'                                  
+                 MOVE '2' TO CRIS-CABS-STATE-ID                                 
+              WHEN AUDIT-TABLE-STATE-CD = 'GA'                                  
+                 MOVE '3' TO CRIS-CABS-STATE-ID                                 
+              WHEN AUDIT-TABLE-STATE-CD = 'KY'                                  
+                 MOVE '4' TO CRIS-CABS-STATE-ID                                 
+              WHEN AUDIT-TABLE-STATE-CD = 'LA'                                  
+                 MOVE '5' TO CRIS-CABS-STATE-ID                                 
+              WHEN AUDIT-TABLE-STATE-CD = 'MS'                                  
+                 MOVE '6' TO CRIS-CABS-STATE-ID                                 
+              WHEN AUDIT-TABLE-STATE-CD = 'NC'                                  
+                 MOVE '7' TO CRIS-CABS-STATE-ID                                 
+              WHEN AUDIT-TABLE-STATE-CD = 'SC'                                  
+                 MOVE '8' TO CRIS-CABS-STATE-ID                                 
+              WHEN AUDIT-TABLE-STATE-CD = 'TN'                                  
+                 MOVE '9' TO CRIS-CABS-STATE-ID                                 
+           END-EVALUATE.                                                        
+                                                                                
+00530  EJECT                                                                    
+                                                                                
+           MOVE WS-MA-BAN            TO HOLD-MA-BAN.                            
+           MOVE HOLD-MA-BAN-NPA      TO CRIS-CABS-STATE-NPA.                    
+           MOVE WS-MA-CIRCUIT        TO CRIS-CABS-NAR-REC-1.                    
+           MOVE SPACES               TO CRIS-CABS-NAR-REC-2                     
+                                        CRIS-CABS-NAR-REC-3                     
+                                        CRIS-CABS-NAR-REC-4.                    
+           MOVE '0'                  TO CRIS-CABS-PIU-APPL.                     
+           MOVE '1'                  TO CRIS-CABS-INIT-PREV.                    
+           MOVE AUDIT-TABLE-RAO      TO WS-OCC-RECORD-RAO.                      
+                                                                                
+           IF CRIS-CABS-RATE-INTER = ZERO                                       
+              NEXT SENTENCE                                                     
+           ELSE                                                                 
+              WRITE OUT-CREDITS-RECORD FROM WS-OCC-RECORD                       
+              ADD 1 TO WS-OCC-RECORD-COUNT                                      
+           END-IF.                                                              
+00374  EJECT                                                                    
+                                                                                
+00375 *****************************************************************         
+00376 *                                                               *         
+00377 *                   2300-GENERATE-LIAB-AUDIT                    *         
+00378 *                                                               *         
+00379 *****************************************************************         
+00380                                                                           
+00381  2300-GENERATE-LIAB-AUDIT.                                                
+00374                                                                           
+00539      MOVE WS-MA-BAN            TO HOLD-MA-BAN.                            
+           MOVE HOLD-MA-BAN-DD       TO PROCESS-DATE-DD.                        
+00539      MOVE PROCESS-DATE         TO WS-AUDIT-BILL-DATE.                     
+00374                                                                           
+           MOVE WS-MA-ACNA           TO WS-AUDIT-ACNA.                          
+           MOVE WS-MA-BAN            TO WS-AUDIT-BAN.                           
+           MOVE WS-MA-CIRCUIT        TO WS-AUDIT-CIRCUIT.                       
+           MOVE WS-MA-OPTION-IND     TO WS-AUDIT-OPTION-IND.                    
+           MOVE AUDIT-TABLE-STATE-CD TO WS-AUDIT-STATE-CD.                      
+           MOVE AUDIT-TABLE-RAO      TO WS-AUDIT-RAO.                           
+           MOVE ZERO                 TO WS-AUDIT-TPP-REVENUE-AMT.               
+                                                                                
+           COMPUTE WS-AUDIT-CREDIT-AMT,                                         
+                   WS-AUDIT-LIABILITY-AMT ROUNDED =                             
+                   WS-FETCH-ACCUM-CREDIT * -1.                                  
+                                                                                
+           PERFORM 2310-INSERT-AUDIT-DETAIL.                                    
+00374  EJECT                                                                    
+                                                                                
+00375 *****************************************************************         
+00376 *                                                               *         
+00377 *                   2310-INSERT-AUDIT-DETAIL                    *         
+00378 *                                                               *         
+00379 *****************************************************************         
+00380                                                                           
+00381  2310-INSERT-AUDIT-DETAIL.                                                
+00374                                                                           
+00355      MOVE 'INSERT AUDIT' TO REQUEST-TYPE.                                 
+00356                                                                           
+00357      EXEC SQL                                                             
+00358           INSERT INTO ICSMABS.LIGHTGATE_AUDIT_DETAIL                      
+00359           VALUES                                                          
+                  (:WS-AUDIT-BILL-DATE,                                         
+00176              :WS-AUDIT-ACNA,                                              
+00176              :WS-AUDIT-BAN,                                               
+00176              :WS-AUDIT-CIRCUIT,                                           
+00176              :WS-AUDIT-OPTION-IND,                                        
+00176              :WS-AUDIT-STATE-CD,                                          
+00176              :WS-AUDIT-RAO,                                               
+00176              :WS-AUDIT-TPP-REVENUE-AMT,                                   
+00176              :WS-AUDIT-CREDIT-AMT,                                        
+00176              :WS-AUDIT-LIABILITY-AMT)                                     
+00362      END-EXEC.                                                            
+00363                                                                           
+00512      PERFORM 2311-ERROR-CHECK.                                            
+00374  EJECT                                                                    
+                                                                                
+00375 *****************************************************************         
+00376 *                                                               *         
+00377 *                   2311-ERROR-CHECK                            *         
+00378 *                                                               *         
+00379 *****************************************************************         
+00380                                                                           
+00381  2311-ERROR-CHECK.                                                        
+00363                                                                           
+00512      IF SQLCODE = 0                                                       
+00513         NEXT SENTENCE                                                     
+00514      ELSE                                                                 
+              IF SQLCODE = -803 OR +2801 OR -2801                               
+                 DISPLAY 'DUPLICATE AUDIT RECORD: ' WS-AUDIT-RECORD             
+                                                                                
+                 PERFORM 2311A-BUMP-DATE                                        
+                    UNTIL SQLCODE = 0                                           
+              ELSE                                                              
+00515            MOVE SPACES TO ERROR-TXT                                       
+00516            CALL PPRTEXT USING SQL-RDTRTCON,                               
+00517                               ERROR-CODE,                                 
+00518                               ERROR-MSG,                                  
+00519                               MAX-LENGTH                                  
+00520            MOVE ERROR-CODE TO OUT-CODE                                    
+00521            DISPLAY ' '                                                    
+00522            DISPLAY 'ERROR/WARNING DETECTED IN ', REQUEST-TYPE             
+00523            DISPLAY '   CODE: ', OUT-CODE                                  
+00524            DISPLAY '   MSG:  ', ERROR-TXT                                 
+                                                                                
+00525            MOVE +3501 TO RETURN-CODE                                      
+                                                                                
+00229            CLOSE IN-USOCCIRC-FILE                                         
+00229                  IN-ACTVMAST-FILE                                         
+00229                  IN-LIABMAST-FILE                                         
+00230                  OUT-EXPCIRC-FILE                                         
+00230                  OUT-NOMATCH-FILE                                         
+00230                  OUT-CREDITS-FILE                                         
+00528            GOBACK                                                         
+00528         END-IF                                                            
+00529      END-IF.                                                              
+00374  EJECT                                                                    
+                                                                                
+00375 *****************************************************************         
+00376 *                                                               *         
+00377 *                   2311A-BUMP-DATE                             *         
+00378 *                                                               *         
+00379 *****************************************************************         
+00380                                                                           
+00381  2311A-BUMP-DATE.                                                         
+00374                                                                           
+           IF PROCESS-DATE-MM = 12                                              
+              MOVE 01 TO PROCESS-DATE-MM                                        
+              ADD  01 TO PROCESS-DATE-YY                                        
+           ELSE                                                                 
+00355         ADD  01 TO PROCESS-DATE-MM                                        
+           END-IF.                                                              
+                                                                                
+           MOVE PROCESS-DATE TO WS-AUDIT-BILL-DATE.                             
+           PERFORM 2310-INSERT-AUDIT-DETAIL.                                    
+00374  EJECT                                                                    
+                                                                                
+00375 *****************************************************************         
+00376 *                                                               *         
+00377 *                   2400-UPDATE-STATUS-IND                      *         
+00378 *                                                               *         
+00379 *****************************************************************         
+00380                                                                           
+00381  2400-UPDATE-STATUS-IND.                                                  
+00374                                                                           
+00355      MOVE 'UPDATE MASTER' TO REQUEST-TYPE.                                
+00356                                                                           
+00357      EXEC SQL                                                             
+00358           UPDATE ICSMABSR.LIGHTGATE_MASTER                                
+00359           SET STATUS_IND = :WS-STATUS-IND-I                               
+                WHERE ICSMABSR.LIGHTGATE_MASTER.CUID =                          
+                      :WS-MA-CUID                                               
+                AND                                                             
+                      ICSMABSR.LIGHTGATE_MASTER.DATE_UPLOADED =                 
+                      :WS-MA-DATE-UPLOADED                                      
+                AND                                                             
+                      ICSMABSR.LIGHTGATE_MASTER.ACNA =                          
+                      :WS-MA-ACNA                                               
+                AND                                                             
+                      ICSMABSR.LIGHTGATE_MASTER.BAN =                           
+                      :WS-MA-BAN                                                
+                AND                                                             
+                      ICSMABSR.LIGHTGATE_MASTER.CIRCUIT =                       
+                      :WS-MA-CIRCUIT                                            
+                AND                                                             
+                      ICSMABSR.LIGHTGATE_MASTER.EXPIRATION_DATE =               
+                      :WS-MA-EXPIRATION-DATE                                    
+                AND                                                             
+                      ICSMABSR.LIGHTGATE_MASTER.OPTION_IND =                    
+                      :WS-MA-OPTION-IND                                         
+00362      END-EXEC.                                                            
+00363                                                                           
+00364      PERFORM C990-ERROR-CHECK.                                            
+00363                                                                           
+00364      IF SQLCODE = 0                                                       
+              DISPLAY 'STATUS UPDATED TO -I- FOR: ' WS-MA-RECORD                
+           END-IF.                                                              
+00530  EJECT                                                                    
+                                                                                
+00531 *****************************************************************         
+00532 *                                                               *         
+00533 *                   C980-FORMAT-CUR-TIME                        *         
+00534 *                                                               *         
+00535 *****************************************************************         
+00536                                                                           
+00537  C980-FORMAT-CUR-TIME.                                                    
+00538                                                                           
+00539      ACCEPT CUR-TIME FROM TIME.                                           
+                                                                                
+           MOVE CORRESPONDING CUR-TIME TO FORMAT-TIME.                          
+00503  EJECT                                                                    
+                                                                                
+00504 *****************************************************************         
+00505 *                                                               *         
+00506 *                   C990-ERROR-CHECK                            *         
+00507 *                                                               *         
+00508 *****************************************************************         
+00509                                                                           
+00510  C990-ERROR-CHECK.                                                        
+00511                                                                           
+00512      IF SQLCODE = 0 OR +100 OR -100                                       
+00513         NEXT SENTENCE                                                     
+00514      ELSE                                                                 
+              IF SQLCODE = -803 OR +2801 OR -2801                               
+                 DISPLAY 'DUPLICATE AUDIT RECORD: ' WS-AUDIT-RECORD             
+              END-IF                                                            
+                                                                                
+00515         MOVE SPACES TO ERROR-TXT                                          
+00516         CALL PPRTEXT USING SQL-RDTRTCON,                                  
+00517                            ERROR-CODE,                                    
+00518                            ERROR-MSG,                                     
+00519                            MAX-LENGTH                                     
+00520         MOVE ERROR-CODE TO OUT-CODE                                       
+00521         DISPLAY ' '                                                       
+00522         DISPLAY 'ERROR/WARNING DETECTED IN ', REQUEST-TYPE                
+00523         DISPLAY '   CODE: ', OUT-CODE                                     
+00524         DISPLAY '   MSG:  ', ERROR-TXT                                    
+                                                                                
+00525         MOVE +3501 TO RETURN-CODE                                         
+                                                                                
+00229         CLOSE IN-USOCCIRC-FILE                                            
+00229               IN-ACTVMAST-FILE                                            
+00229               IN-LIABMAST-FILE                                            
+00230               OUT-EXPCIRC-FILE                                            
+00230               OUT-NOMATCH-FILE                                            
+00230               OUT-CREDITS-FILE                                            
+00528         GOBACK                                                            
+00529      END-IF.                                                              
+00503  EJECT                                                                    
+                                                                                
+00531 *****************************************************************         
+00532 *                                                               *         
+00533 *                   C999-USER-ABEND                             *         
+00534 *                                                               *         
+00535 *****************************************************************         
+00536                                                                           
+00537  C999-USER-ABEND.                                                         
+00538                                                                           
+00229      CLOSE IN-USOCCIRC-FILE                                               
+00229            IN-ACTVMAST-FILE                                               
+00229            IN-LIABMAST-FILE                                               
+00230            OUT-EXPCIRC-FILE                                               
+00230            OUT-NOMATCH-FILE                                               
+00230            OUT-CREDITS-FILE.                                              
+00541                                                                           
+00542      MOVE USER-ABEND-CODE TO RETURN-CODE.                                 
+00543                                                                           
+00544      CALL SN01AAB USING USER-ABEND-CODE.                                  
+  

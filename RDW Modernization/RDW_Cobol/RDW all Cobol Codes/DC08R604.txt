@@ -1,0 +1,498 @@
+                                                                        12/06/17
+                                                                        DC08R604
+                                                                           LV031
+000100 IDENTIFICATION DIVISION.                                                 
+000200                                                                          
+000300 PROGRAM-ID.    DC08R604.                                                 
+000400                                                                          
+000500 INSTALLATION.  BELLSOUTH.                                                
+000600                                                                          
+000700 DATE-WRITTEN.  MAY 2009.                                                 
+000800                                                                          
+000900 DATE-COMPILED.                                                           
+001000                                                                          
+001100********************* N O T I C E ********************************        
+001200**    NOT FOR DISCLOSURE OUTSIDE ATT                            **        
+001300********************* N O T I C E ********************************        
+001400* OBJECTIVES:                                                             
+001500* ADD ACCOUNT CODE TO THE USOC DATA CREATED FROM CABS BDT/CSR             
+001600* THAT WILL BE SENT TO ECDW (UHV) APPLICATION.                            
+001700* (SEE THE -KEY FIELDS TO SEE FIELDS THAT WERE MATCHED)                   
+001800*                                                                         
+001900* THE MATCH KEY IS DIFFERENT BASED ON THE ACCOUNT TYPE SO                 
+002000* THE USOC FILE WAS SPLIT INTO 2 FILES THAT ARE SORTED BY THE             
+002100* KEY BASED ON THE ACCOUNT TYPE.                                          
+002200* 'A' AND 'S' ACCOUNTS MATCH BY ASG BUT NOT CIRCUIT OR LEG.               
+002300* 'C','D', AND 'N' ACCOUNTS MATCH BY CIRCUIT,LEG AND ASG.                 
+002400* THIS PROGRAM WILL BE RUN TWICE TO PROCESS EACH FILE RESULTING           
+002500* FROM THE SPLIT/DIFFERENT SORT KEY.                                      
+002600* THERE IS LOGIC TO SPACE OUT THE CIRCUIT AND LEG IF THE ACCOUNTS         
+002700* ARE 'A' OR 'S' ACCOUNT.                                                 
+002800* THE OUTPUT FILES ARE CONCATENATED BACK TOGETHER IN THE NEXT STEP.       
+002900*                                                                         
+003000* INPUT:  1. USOC FILE CREATED FROM CABS BDT/CSR USING THE CLONED         
+003100*            EDW ETL PROGRAMS. FILE WAS SPLIT AND SORTED                  
+003200*            BASED ON KEY FOR ACCOUNT TYPE                                
+003300*         2. ACCT CODE FILE. CREATED FROM CABS MRC FILE AND               
+003400*            SPLIT/SORTED BASED ON ACCOUNT TYPE                           
+003500*                                                                         
+003600* OUTPUT: USOC FILE WITH ACCT CODE VALUES                                 
+003700*                                                                         
+003800* BASED ON TESTING THERE IS A 98% MATCH RATE, THE USOC DATA               
+003900* DOESN'T FIND A MATCH IN THE MRC DATA DUE TO:                            
+004000*                                                                         
+004100* 'A', 'S' ACCTS:  THERE ARE A FEW ASG'S IN USOC FILE THAT HAVE '0'       
+004200*  AS THE FIRST POPULATED CHARACTER INSTEAD OF BLANK - THESE ASG'S        
+004300*  SORT IN DIFFERENT ORDER THAN THE MRC ASG'S CAUSING A NO MATCH.         
+004400*                                                                         
+004500*   ALL ACCTS:  CIRCUITS ON MRC FILE THAT HAVE                            
+004600*   EXCHANGE CODE BEGINNING WITH ' ' OR '5' ARE THE ONLY                  
+004700*   ONES INCLUDED IN THE MRC FILE.  SOME RECORDS IN THE USOC              
+004800*   FILE DON'T FIND A MATCH CAUSE OF THE RECORDS THAT WERE                
+004900*   DROPPED FROM THE MRC FILE.                                            
+005000******************************************************************        
+005100* REVISIONS:                                                     *        
+005200*                                                                *        
+005300* 05/2009 CDS - INITIAL IMPLEMENTATION                                    
+005400* THIS PGM IS CLONED FROM DC08J107, CHANGES WERE ADDED TO        *        
+005500* REFORMAT THE CIRCUIT LOCATION IN MRC SO IT CAN BE MATCHED TO   *        
+005600* THE CIRCUIT LEG IN USOC FILE AND TO USE THE JURISDICTION       *        
+005700* FIELD TO DETERMINE WHICH ACCOUNT CODE TO ADD TO THE RECORD     *        
+005800* (NTR, NTRA OR LOCAL).                                          *        
+005900* ALSO, ASG WAS ADDED TO THE SORT KEY AND LOGIC ADDED            *        
+006000* BASED ON THE KEY REQUIRED FOR EACH ACCOUNT TYPE.                        
+006100*                                                                *        
+006200* 6/22/09 CDS - ABEND IN SITE T DUE TO INFINITE LOOP - FIX CODE  *        
+006300* THAT IS PROCESSING USOC RECORDS AFTER ACC/MRC EOF (THE READ    *        
+006400* WAS OMITTED FROM LOOP THAT WROTE REMAINING USOC RECS).         *        
+006500*                                                                *        
+006600* 7/25/09 CDS - ADD LOGIC WHEN POPULATING THE KEYS TO NOT USE    *        
+006700* THE CIRCUIT/LEG IN THE KEY FOR 'A' AND 'S' ACCTS.                       
+006800* (BECAUSE THE VALUES FOR CIRCUIT IN THE MRC FILE DON'T MATCH THE         
+006900* VALUES FOR CIRCUIT IN THE USOC FILE).                                   
+007000* SEE COMMENTS UNDER OBJECTIVES FOR MORE DETAIL.                 *        
+007100*                                                                *        
+007200* 08/21/2009 CDS - REMOVED ABEND IF FILE IS EMPTY                *        
+007300*  (NOT SURE IT WOULD HAPPEN FOR THIS FILE BUT IT DID FOR        *        
+007400*  OCC FILE FOR A AND S ACCTS)                                            
+007100*                                                                *        
+007200* 09/25/2017 PID 296577B ECDW BY PR582K                          *        
+007300*  RECOMPILED DUE TO CHANGES IN COPYBOOK DC08R61F                *        
+007500******************************************************************        
+007600                                                                          
+007700 ENVIRONMENT DIVISION.                                                    
+007800                                                                          
+007900 CONFIGURATION SECTION.                                                   
+008000                                                                          
+008100 OBJECT-COMPUTER. IBM-370.                                                
+008200                                                                          
+008300 INPUT-OUTPUT SECTION.                                                    
+008400                                                                          
+008500 FILE-CONTROL.                                                            
+008600                                                                          
+008700     SELECT I-USOC-FILE     ASSIGN TO  INUSOC.                            
+008800     SELECT I-MRC-AC-FILE   ASSIGN TO  INACCT.                            
+008900     SELECT O-USOC-FILE     ASSIGN TO  OUTUSOC.                           
+009000                                                                          
+009100 EJECT                                                                    
+009200 DATA DIVISION.                                                           
+009300                                                                          
+009400 FILE SECTION.                                                            
+009500                                                                          
+009600***************                                                           
+009700* INPUT FILES *                                                           
+009800***************                                                           
+009900                                                                          
+010000*USOC FILE                                                                
+010100 FD  I-USOC-FILE                                                          
+010200     LABEL RECORDS ARE STANDARD                                           
+010300     RECORDING MODE IS F                                                  
+010400     DATA RECORD IS I-USOC-REC.                                           
+010500                                                                          
+010600 01  I-USOC-REC                  PIC X(700).                              
+010700                                                                          
+010800*ACCT CODE FILE (MRC)                                                     
+010900 FD  I-MRC-AC-FILE                                                        
+011000     LABEL RECORDS ARE STANDARD                                           
+011100     RECORDING MODE IS F                                                  
+011200     DATA RECORD IS I-ACCTCODE-REC.                                       
+011300                                                                          
+011400 01  I-ACCTCODE-REC              PIC X(97).                               
+011500                                                                          
+011600****************                                                          
+011700* OUTPUT FILES *                                                          
+011800****************                                                          
+011900                                                                          
+012000*USOC FILE                                                                
+012100 FD  O-USOC-FILE                                                          
+012200     RECORDING MODE IS F                                                  
+012300     LABEL RECORDS ARE STANDARD                                           
+012400     BLOCK CONTAINS 0 RECORDS                                             
+012500     DATA RECORD IS O-USOC-REC.                                           
+012600                                                                          
+012700 01  O-USOC-REC                  PIC X(700).                              
+012800                                                                          
+012900 EJECT                                                                    
+013000 WORKING-STORAGE SECTION.                                                 
+013100 01  FILLER                             PIC X(40) VALUE                   
+013200     'WORKING STORAGE FOR DC08R604 BEGINS HERE'.                          
+013300**************************************************************            
+013400***              INPUT RECORD - ACCT CODE FILE             ***            
+013500**************************************************************            
+013600 01  MRC-AC-RECORD.                                                       
+013700     05  MRC-AC-BILL-DATE         PIC X(8).                       01      
+013800     05  MRC-AC-BAN               PIC X(10).                      09      
+013900     05  MRC-AC-CIRCUIT           PIC X(45).                      19      
+014000     05  MRC-AC-CIRCUIT-LOC       PIC X(9).                       64      
+014100     05  MRC-AC-ASG               PIC X(6).                       73      
+014200     05  MRC-AC-CLASS-OF-SERVICE  PIC X(5).                       79      
+014300     05  MRC-AC-USOC              PIC X(5).                       84      
+014400     05  MRC-AC-INTERSTATE-AC-CODE PIC X(3).                      89      
+014500     05  MRC-AC-INTRASTATE-AC-CODE PIC X(3).                      92      
+014600     05  MRC-AC-LOCAL-AC-CODE     PIC X(3).                       95      
+014700                                                                          
+014800**************************************************************            
+014900***              INPUT RECORD - USOC FILE                  ***            
+015000**************************************************************            
+015100     COPY DC08R61F REPLACING 'XXX' BY IN-.                                
+015200                                                                          
+015300**************************************************************            
+015400***             OUTPUT RECORD - USOC FILE                  ***            
+015500**************************************************************            
+015600     COPY DC08R61F REPLACING 'XXX' BY OUT-.                               
+015700                                                                          
+015800**************************************************************            
+015900***                  WORK AREAS                            ***            
+016000**************************************************************            
+016100                                                                          
+016200 01  WS-USOC-EOF-IND                     PIC X(1)  VALUE 'N'.             
+016300     88  WS-USOC-EOF                               VALUE 'Y'.             
+016400 01  WS-MRC-AC-EOF-IND                   PIC X(1)  VALUE 'N'.             
+016500     88  WS-MRC-AC-EOF                             VALUE 'Y'.             
+016600                                                                          
+016700 01  WS-USOC-RECS-READ            PIC 9(9)  VALUE ZERO.                   
+016800 01  WS-MRC-AC-RECS-READ          PIC 9(9)  VALUE ZERO.                   
+016900 01  WS-USOC-RECS-MATCHED         PIC 9(9)  VALUE ZERO.                   
+017000 01  WS-USOC-RECS-WRITTEN         PIC 9(9)  VALUE ZERO.                   
+017100                                                                          
+017200 01  WS-USOC-KEY.                                                         
+017300     05  WS-USOC-KEY-BILL-DATE    PIC X(8).                       1       
+017400     05  WS-USOC-KEY-BAN          PIC X(10).                      9       
+017500     05  WS-USOC-KEY-CIRCUIT      PIC X(45).                      19      
+017600     05  WS-USOC-KEY-CIRCUIT-LEG  PIC X(3).                       64      
+017700     05  WS-USOC-KEY-ASG          PIC X(6).                       67      
+017800     05  WS-USOC-KEY-COS          PIC X(5).                       73      
+017900     05  WS-USOC-KEY-USOC         PIC X(5).                       78      
+018000                                                                          
+018100 01  WS-MRC-AC-KEY.                                                       
+018200     05  WS-MRC-AC-KEY-BILL-DATE  PIC X(8).                               
+018300     05  WS-MRC-AC-KEY-BAN        PIC X(10).                              
+018400     05  WS-MRC-AC-KEY-CIRCUIT    PIC X(45).                              
+018500     05  WS-MRC-AC-KEY-CIRCUIT-LEG PIC X(3).                              
+018600     05  WS-MRC-AC-KEY-ASG        PIC X(6).                               
+018700     05  WS-MRC-AC-KEY-COS        PIC X(5).                               
+018800     05  WS-MRC-AC-KEY-USOC       PIC X(5).                               
+018900                                                                          
+019000**************************************************************            
+019100***                  PROCESSING DATA                       ***            
+019200**************************************************************            
+019300*01  SN01APD                    PIC X(8)  VALUE 'SN01APD '.               
+019400*01  SN01APD-AREA.                                                        
+019500*    COPY SN01APD.                                                        
+019600                                                                          
+019700*------ABEND-------                                                       
+019800 01  CALL-ABEND-FIELDS.                                                   
+019900     05 SN01AAB             PIC X(8) VALUE 'SN01AAB '.                    
+020000***  05 ABEND-CODE-901      PIC S9(9) COMP SYNC VALUE +901.               
+020100***  05 ABEND-CODE-902      PIC S9(9) COMP SYNC VALUE +902.               
+020200     05 ABEND-CODE-903      PIC S9(9) COMP SYNC VALUE +903.               
+020300 EJECT                                                                    
+020400 PROCEDURE DIVISION.                                                      
+020500                                                                          
+020600******************************************************************        
+020700***                0000-MAIN                                   ***        
+020800******************************************************************        
+020900 0000-MAIN.                                                               
+021000                                                                          
+021100     DISPLAY 'PROGRAM DC08R604 - ADD MRC ACCT CODE TO USOC DATA'          
+021200             ' - LAST CHANGED 07/2009'.                                   
+021300                                                                          
+021400     PERFORM 1000-OPEN-PROCESSING.                                        
+021500     PERFORM 1500-READ-MRC-AC-CD-AND-KEY.                                 
+021600     PERFORM 1600-GET-NEXT-USOC-AND-KEY.                                  
+021700                                                                          
+021800     PERFORM 1700-VALIDATE-FILES                                          
+021900                                                                          
+022000     PERFORM 2000-ADD-ACCTCODES-LOOP                                      
+022100         UNTIL WS-USOC-EOF OR WS-MRC-AC-EOF.                              
+022200                                                                          
+022300     IF WS-MRC-AC-EOF                                                     
+022400*++     DISPLAY 'MRC EOF - WRITE REMAINING USOC RECS'                     
+022500        PERFORM 2300-WRITE-REMAING-USOC-RECS                              
+022600           UNTIL WS-USOC-EOF                                              
+022700     END-IF.                                                              
+022800                                                                          
+022900     PERFORM 9000-CLOSE-PROCESSING.                                       
+023000                                                                          
+023100     GOBACK.                                                              
+023200                                                                          
+023300******************************************************************        
+023400***                1000-OPEN-PROCESSING                        ***        
+023500******************************************************************        
+023600 1000-OPEN-PROCESSING.                                                    
+023700                                                                          
+023800     OPEN INPUT  I-MRC-AC-FILE.                                           
+023900     OPEN INPUT  I-USOC-FILE.                                             
+024000     OPEN OUTPUT O-USOC-FILE.                                             
+024100                                                                          
+024200******************************************************************        
+024300***                   1500-READ-MRC-AC-CD-AND-KEY              ***        
+024400******************************************************************        
+024500 1500-READ-MRC-AC-CD-AND-KEY.                                             
+024600                                                                          
+024700     READ I-MRC-AC-FILE                                                   
+024800        INTO MRC-AC-RECORD                                                
+024900            AT END                                                        
+025000               MOVE 'Y' TO WS-MRC-AC-EOF-IND.                             
+025100                                                                          
+025200     IF NOT WS-MRC-AC-EOF                                                 
+025300         ADD  +1                  TO WS-MRC-AC-RECS-READ                  
+025400                                                                          
+025500         INITIALIZE WS-MRC-AC-KEY                                         
+025600                                                                          
+025700         MOVE MRC-AC-BILL-DATE    TO WS-MRC-AC-KEY-BILL-DATE              
+025800         MOVE MRC-AC-BAN          TO WS-MRC-AC-KEY-BAN                    
+025900                                                                          
+026000*------- DON'T USE CIRCUIT OR LEG IN KEY IF 'A' OR 'S' ACCOUNT.           
+026100*------- MODIFY CIRC LOC IN MRC DATA TO MATCH CIRC LEG FORMAT             
+026200*------- IN USOC DATA (GET LAST 3 CHARS AND CHANGE ZEROS TO               
+026300*------- SPACES)                                                          
+026400*------- (THIS MAY HAVE NEEDED TO BE DONE BEFORE THE SORT BUT THE         
+026500*------- SORT SHOULD MATCH THE USOC DATA ANYWAY                           
+026600*------- CAUSE THE LOC IS SORTED AFTER THE CIRCUIT                        
+026700*------- AND WOULD SORT IN THE SAME ORDER BEFORE OR AFTER THE REFORMAT)   
+026800                                                                          
+026900         IF WS-MRC-AC-KEY-BAN(4:1) = 'A' OR 'S'                           
+027000            MOVE SPACES              TO WS-MRC-AC-KEY-CIRCUIT             
+027100            MOVE SPACES              TO WS-MRC-AC-KEY-CIRCUIT-LEG         
+027200         ELSE                                                             
+027300            MOVE MRC-AC-CIRCUIT      TO WS-MRC-AC-KEY-CIRCUIT             
+027400            MOVE MRC-AC-CIRCUIT-LOC(7:3) TO                               
+027500                                        WS-MRC-AC-KEY-CIRCUIT-LEG         
+027600            INSPECT WS-MRC-AC-KEY-CIRCUIT-LEG                             
+027700                                        REPLACING ALL "0" BY " "          
+027800         END-IF                                                           
+027900                                                                          
+028000                                                                          
+028100*------  NOTE-THE USOC-ASG IN THE USOC-KEY WILL BE REFORMATTED TO         
+028200*------  MATCH THE FORMAT OF THE MRC ASG (USOC-ASG HAS LEADING BLANKS     
+028300*------  ON MOST RECS BUT MRC-ASG HAS LEADING ZEROS).                     
+028400*------  I COULDN'T REFORMAT THE MRC-ASG CAUSE SOMETIMES                  
+028500*------  THE USOC ASG HAS LEADING ZEROS AND SOMETIMES IT DOESN'T SO       
+028600*------  IT'S IMPOSSIBLE TO KNOW HOW TO REFORMAT THE MRC-ASG.             
+028700                                                                          
+028800         MOVE MRC-AC-ASG            TO WS-MRC-AC-KEY-ASG                  
+028900                                                                          
+029000         MOVE MRC-AC-CLASS-OF-SERVICE TO WS-MRC-AC-KEY-COS                
+029100         MOVE MRC-AC-USOC         TO WS-MRC-AC-KEY-USOC                   
+029200*++      DISPLAY 'AC READ=' WS-MRC-AC-KEY                                 
+029300                                                                          
+029400     END-IF.                                                              
+029500                                                                          
+029600******************************************************************        
+029700***                   1600-GET-NEXT-USOC-AND-KEY               ***        
+029800******************************************************************        
+029900 1600-GET-NEXT-USOC-AND-KEY.                                              
+030000                                                                          
+030100     READ I-USOC-FILE                                                     
+030200        INTO IN-T81103-ACCESS-USOC                                        
+030300            AT END                                                        
+030400               MOVE 'Y' TO WS-USOC-EOF-IND.                               
+030500                                                                          
+030600     IF NOT WS-USOC-EOF                                                   
+030700         ADD  +1                       TO WS-USOC-RECS-READ               
+030800                                                                          
+030900         INITIALIZE WS-USOC-KEY                                           
+031000                                                                          
+031100         MOVE CABS-BILL-DATE OF IN-T81103-ACCESS-USOC                     
+031200                                       TO WS-USOC-KEY-BILL-DATE           
+031300         MOVE BAN OF IN-T81103-ACCESS-USOC                                
+031400                                       TO WS-USOC-KEY-BAN                 
+031500                                                                          
+031600*------- DON'T USE CIRCUIT OR LEG IN KEY IF 'A' OR 'S' ACCOUNT            
+031700         IF WS-USOC-KEY-BAN(4:1) = 'A' OR 'S'                             
+031800            MOVE SPACES TO WS-USOC-KEY-CIRCUIT                            
+031900            MOVE SPACES TO WS-USOC-KEY-CIRCUIT-LEG                        
+032000         ELSE                                                             
+032100            MOVE CIRCUIT-NUMBER OF IN-T81103-ACCESS-USOC                  
+032200                                       TO WS-USOC-KEY-CIRCUIT             
+032300            MOVE CIRCUIT-LEG OF IN-T81103-ACCESS-USOC                     
+032400                                       TO WS-USOC-KEY-CIRCUIT-LEG         
+032500         END-IF                                                           
+032600                                                                          
+032700*--------CHANGE FORMAT OF ASG IN USOC TO MATCH FORMAT                     
+032800*--------OF ASG IN MRC/ACCT CODE FILE BY REPLACING SPACES WITH 0.         
+032900*--------THE USOC ASG IS RIGHT JUST. WITH BLANKS AT BEGINNING BUT         
+033000*--------THE MRC ASG IS PADDED WITH ZEROES. I HAD TO CHANGE THE USOC      
+033100*--------ASG AS OPPOSED TO THE MRC ASG CAUSE SOMETIMES THE USOC ASG       
+033200*--------IS PADDED WITH 0 INSTEAD OF SPACES                               
+033300*--------SO IT WOULD BE IMPOSSIBLE TO KNOW HOW TO FORMAT THE MRC ASG      
+033400*--------TO MATCH THE USOC ASG.                                           
+033500*--------IF USOC ASG IS ALL SPACES THEN LEAVE IT ALL SPACES.              
+033600*--------BE SURE THAT THE ORIGINAL FORMAT OF THE USOC-ASG GOING TO THE    
+033700*--------OUTPUT RECORD DOESN'T CHANGES (CHGING THE KEY IS OK).            
+033800                                                                          
+033900         MOVE ASG         OF IN-T81103-ACCESS-USOC                        
+034000                                       TO WS-USOC-KEY-ASG                 
+034100         IF WS-USOC-KEY-ASG NOT = SPACES                                  
+034200             INSPECT WS-USOC-KEY-ASG                                      
+034300                          REPLACING ALL " " BY "0"                        
+034400         END-IF                                                           
+034500                                                                          
+034600         MOVE CLASS-OF-SERVICE OF IN-T81103-ACCESS-USOC                   
+034700                                       TO WS-USOC-KEY-COS                 
+034800         MOVE USOC OF IN-T81103-ACCESS-USOC                               
+034900                                       TO WS-USOC-KEY-USOC                
+035000*++      DISPLAY ' '                                                      
+035100*++      DISPLAY 'US READ=' WS-USOC-KEY                                   
+035200     END-IF.                                                              
+035300                                                                          
+035400******************************************************************        
+035500******************************************************************        
+035600 1700-VALIDATE-FILES.                                                     
+035700                                                                          
+035800     DISPLAY ' '                                                          
+035900     DISPLAY 'USOC BILL DATE = '                                          
+036000          CABS-BILL-DATE OF IN-T81103-ACCESS-USOC                         
+036100     DISPLAY 'MRC  BILL DATE = ' MRC-AC-BILL-DATE                         
+036200     DISPLAY ' '                                                          
+036300                                                                          
+036400     IF WS-USOC-EOF-IND = 'Y'                                             
+036500        DISPLAY '!----------------------------------------------!'        
+036600        DISPLAY '! PROGRAM DC08R604 - (OK)        '                       
+036700        DISPLAY '! NO RECORDS IN USOC FILE        '                       
+036800        DISPLAY '!----------------------------------------------!'        
+036900*!!!!!  CALL SN01AAB USING ABEND-CODE-901  !!DON'T ABEND 20090821         
+037000     END-IF                                                               
+037100                                                                          
+037200     IF WS-MRC-AC-EOF-IND = 'Y'                                           
+037300        DISPLAY '!----------------------------------------------!'        
+037400        DISPLAY '! PROGRAM DC08R604 - (OK)        '                       
+037500        DISPLAY '! NO RECORDS IN ACCT/MRC FILE    '                       
+037600        DISPLAY '!----------------------------------------------!'        
+037700*!!!!   CALL SN01AAB USING ABEND-CODE-902  !!! DON'T ABEND 20090821       
+037800     END-IF                                                               
+037900                                                                          
+038000     IF WS-USOC-EOF-IND = 'N'                                             
+038100        AND WS-MRC-AC-EOF-IND = 'N'                                       
+038200        AND CABS-BILL-DATE OF IN-T81103-ACCESS-USOC NOT =                 
+038300                                              MRC-AC-BILL-DATE            
+038400        DISPLAY '!----------------------------------------------!'        
+038500        DISPLAY '! PROGRAM DC08R604 - ABEND 903   '                       
+038600        DISPLAY '! USOC BILL PERIOD NOT = ACCT/MRC BILL PERIOD '          
+038700        DISPLAY '!----------------------------------------------!'        
+038800        CALL SN01AAB USING ABEND-CODE-903                                 
+038900     END-IF                                                               
+039000     CONTINUE.                                                            
+039100                                                                          
+039200******************************************************************        
+039300***                   2000-ADD-ACCTCODES-LOOP                  ***        
+039400******************************************************************        
+039500 2000-ADD-ACCTCODES-LOOP.                                                 
+039600                                                                          
+039700     EVALUATE TRUE                                                        
+039800                                                                          
+039900         WHEN ( WS-MRC-AC-KEY = WS-USOC-KEY )                             
+040000*++           DISPLAY '***MATCH FOUND***'                                 
+040100              PERFORM 2100-WRITE-OUT-REC-MATCH                            
+040200              PERFORM 1600-GET-NEXT-USOC-AND-KEY                          
+040300                                                                          
+040400         WHEN ( WS-MRC-AC-KEY > WS-USOC-KEY )                             
+040500*++           DISPLAY '---NO MATCH---'                                    
+040600              PERFORM 2200-WRITE-OUT-REC-NO-MATCH                         
+040700              PERFORM 1600-GET-NEXT-USOC-AND-KEY                          
+040800                                                                          
+040900         WHEN ( WS-MRC-AC-KEY < WS-USOC-KEY )                             
+041000*++           DISPLAY 'ACCT KEY < USOC KEY'                               
+041100              PERFORM 1500-READ-MRC-AC-CD-AND-KEY                         
+041200     END-EVALUATE.                                                        
+041300                                                                          
+041400******************************************************************        
+041500***  CALLED IF A MATCH WAS FOUND IN THE MRC ACCOUNT CODE FILE. ***        
+041600*    POPULATE THE REVENUE-CODE IN USOC FILE BASED ON THE                  
+041700*   JUSISDICTION INDICATOR THEN WRITE THE USOC RECORD                     
+041800******************************************************************        
+041900 2100-WRITE-OUT-REC-MATCH.                                                
+042000                                                                          
+042100      ADD  +1                TO WS-USOC-RECS-MATCHED                      
+042200                                                                          
+042300     INITIALIZE OUT-T81103-ACCESS-USOC                                    
+042400     MOVE IN-T81103-ACCESS-USOC TO OUT-T81103-ACCESS-USOC                 
+042500                                                                          
+042600     EVALUATE JURISDICTION OF OUT-T81103-ACCESS-USOC                      
+042700*      -------- INTERSTATE JURISDICTION---                                
+042800       WHEN 'R'                                                           
+042900         MOVE  MRC-AC-INTERSTATE-AC-CODE                                  
+043000                      TO REVENUE-CODE OF OUT-T81103-ACCESS-USOC           
+043100*      -------- INTRASTATE JURISDICTION---                                
+043200       WHEN 'A'                                                           
+043300         MOVE  MRC-AC-INTRASTATE-AC-CODE                                  
+043400                      TO REVENUE-CODE OF OUT-T81103-ACCESS-USOC           
+043500*      -------- LOCAL JURISDICTION---                                     
+043600       WHEN 'W'                                                           
+043700         MOVE  MRC-AC-LOCAL-AC-CODE                                       
+043800                      TO REVENUE-CODE OF OUT-T81103-ACCESS-USOC           
+043900*      -------- UNKNOWN JURISDICTION---                                   
+044000       WHEN 'U'                                                           
+044100         MOVE  ' '                                                        
+044200                      TO REVENUE-CODE OF OUT-T81103-ACCESS-USOC           
+044300       WHEN OTHER                                                         
+044400         MOVE  ' '                                                        
+044500                      TO REVENUE-CODE OF OUT-T81103-ACCESS-USOC           
+044600     END-EVALUATE.                                                        
+044700                                                                          
+044800                                                                          
+044900     WRITE O-USOC-REC FROM OUT-T81103-ACCESS-USOC                         
+045000     ADD  +1            TO  WS-USOC-RECS-WRITTEN.                         
+045100                                                                          
+045200******************************************************************        
+045300*  CALLED IF NO MATCH WAS FOUND IN THE MRC ACCOUNT CODE FILE.             
+045400*  POPULATE THE REVENUE-CODE IN USOC FILE WITH A SPACE                    
+045500*  THEN WRITE USOC RECORD.                                                
+045600*  (NEED A SPACE BECAUSE THE ACCOUNT CODE IN USOC FILE (COL 156)          
+045700*  IS POPULATED IN DC08R602 FROM COL 312 OF 401510 REC                    
+045800*  BUT THIS IS A RESERVED AREA IN SE ACCORDING TO TERESA CASTLE           
+045900*  IN 5/8/09 EMAIL AND DOES NOT CONTAIN THE ACCOUNT CODE).                
+046000******************************************************************        
+046100 2200-WRITE-OUT-REC-NO-MATCH.                                             
+046200                                                                          
+046300     INITIALIZE OUT-T81103-ACCESS-USOC                                    
+046400     MOVE IN-T81103-ACCESS-USOC TO OUT-T81103-ACCESS-USOC                 
+046500                                                                          
+046600     MOVE ' '  TO REVENUE-CODE OF OUT-T81103-ACCESS-USOC                  
+046700                                                                          
+046800     WRITE O-USOC-REC FROM OUT-T81103-ACCESS-USOC                         
+046900     ADD  +1            TO  WS-USOC-RECS-WRITTEN.                         
+047000                                                                          
+047100******************************************************************        
+047200***     WRITE REMAING USOC RECS AFTER MRC/ACCT EOF             ***        
+047300******************************************************************        
+047400 2300-WRITE-REMAING-USOC-RECS.                                            
+047500     PERFORM 2200-WRITE-OUT-REC-NO-MATCH.                                 
+047600     PERFORM 1600-GET-NEXT-USOC-AND-KEY.                                  
+047700                                                                          
+047800******************************************************************        
+047900***                9000-CLOSE-PROCESSING                       ***        
+048000******************************************************************        
+048100 9000-CLOSE-PROCESSING.                                                   
+048200                                                                          
+048300     DISPLAY ' '                                                          
+048400     DISPLAY 'ACCT CODE RECORDS READ:  ' WS-MRC-AC-RECS-READ.             
+048500     DISPLAY 'USOC RECORDS READ:       ' WS-USOC-RECS-READ.               
+048600     DISPLAY 'USOC RECORDS MATCHED:    ' WS-USOC-RECS-MATCHED.            
+048700     DISPLAY 'USOC RECORDS WRITTEN:    ' WS-USOC-RECS-WRITTEN.            
+048800                                                                          
+048900     CLOSE I-MRC-AC-FILE.                                                 
+049000     CLOSE I-USOC-FILE.                                                   
+049100     CLOSE O-USOC-FILE.                                                   
+  

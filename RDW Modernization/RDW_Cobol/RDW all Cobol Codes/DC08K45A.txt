@@ -1,0 +1,513 @@
+                                                                        10/11/05
+                                                                        DC08K45A
+                                                                           LV002
+000100 IDENTIFICATION DIVISION.                                                 
+000200 PROGRAM-ID.  DC08K45A.                                                   
+000300*****************************************************************         
+000421*                                                               *         
+001490*                                                               *         
+001500*****************************************************************         
+001600 AUTHOR.        CARLA SIMPSON.                                            
+001700 DATE-WRITTEN.  OCT 11, 2005.                                             
+001800 DATE-COMPILED.                                                           
+001900 ENVIRONMENT DIVISION.                                                    
+002000                                                                          
+002100 CONFIGURATION SECTION.                                                   
+002200                                                                          
+002300 SOURCE-COMPUTER. IBM-370.                                                
+002400 OBJECT-COMPUTER. IBM-370.                                                
+002500                                                                          
+002600 INPUT-OUTPUT SECTION.                                                    
+002700 FILE-CONTROL.                                                            
+002800*------THIS FILE CONTAINS THE LIST OF AMA FILES THAT                      
+002900*------WILL BE DYNAMICALLY ALLOCATED IN THIS PGM                          
+003000*------(THE LIST WAS CREATED IN JOB DC08K42)                              
+003100     SELECT IN-DSET-LIST        ASSIGN TO  DSETLIST.                      
+003110                                                                          
+003200*------ THE IN-AMA FILE IS DYNAMICALLY ALLOCATED---                       
+003300*------ (WILL BE GDGS ALLOCATED/DEALLOCATED ONE FILE AT A TIME            
+003400     SELECT IN-AMA              ASSIGN TO  AMAIN.                         
+004000     EJECT                                                                
+004100 DATA DIVISION.                                                           
+004200 FILE SECTION.                                                            
+004300                                                                          
+004310*----LIST OF UCM DATASETS/VOLSERS, CREATE DATE IS--------                 
+004320*----ADDED IN THIS PROGRAM                                                
+004400 FD  IN-DSET-LIST                                                         
+004500     LABEL RECORDS ARE STANDARD                                           
+004600     RECORDING MODE IS F                                                  
+004700     DATA RECORD IS IN-DSET-LIST-REC.                                     
+004800                                                                          
+004900 01  IN-DSET-LIST-REC.                                                    
+004910     05 IN-DSET-NAME             PIC X(27).                               
+004911     05 FILLER                   PIC X(1).                                
+004920     05 IN-DSET-CREATE-DATE      PIC X(5).                                
+004921     05 FILLER                   PIC X(1).                                
+004930     05 IN-DSET-VOLSER           PIC X(6).                                
+005000                                                                          
+005100*----------------------------------------------------------------         
+005200* THIS IS THE USAGE TAPES CONNECT DIRECTED FROM UCM APP.                  
+005300* THIS FILE WILL BE DYNAMICALLY ALLOCATED,                                
+005310* IF THIS FILE HAS BEEN SUCCESSFULLY LOADED (IT IS IN THE                 
+005400* AMA_AUDIT TABLE) IT WILL BE UNCATALOGED IN THIS PROGRAM.                
+005800*----------------------------------------------------------------         
+005900 FD  IN-AMA                                                               
+006000     BLOCK CONTAINS 0 RECORDS                                             
+006100     RECORD VARYING FROM 1 TO 30712 CHARACTERS                            
+006200     LABEL RECORDS ARE STANDARD                                           
+006300     RECORDING MODE IS V.                                                 
+006400                                                                          
+006500 01  IN-AMA-REC-UNDF.                                                     
+006600     05  IN-AMA-REC-UNDF-DET               PIC X(500).                    
+006700                                                                          
+130900 WORKING-STORAGE SECTION.                                                 
+139200                                                                          
+139300*************WORKING STORAGE STUFF****************                        
+139301                                                                          
+139310*---- THE DSET ID IS THE DATASET NAME,CREATE DT AND VOLSER BECAUSE        
+139320*---- DUPLICATE DATASET NAMES CAN BE SENT UNDER CERTAIN CONDITIONS:       
+139330*---- 1. RESENDS - COULD HAVE DATA NOT ON ORIG SEND?                      
+139340*---- 2. IF DATA IS POLLED FROM A BACKUP COLLECTION PLATFORM              
+139350*---- 3. THE GDG REACHES G9999V00 AND IS RESET TO G0001V00                
+139351*---- THE DSET NAME AND VOLSER CAME FROM THE DATASET LIST FILE.           
+139352*---- THE CREATE DATE IS POPULATED IN THIS PROGRAM (BECAUSE THE           
+139353*---- THE SPECIFIC G00 HAS TO BE ALLOCATED TO A DD TO USE THE             
+139354*---- SUBROURINE TO GET THE DSET CREATE DATE).                            
+139360 01  WS-UCM-DATASET-ID.                                                   
+139370     05  WS-UCM-DATASET-NAME              PIC X(27).                      
+139380     05  FILLER                           PIC X(1) VALUE '-'.             
+139381     05  WS-UCM-DATASET-CREATE-DT         PIC X(5).                       
+139382     05  FILLER                           PIC X(1) VALUE '-'.             
+139390     05  WS-UCM-DATASET-VOLSER            PIC X(6).                       
+139393 01  WS-UCM-DSET-ID-TDATA-FORMAT                                          
+139394               REDEFINES WS-UCM-DATASET-ID PIC X(40).                     
+139395                                                                          
+139396*---- FOR DISPLAYS, WILL BE SET TO KEPT, NOT FOUND OR UNCATALOGGED        
+139397 01  WS-DATASET-STATUS                PIC X(20) VALUE SPACES.             
+139398                                                                          
+139399 01  WS-AUDIT-TBL-DATASET-ID          PIC X(40).                          
+139400 01  DSET-IN-AUDIT-TBL                PIC X(1).                           
+139610                                                                          
+139620 01  WS-SYSTEM-JULIAN-DATE.                                               
+139630     05 WS-SYSTEM-DATE-YY              PIC 9(2).                          
+139640     05 WS-SYSTEM-JULIAN-DAY           PIC 9(3).                          
+139700                                                                          
+140101 01  WS-SYSTEM-DATE.                                                      
+140102     05 WS-SYSTEM-DATE-YYY             PIC 9(3).                          
+140103     05 WS-SYSTEM-DATE-Y               PIC 9(1).                          
+140104     05 WS-SYSTEM-DATE-MMDD            PIC 9(4).                          
+140400                                                                          
+149300 01  INDICATORS.                                                          
+149400     05  IN-DSET-LIST-EOF-IND          PIC X(01) VALUE 'N'.               
+149500         88  IN-DSET-LIST-EOF          VALUE 'Y'.                         
+149800                                                                          
+149900 01  COUNTERS.                                                            
+150100     05  DSET-LIST-IN-RECS-READ        PIC 9(09) VALUE ZERO.              
+156100     05  PRINT-COUNTER                 PIC Z,ZZZ,ZZZ,ZZ9.                 
+156200                                                                          
+156500*****************************************************************         
+156600* ABEND FIELDS NEEDED FOR ABEND ROUTINE SN01AAB                           
+156700*****************************************************************         
+156800 01  CALL-ABEND-FIELDS.                                                   
+156900     05 SN01AAB             PIC X(8) VALUE 'SN01AAB '.                    
+157000     05 WS-ABEND-CODE       PIC S9(9) COMP SYNC.                          
+157300                                                                          
+159600                                                                          
+159700**************************************************************            
+159800***       DYNAMIC FILE ALLOCATION AREA                     ***            
+159900**************************************************************            
+160600                                                                          
+160700 01  SN01ADA               PIC X(8)  VALUE 'SN01ADA'.                     
+160800                                                                          
+160900 01  REQUEST-BLOCK.                                                       
+161000     COPY SN01ADA1.                                                       
+161100                                                                          
+161200 01  DSNAME-ALLOCATION-BLOCK.                                             
+161300     COPY SN01ADA2.                                                       
+161400                                                                          
+161500 01  DEALLOCATION-BLOCK.                                                  
+161600     COPY SN01ADA4.                                                       
+161601                                                                          
+161602 01  RETURN-CODE-DISPLAY           PIC 9(10) VALUE ZERO.                  
+161603 01  DSET-ALLOCATED-IND            PIC X(1).                              
+161610***************************************************************           
+161620* SUBROUTINE TO GET CREATE DATE OF DATASET.                   *           
+161630* DATE RETURNED IN JULIAN FORMAT: YYYYDDD                     *           
+161640***************************************************************           
+161650 01  SN01DCB                     PIC X(8)  VALUE 'SN01DCB'.               
+161660                                                                          
+161670 01  SN01DCB-PARAMETERS.                                                  
+161680     05  DSET-DDNAME             PIC X(8)  VALUE 'AMAIN'.                 
+161690     05  DSET-RECFM              PIC X.                                   
+161691     05  DSET-LRECL              PIC S9(4)  COMP.                         
+161692     05  DSET-BLKSIZE            PIC S9(4)  COMP.                         
+161693     05  DSET-CREATE-DATE        PIC X(7).                                
+161694     05  DSET-NAME               PIC X(44).                               
+161695                                                                          
+161710     EJECT                                                                
+161720*****************************************************************         
+161730*   TERADATA STUFF                                              *         
+161740*****************************************************************         
+161750*----------- THE TDP VAR IS SET AT LOGON BASED ON PARM                    
+161760*----------- SENT FROM PROC (TDP1 = PROD, TDP8 = TEST).                   
+161770 01  LOGON-STRING.                                                        
+161780     49  FILLER                 PIC S9(4) COMP                            
+161790                                               VALUE +12.                 
+161791     49  LOGON-STRING-TDP       PIC X(4) VALUE '    '.                    
+161792     49  LOGON-STRING-USERID    PIC X(8) VALUE '/ICSLOAD'.                
+161793                                                                          
+161794*---- SUBROUTINE TO POPULATE TDATA ERROR CODES FOR DISPLAY                
+161795 01  PPRTEXT                            PIC X(7)  VALUE                   
+161796                                                  'PPRTEXT'.              
+161797 01  ERROR-MSG.                                                           
+161798     49  FILLER                         PIC S9(4) COMP                    
+161799                                                  VALUE ZERO.             
+161800     49  ERROR-TXT                      PIC X(255)                        
+161801                                                  VALUE SPACES.           
+161802                                                                          
+161803 01  ERROR-CODE                         PIC S9(9) COMP                    
+161804                                                  VALUE ZERO.             
+161805 01  MAX-LENGTH                         PIC S9(4) COMP                    
+161806                                                  VALUE +255.             
+161807 01  OUT-CODE                           PIC -(15)9.                       
+161808 01  REQUEST-TYPE                       PIC X(16) VALUE SPACES.           
+161809                                                                          
+161810 01  SQLCODE-DISP                       PIC  ----9.                       
+161811 01  SQL-NULL-IND                       PIC  S9(4) COMP.                  
+161812 01  SQL-NULL-IND-DISP                  PIC  ----9.                       
+161813                                                                          
+161814 EJECT                                                                    
+161815     EXEC SQL  INCLUDE SQLCA  END-EXEC.                                   
+161816 EJECT                                                                    
+161817                                                                          
+161818 LINKAGE SECTION.                                                         
+161819*****************************************************************         
+161820*  THE TDATA TDP NUM WILL HAVE TO BE SENT FROM THE JCL SINCE              
+161821*  IT IS DIFF ON TEST AND PROD NIW. IT IS SENT AS 'TDPX'                  
+161822*  WHERE X IS THE TDP NUM.                                                
+161823*  DON'T USE THE FULL LOGON IN THE PARM (TDPX/ICSLOAD) CAUSE              
+161824*  IT CAUSES AN ERROR MSG, I THINK BECAUSE OF THE /                       
+161825*****************************************************************         
+161826 01  PARM.                                                                
+161827     05  PARM-LEN                         PIC S9(4) COMP.                 
+161828     05  PARM-TEXT.                                                       
+161829         10  TDATA-TDP                    PIC X(4).                       
+161830                                                                          
+161831                                                                          
+161832*****************************************************************         
+161840 PROCEDURE DIVISION USING PARM.                                           
+162000 0000-MAIN-CONTROL.                                                       
+162200*****************************************************************         
+162300     DISPLAY 'BEGIN PROGRAM DC08K45A'.                                    
+162310     DISPLAY 'PARM (TDATA TDP) = ' TDATA-TDP                              
+162311     ACCEPT WS-SYSTEM-DATE FROM DATE YYYYMMDD.                            
+162312     ACCEPT WS-SYSTEM-JULIAN-DATE FROM DAY.                               
+162313     DISPLAY 'SYSTEM DATE = ' WS-SYSTEM-DATE ' '                          
+162314            WS-SYSTEM-JULIAN-DATE.                                        
+162500                                                                          
+162600     PERFORM 1000-INITIALIZE.                                             
+162610     PERFORM 1100-TERADATA-LOGON.                                         
+162700     PERFORM 9050-READ-DSET-LIST-FILE.                                    
+162800     PERFORM 2000-DSET-LIST-LOOP                                          
+162900                      UNTIL IN-DSET-LIST-EOF.                             
+163500                                                                          
+163510     PERFORM 1200-TERADATA-LOGOFF.                                        
+163520     PERFORM 1300-CLOSE-FILES.                                            
+164200                                                                          
+164300     DISPLAY ' '.                                                         
+164400     DISPLAY 'END OF DC08K45A'.                                           
+164500     GOBACK.                                                              
+164600                                                                          
+164700     EJECT                                                                
+168000                                                                          
+168100*****************************************************************         
+168200 1000-INITIALIZE.                                                         
+168300*****************************************************************         
+168600                                                                          
+168700*---- THE AMA-IN FILE WILL BE DYNAMICALLY ALLOCATED/OPENED -------        
+168710*---- BASED ON DATASET LISTED IN IN-DSET-LIST              -------        
+168800     OPEN INPUT   IN-DSET-LIST.                                           
+169810                                                                          
+169820*****************************************************************         
+169830 1100-TERADATA-LOGON.                                                     
+169840*****************************************************************         
+169850**** MOVE 'TDP8/ICSLOAD'         TO WS-TDATA-LOGON-ID                     
+169860     MOVE TDATA-TDP OF PARM      TO LOGON-STRING-TDP                      
+169870     DISPLAY 'TDATA LOGON = '  LOGON-STRING                               
+169871     DISPLAY '  '.                                                        
+169880     MOVE 'LOGON' TO REQUEST-TYPE.                                        
+169890     EXEC SQL                                                             
+169891          LOGON :LOGON-STRING                                             
+169892     END-EXEC.                                                            
+169893                                                                          
+169894     PERFORM 9400-ERROR-CHECK.                                            
+169895                                                                          
+169896*****************************************************************         
+169897 1200-TERADATA-LOGOFF.                                                    
+169898*****************************************************************         
+169899     MOVE 'LOGOFF' TO REQUEST-TYPE.                                       
+169900                                                                          
+169901     EXEC SQL                                                             
+169902          LOGOFF                                                          
+169903     END-EXEC.                                                            
+169904                                                                          
+169905     PERFORM 9400-ERROR-CHECK.                                            
+169906                                                                          
+169907*****************************************************************         
+169908 1300-CLOSE-FILES.                                                        
+169909*****************************************************************         
+169910     CLOSE  IN-DSET-LIST.                                                 
+169911                                                                          
+169920*****************************************************************         
+170000 2000-DSET-LIST-LOOP.                                                     
+170100*****************************************************************         
+170200* THIS IS THE CODE THAT READS THE DATALIST FILE THAT WAS CREATED          
+170300* AND PROCESSED IN DC08K42. THIS FILE CONTAINS A LISTING OF THE           
+170310* CURRENT UCM DATASETS. THIS ROUTINE LOOPS THROUGH THE LIST OF            
+170320* DATASETS AND PERFORMS THE FOLLOWING ACTIONS 1 DATASET AT TIME:          
+170330* - ALLOCATE (WITH DISPOSITION OF OLD SO IT CAN BE DELETED WHEN           
+170340*      IT IS DEALLOCATED).                                                
+170350* - DETERMINE DSET CREATION DATE - WE WERE TOLD THAT DIFFERENT DATA       
+170360*      COULD COME IN WITH SAME GDG BUT DIFFERENT DATA (?)                 
+170370* - LOOK UP THE DATASET IN THE AMA_AUDIT TABLE (BY ID WHICH IS            
+170380*   DSET NAME + CREATE DATE + VOLSER).                                    
+170390*   IF THE DATASET IS IN THE AMA_AUDIT TABLE THEN IT HAS BEEN             
+170391*   PROCESSED AND LOADED.                                                 
+170392* - IF THE DSET IS IN THE AMA_AUDIT TABLE, UNCATALOG IT BY                
+170393*   OVERRIDING THE DISP TO 'DELETE' IN THE DEALLOCATION.                  
+170394*                                                                         
+172100*****************************************************************         
+172101                                                                          
+172102*--- INITIALIZE WS-UCM-DATASET-ID (CREATE DATE IS POPULATED LATER)        
+172110     MOVE IN-DSET-NAME   TO WS-UCM-DATASET-NAME                           
+172120     MOVE IN-DSET-VOLSER TO WS-UCM-DATASET-VOLSER                         
+172121     MOVE SPACES         TO WS-UCM-DATASET-CREATE-DT                      
+172122                                                                          
+172123*--- INITIALIZE STATUS (USED IN DISPLAYS BASED ON OUTCOME OF DSET)        
+172124     MOVE SPACES         TO WS-DATASET-STATUS                             
+172130                                                                          
+172200     PERFORM 2100-ALLOCATE-AMA-IN-DATASET.                                
+172201                                                                          
+172202     IF DSET-ALLOCATED-IND = 'Y'                                          
+172203         PERFORM 2200-GET-DSET-CREATE-DATE                                
+172210         PERFORM 2300-AUDIT-TABLE-LOOKUP                                  
+172211                                                                          
+172220         IF DSET-IN-AUDIT-TBL = 'Y'                                       
+172230            PERFORM 2500-UNCATALOG-AMA-IN-DATASET                         
+172232            MOVE 'UNCATALOGGED' TO WS-DATASET-STATUS                      
+172233         ELSE                                                             
+172234            MOVE 'KEPT' TO WS-DATASET-STATUS                              
+172235            PERFORM 2400-DEALLOCATE-AMA-IN-DATASET                        
+172240         END-IF                                                           
+172250     ELSE                                                                 
+172260         MOVE 'NOT FOUND' TO WS-DATASET-STATUS                            
+174110     END-IF                                                               
+174200                                                                          
+174210*--- DISPLAY STATUS OF DATASET (NOT FOUND, KEPT, OR UNCATALOGGED)         
+174220     DISPLAY WS-UCM-DATASET-ID '   ' WS-DATASET-STATUS '   '              
+174230        DSET-LIST-IN-RECS-READ                                            
+174240                                                                          
+174300*--- READ DSET LIST TO GET THE NEXT DSET TO ALLOCATE AND PROCESS          
+174400     PERFORM 9050-READ-DSET-LIST-FILE.                                    
+174500                                                                          
+174600     EJECT                                                                
+174700                                                                          
+174800*****************************************************************         
+174900 2100-ALLOCATE-AMA-IN-DATASET.                                            
+175000*****************************************************************         
+175100                                                                          
+175600* CLEAR THE REQUEST BLOCK AND SET THE RELEASE LEVEL                       
+175700     MOVE LOW-VALUES       TO REQUEST-BLOCK.                              
+175800     SET SRB-REL-CURRENT   TO TRUE.                                       
+175900* INDICATE THE DSNAME ALLOCATION FUNCTION                                 
+176000     SET SRB-VRBAL         TO TRUE.                                       
+176100                                                                          
+176200* CLEAR THE DSNAME ALLOCATION BLOCK AND SET THE RELEASE LEVEL             
+176300     MOVE LOW-VALUES       TO DSNAME-ALLOCATION-BLOCK.                    
+176400     SET SDA-2-REL-CURRENT TO TRUE.                                       
+176500* SET THE DDNAME                                                          
+176600     MOVE 'AMAIN'          TO SDA-DDNAM.                                  
+176700* SPECIFY DISP=OLD SO THE DSET CAN BE DELETED WHEN UNCALLOCATED           
+176800     SET SDA-STATS-OLD     TO TRUE.                                       
+176900* SET THE DATA SET NAME                                                   
+177000     MOVE IN-DSET-NAME     TO SDA-DSNAM.                                  
+177100                                                                          
+177110     MOVE 'N' TO DSET-ALLOCATED-IND                                       
+177200* ALLOCATE THE DATA SET                                                   
+177300     CALL SN01ADA USING REQUEST-BLOCK                                     
+177400                        DSNAME-ALLOCATION-BLOCK.                          
+177500                                                                          
+177511*--- THE DSET COULD EXPIRE OR ROLL OFF THE GDG AFTER THE DATASET LIST     
+177512*--- WAS CREATED WHICH WILL CAUSE THE ALLOCATION ABOVE TO FAIL.           
+177514*--- IF THIS HAPPENS DON'T ABEND.                                         
+177515*--- THE 'DSET NOT FOUND' ERROR IS X'1708' (5896 DECIMAL -                
+177530*--- PER MVS AUTH ASSEMBLER SERVICES GUIDE SECT 26.3.2 IN BOOKMGR).       
+177550                                                                          
+177600     IF RETURN-CODE NOT = ZERO                                            
+177610        MOVE 'N' TO DSET-ALLOCATED-IND                                    
+177705*       ---- DON'T ABEND IF DSET NOT FOUND                                
+177706        IF SRB-ERROR = 5896                                               
+177707           CONTINUE                                                       
+177709        ELSE                                                              
+177710*       ---- ABEND IF ANY ERROR OTHER THAN DSET NOT FOUND                 
+177711           DISPLAY ' '                                                    
+177712           DISPLAY DSET-LIST-IN-RECS-READ ' ' WS-UCM-DATASET-ID           
+177713           DISPLAY '  BAD RC FROM ALLOCATE CALL - RC= ',                  
+177714                        RETURN-CODE                                       
+177715           MOVE SRB-ERROR TO RETURN-CODE-DISPLAY                          
+177716           DISPLAY '  SRB-ERROR = ' RETURN-CODE-DISPLAY                   
+177717           MOVE SRB-INFO  TO RETURN-CODE-DISPLAY                          
+177718           DISPLAY '  SRB-INFO  = ' RETURN-CODE-DISPLAY                   
+177719           MOVE +3080 TO WS-ABEND-CODE                                    
+177720           CALL SN01AAB USING WS-ABEND-CODE                               
+177721        END-IF                                                            
+177722     ELSE                                                                 
+177723        MOVE 'Y' TO DSET-ALLOCATED-IND                                    
+177800     END-IF                                                               
+178000     CONTINUE.                                                            
+178001                                                                          
+178002*****************************************************************         
+178003 2200-GET-DSET-CREATE-DATE.                                               
+178004*****************************************************************         
+178005     CALL SN01DCB USING DSET-DDNAME                                       
+178006                        DSET-RECFM                                        
+178007                        DSET-LRECL                                        
+178008                        DSET-BLKSIZE                                      
+178009                        DSET-CREATE-DATE                                  
+178010                        DSET-NAME.                                        
+178011                                                                          
+178012     IF RETURN-CODE NOT EQUAL 0 THEN                                      
+178013        DISPLAY ' '                                                       
+178014        DISPLAY DSET-LIST-IN-RECS-READ ' ' WS-UCM-DATASET-ID              
+178015        DISPLAY '   ERROR, SN01DCB RETURN CODE: ', RETURN-CODE            
+178016        MOVE +3081 TO WS-ABEND-CODE                                       
+178017        CALL SN01AAB USING WS-ABEND-CODE                                  
+178018     END-IF                                                               
+178019     CONTINUE.                                                            
+178025                                                                          
+178026*****************************************************************         
+178030 2300-AUDIT-TABLE-LOOKUP.                                                 
+178040* LOOKUP THE CURRENT DATASET ID IN THE AMA_AUDIT TABLE.                   
+178041* IF IT'S NOT IN THE TABLE THEN INDICATE THAT IT NEEDS TO                 
+178042* BE PROCESSED.                                                           
+178043*****************************************************************         
+178050                                                                          
+178070     MOVE DSET-CREATE-DATE(3:5) TO WS-UCM-DATASET-CREATE-DT               
+178105     MOVE 'LOOKUP DSET ID' TO REQUEST-TYPE.                               
+178106     EXEC SQL                                                             
+178107           SELECT DISTINCT TAPE_ID                                        
+178108           INTO :WS-AUDIT-TBL-DATASET-ID                                  
+178109           FROM UDDWDB.AMA_AUDIT                                          
+178110           WHERE TAPE_ID = :WS-UCM-DSET-ID-TDATA-FORMAT                   
+178112     END-EXEC.                                                            
+178113                                                                          
+178114*--- IF SQLCODE=100, NO MATCHING REC WAS FOUND IN AUDIT TBL               
+178115*--- SO IT NEEDS TO BE PROCESSED                                          
+178116     IF SQLCODE = 100                                                     
+178118       MOVE 'N' TO DSET-IN-AUDIT-TBL                                      
+178120     ELSE                                                                 
+178121       PERFORM 9400-ERROR-CHECK                                           
+178122       MOVE 'Y' TO DSET-IN-AUDIT-TBL                                      
+178124     END-IF.                                                              
+178130     CONTINUE.                                                            
+178200*****************************************************************         
+178300 2400-DEALLOCATE-AMA-IN-DATASET.                                          
+178400*****************************************************************         
+178500*---- DEALLOCATE THE INPUT FILE------                                     
+178600* CLEAR THE REQUEST BLOCK AND SET THE RELEASE LEVEL                       
+178700     MOVE LOW-VALUES       TO REQUEST-BLOCK.                              
+178800     SET SRB-REL-CURRENT   TO TRUE.                                       
+178900* INDICATE THE DEALLOCATION FUNCTION                                      
+179000     SET SRB-VRBUN         TO TRUE.                                       
+179100                                                                          
+179200* CLEAR THE DEALLOCATION BLOCK AND SET THE RELEASE LEVEL                  
+179300     MOVE LOW-VALUES       TO DEALLOCATION-BLOCK.                         
+179400     SET SUN-REL-CURRENT   TO TRUE.                                       
+179500* SET THE DDNAME                                                          
+179600     MOVE 'AMAIN'          TO SUN-DDNAM.                                  
+179700                                                                          
+179800* DEALLOCATE THE DATA SET                                                 
+179900     CALL SN01ADA USING REQUEST-BLOCK                                     
+180000                        DEALLOCATION-BLOCK.                               
+180100                                                                          
+180200     IF RETURN-CODE NOT = ZERO                                            
+180210        DISPLAY ' '                                                       
+180220        DISPLAY DSET-LIST-IN-RECS-READ ' ' WS-UCM-DATASET-ID              
+180300        DISPLAY '   BAD RC FROM DEALLOCATE CALL - RC= ',                  
+180301              RETURN-CODE                                                 
+180310        MOVE +3082 TO WS-ABEND-CODE                                       
+180320        CALL SN01AAB USING WS-ABEND-CODE                                  
+180400     END-IF.                                                              
+180600     CONTINUE.                                                            
+180800     EJECT                                                                
+430800                                                                          
+430810*****************************************************************         
+430820 2500-UNCATALOG-AMA-IN-DATASET.                                           
+430830*****************************************************************         
+430840*---- DEALLOCATE AND UNCATALOG THE INPUT FILE------                       
+430850* CLEAR THE REQUEST BLOCK AND SET THE RELEASE LEVEL                       
+430860     MOVE LOW-VALUES       TO REQUEST-BLOCK.                              
+430870     SET SRB-REL-CURRENT   TO TRUE.                                       
+430880* INDICATE THE DEALLOCATION FUNCTION                                      
+430890     SET SRB-VRBUN         TO TRUE.                                       
+430891                                                                          
+430892* CLEAR THE DEALLOCATION BLOCK AND SET THE RELEASE LEVEL                  
+430893     MOVE LOW-VALUES       TO DEALLOCATION-BLOCK.                         
+430894     SET SUN-REL-CURRENT   TO TRUE.                                       
+430895* SET THE DDNAME                                                          
+430896     MOVE 'AMAIN'          TO SUN-DDNAM.                                  
+430897                                                                          
+430898* OVERRIDE THE DISPOSITION WITH DELETE TO UNCATALOG DSET                  
+430899* BY CHANGING THE SUN-DD-DISP VARIABLE TO BE DELETE                       
+430900     SET SUN-OVDSP-DELETE  TO TRUE.                                       
+430901                                                                          
+430902* DEALLOCATE THE DATA SET                                                 
+430903     CALL SN01ADA USING REQUEST-BLOCK                                     
+430904                        DEALLOCATION-BLOCK.                               
+430905                                                                          
+430906     IF RETURN-CODE NOT = ZERO                                            
+430907        DISPLAY ' '                                                       
+430908        DISPLAY DSET-LIST-IN-RECS-READ ' ' WS-UCM-DATASET-ID              
+430909        DISPLAY '   BAD RC FROM UNCATALOG CALL - RC= ',                   
+430910                  RETURN-CODE                                             
+430911        MOVE +3082 TO WS-ABEND-CODE                                       
+430912        CALL SN01AAB USING WS-ABEND-CODE                                  
+430913     END-IF.                                                              
+430914     CONTINUE.                                                            
+430915     EJECT                                                                
+430916                                                                          
+430920*****************************************************************         
+431000 9050-READ-DSET-LIST-FILE.                                                
+431100*****************************************************************         
+431200                                                                          
+431300     READ IN-DSET-LIST AT END                                             
+431400          MOVE 'Y' TO IN-DSET-LIST-EOF-IND.                               
+431500                                                                          
+431600     IF NOT IN-DSET-LIST-EOF                                              
+431700          ADD 1  TO DSET-LIST-IN-RECS-READ                                
+431800     END-IF.                                                              
+431900                                                                          
+432000     EJECT                                                                
+463600*****************************************************************         
+463700 9400-ERROR-CHECK.                                                        
+463800*****************************************************************         
+463900                                                                          
+464000     IF SQLCODE NOT = 0                                                   
+464100        MOVE SPACES TO ERROR-TXT                                          
+464200        CALL PPRTEXT USING SQL-RDTRTCON,                                  
+464300                           ERROR-CODE,                                    
+464400                           ERROR-MSG,                                     
+464500                           MAX-LENGTH                                     
+464600        MOVE ERROR-CODE TO OUT-CODE                                       
+464610        DISPLAY ' '                                                       
+464620        DISPLAY DSET-LIST-IN-RECS-READ ' ' WS-UCM-DATASET-ID              
+464700        DISPLAY ' '                                                       
+464800        DISPLAY '   ERROR/WARNING DETECTED IN ', REQUEST-TYPE             
+464900        DISPLAY '      CODE: ', OUT-CODE                                  
+465000        DISPLAY '      MSG:  ', ERROR-TXT                                 
+465100        MOVE +0016 TO RETURN-CODE                                         
+465200        PERFORM 1300-CLOSE-FILES                                          
+465300        GOBACK                                                            
+465400     END-IF.                                                              
+465500 EJECT                                                                    
+

@@ -1,0 +1,933 @@
+                                                                        12/23/10
+                                                                        DC08CB14
+                                                                           LV036
+00001  IDENTIFICATION DIVISION.                                         00010001
+00002  PROGRAM-ID.  DC08CB14.                                           00020001
+00003 ***************************************************************** 00030001
+00004 *   THIS PROGRAM EXTRACTS THE BILLDAY BUSINESS LIVE AND FINAL   * 00040001
+00005 *   DATA DAILY FROM THE JTFASO02 INPUT FILE. THE DAILY FILE IS  * 00050001
+00006 *   READ AND WRITTEN AND THEN THE MTD FILE IS APPENDED TO THE   * 00060001
+00007 *   DAILY FILE TO CREATE A NEW MTD FILE.                        * 00070001
+00008 *                                                               * 00080001
+00009 *                                                               * 00090001
+00010 *   THE RECORDS CONTAIN CERTAIN FIELDS WHICH ARE NOT POPULATED  * 00100001
+00011 *   IN THIS PROGRAM, BUT ARE INCLUEDED HERE TO AVOID HAVING     * 00110001
+00012 *   MULTIPLE FILE LAYOUTS.  THESE FIELDS ARE POPULATED BY THE   * 00120001
+00013 *   MONTHLY PROCESS BY PROGRAM DC08CB39.                        * 00130001
+00014 *   CYCLE CHECKING IS DONE USING                                * 00140001
+00015 *   HEADER RECORD FROM THE BILLACT FILE AND THE FIRST RECORD    * 00150001
+00016 *   ON THE BUS BILLDAY MTD FILE.                                * 00160001
+00017 *   NOTE: THIS PROGRAM RUNS FOR BOTH THE "B" SIDE AND "C"       * 00170001
+00018 *         SIDE OF BILLING.  THE "C" SIDE OF BILLING IS RUN BY   * 00180001
+00019 *         JOB DC08CB2 ON SITES L AND T ONLY.  JOB DC08CB1 RUNS  * 00190001
+00020 *         ON ALL 12 RAOS.                                       * 00200001
+00021 ***************************************************************** 00210001
+00022 * INPUT FILES FOR PROCESSING "B" SIDE OF BILLING:               * 00220001
+00023 *   RL30?.PFB55.JTFASO02       - BUS BILLDAY FILE               * 00230001
+00024 *   RL30?.PFB55.BILLACT        - DAILY BILLED ACTIVITY FILE     * 00240001
+00025 *   DC08?.PFCB130.BDAYBUS.OUTBOUND(0) - MTD BUS BILLDAY FILE    * 00250001
+00026 * INPUT FILES FOR PROCESSING "C" SIDE OF BILLING:               * 00260001
+00027 *   RL30?.PFC55.EXTRACT.SORTOUT- STRATA EXTRACT FILE            * 00270001
+00028 *   RL30?.PFC55.BILLACT        - DAILY BILLED ACTIVITY FILE     * 00280001
+00029 *   DC08?.PFCB230.BDAYBUS.OUTBOUND(0) - MTD BUS BILLDAY FILE    * 00290001
+00030 * INPUT TABLES:                                                 * 00300001
+00031 *   NONE                                                        * 00310001
+00032 ***************************************************************** 00320001
+00033 * OUTPUT FILES FOR PROCESSING "B" SIDE OF BILLING:              * 00330001
+00034 *   DC08?.PFCB130.BDAYBUS.OUTBOUND(+1)- MTD BUS BILLDAY FILE    * 00340001
+00035 * OUTPUT FILES FOR PROCESSING "C" SIDE OF BILLING:              * 00350001
+00036 *   DC08?.PFCB230.BDAYBUS.OUTBOUND(+1)- MTD BUS BILLDAY FILE    * 00360001
+00037 ***************************************************************** 00370001
+00038 ***************************************************************** 00380001
+00039 * CALLED PROGRAMS:                                              * 00390001
+00040 *   COPYBOOK DC08CPD2 WHICH CONTAINS DATE SUBROUTINE            * 00400001
+00041 ***************************************************************** 00410001
+00042 *        M O D I F I C A T I O N S   T O   C O D E                00420001
+00043 ***************************************************************** 00430001
+00044 *  CHANGES:                                                     * 00440001
+00045 *  09/25/03  INITIAL VERSION MODELED AFTER DC08CB12     PZKQRCQ * 00450001
+00046 *  08/15/07  0C7 PROBLEM IN SEVERAL PRODUCTION SITES    L.K.    * 00460001
+00046 *  12/22/10  MODIFIED THE PROGRAM TO PROCESS EMPTY      VN      * 00461004
+00046 *            STRATA FILE FOR NON BILL PERIOD AS A               * 00462004
+00046 *            PART OF SIW-MTC-4 REQUEST                          * 00463004
+00047 ***************************************************************** 00470001
+00048  AUTHOR.        GARY JOHNSON.                                     00480001
+00049  DATE-WRITTEN.  SEPTEMBER 26, 2003.                               00490001
+00050  DATE-COMPILED.                                                   00500001
+00051  ENVIRONMENT DIVISION.                                            00510001
+00052                                                                   00520001
+00053  CONFIGURATION SECTION.                                           00530001
+00054                                                                   00540001
+00055  SOURCE-COMPUTER. IBM-370.                                        00550001
+00056  OBJECT-COMPUTER. IBM-370.                                        00560001
+00057                                                                   00570001
+00058  INPUT-OUTPUT SECTION.                                            00580001
+00059  FILE-CONTROL.                                                    00590001
+00060      SELECT IN-MTD-BUS-BDAY-FILE   ASSIGN TO  MTDINPUT.           00600001
+00061      SELECT IN-BUS-BDAY-FILE       ASSIGN TO  BUSBDIN.            00610001
+00062      SELECT IN-BILLACT-FILE        ASSIGN TO  BILLACIN.           00620001
+00063      SELECT OUT-MTD-BUS-BDAY-FILE  ASSIGN TO  MTDOUT.             00630001
+00064      EJECT                                                        00640001
+00065  DATA DIVISION.                                                   00650001
+00066  FILE SECTION.                                                    00660001
+00067                                                                   00670001
+00068  FD  IN-MTD-BUS-BDAY-FILE                                         00680001
+00069      BLOCK CONTAINS 0 RECORDS                                     00690001
+00070      RECORDING MODE IS F                                          00700001
+00071      LABEL RECORDS ARE STANDARD                                   00710001
+00072      RECORD CONTAINS 230  CHARACTERS                              00720001
+00073      DATA RECORD IS   IN-MTD-BUS-BDAY-REC.                        00730001
+00074  01  IN-MTD-BUS-BDAY-REC.                                         00740001
+00075      05  IMRB-LIV-FNL-IND     PIC X(01).                          00750001
+00076      05  IMRB-TRAN-TYPE       PIC X(08).                          00760001
+00077      05  IMRB-CRIS-CYCLE-NUM  PIC X(04).                          00770001
+00078      05  FILLER               PIC X(217).                         00780001
+00079                                                                   00790001
+00080  FD  IN-BUS-BDAY-FILE                                             00800001
+00081      BLOCK CONTAINS 0 RECORDS                                     00810001
+00082      RECORD CONTAINS 4028 CHARACTERS                              00820001
+00083      LABEL RECORDS ARE STANDARD                                   00830001
+00084      RECORDING MODE IS F                                          00840001
+00085      DATA RECORDS ARE BUS-BDAY-LIVE-REC                           00850001
+00086                       BUS-BDAY-FINAL-REC.                         00860001
+00087  01  BUS-BDAY-LIVE-REC.                                           00870001
+00088      COPY RL30ASO3.                                               00880001
+00089  01  BUS-BDAY-FINAL-REC.                                          00890001
+00090      COPY RL30ASO4.                                               00900001
+00091                                                                   00910001
+00092  FD  IN-BILLACT-FILE                                              00920001
+00093      BLOCK CONTAINS 0 RECORDS                                     00930001
+00094      RECORD VARYING FROM 1 TO 3100 CHARACTERS                     00940001
+00095      LABEL RECORDS ARE STANDARD                                   00950001
+00096      RECORDING MODE IS V                                          00960001
+00097      DATA RECORDS IS  BILL-HDR-REC.                               00970001
+00098  01  BILL-HDR-REC.                                                00980001
+00099      COPY RK06A000 REPLACING 'ZZZ' BY ==HDR==.                    00990001
+00100                                                                   01000001
+00101  FD  OUT-MTD-BUS-BDAY-FILE                                        01010001
+00102      BLOCK CONTAINS 0 RECORDS                                     01020001
+00103      RECORDING MODE IS F                                          01030001
+00104      LABEL RECORDS ARE STANDARD                                   01040001
+00105      RECORD CONTAINS  230 CHARACTERS                              01050001
+00106      DATA RECORDS ARE OUT-MTD-BUS-BDAY-REC                        01060001
+00107                       OMBL                                        01070001
+00108                       OMBF.                                       01080001
+00109  01  OUT-MTD-BUS-BDAY-REC.                                        01090001
+00110      05  FILLER                      PIC X(230).                  01100001
+00111 **** OUT-MTD-BUS-LIVE-REC.                                        01110001
+00112  01  OMBL.                                                        01120001
+00113      COPY DC08CB16.                                               01130001
+00114 **** OUT-MTD-BUS-FINAL-REC.                                       01140001
+00115  01  OMBF.                                                        01150001
+00116      COPY DC08CB17.                                               01160001
+00117                                                                   01170001
+00118  WORKING-STORAGE SECTION.                                         01180001
+00119                                                                   01190001
+00120  01  BILL-MY-REC-NUM                   PIC X(3).                  01200001
+00121  01  BILL-MY-REC-NUM-RED REDEFINES BILL-MY-REC-NUM PIC X(3).      01210001
+00122      88  BILL-HEADER-REC            VALUE '000'.                  01220001
+00123      88  720-REC                    VALUE '720'.                  01230001
+00124                                                                   01240001
+00125  01  HOLD-MTD-BUS-CYCLE-NUMBER         PIC X(4).                  01250001
+00126  01  WS-MTD-BUS-CYCLE-NUM REDEFINES                               01260001
+00127         HOLD-MTD-BUS-CYCLE-NUMBER      PIC 9(4).                  01270001
+00128                                                                   01280001
+00129  01  HOLD-BILLHDR-CYCLE-NUMBER         PIC X(4).                  01290001
+00130  01  WS-BILLHDR-CYCLE-NUM REDEFINES                               01300001
+00131         HOLD-BILLHDR-CYCLE-NUMBER      PIC 9(4).                  01310001
+00132                                                                   01320001
+00133  01  HOLD-STRATA-CYCLE-NUMBER          PIC X(4).                  01330001
+00134  01  WS-STRATA-CYCLE-NUM REDEFINES                                01340001
+00135         HOLD-STRATA-CYCLE-NUMBER       PIC 9(4).                  01350001
+00136                                                                   01360001
+00137  01  WS-TEMP-CURRENT-DATE.                                        01370001
+00138      05 WS-TEMP-MONTH                  PIC X(2).                  01380001
+00139      05 WS-TEMP-DAY                    PIC X(2).                  01390001
+00140      05 WS-TEMP-YEAR                   PIC X(2).                  01400001
+00141                                                                   01410001
+00142  01  WS-MOVE-CURRENT-DATE.                                        01420001
+00143      05 WS-MOVE-YEAR                   PIC X(2).                  01430001
+00144      05 WS-MOVE-MONTH                  PIC X(2).                  01440001
+00145      05 WS-MOVE-DAY                    PIC X(2).                  01450001
+00146                                                                   01460001
+00147  01  WS-HDR-CURRENT-DATE.                                         01470001
+00148      05 WS-HDR-CURRENT-YEAR            PIC X(4).                  01480001
+00149      05 WS-HDR-CURRENT-MONTH           PIC X(2).                  01490001
+00150      05 WS-HDR-CURRENT-DAY             PIC X(2).                  01500001
+00151                                                                   01510001
+00152  01  WS-HDR-BP-1-TODAY.                                           01520001
+00153      05 WS-HDR-BP-1-YEAR               PIC X(4).                  01530001
+00154      05 WS-HDR-BP-1-MONTH              PIC X(2).                  01540001
+00155      05 WS-HDR-BP-1-DAY                PIC X(2).                  01550001
+00156                                                                   01560001
+00157  01  WS-UNFORMATTED-DATE.                                         01570001
+00158      05 WS-MONTH                       PIC X(2).                  01580001
+00159      05 WS-SLASH1                      PIC X(1).                  01590001
+00160      05 WS-DAY                         PIC X(2).                  01600001
+00161      05 WS-SLASH2                      PIC X(1).                  01610001
+00162      05 WS-YEAR                        PIC X(4).                  01620001
+00163  01 STRATAEXT-DATE-ENTRIES.                                       01630001
+00164      05 STRATAEXT-INPUT-DATE        PIC X(8).                     01640001
+00165      05 STRATAEXT-INPUT-DATE-1 REDEFINES STRATAEXT-INPUT-DATE.    01650001
+00166         10 STRATAEXT-INPUT-DATE-YYYY PIC 9(4).                    01660001
+00167         10 STRATAEXT-INPUT-DATE-MM PIC 9(2).                      01670001
+00168         10 STRATAEXT-INPUT-DATE-DD PIC 9(2).                      01680001
+00169      05 STRATAEXT-OUTPUT-DATE    PIC X(8).                        01690001
+00170      05 STRATAEXT-OUTPUT-DATE-1 REDEFINES STRATAEXT-OUTPUT-DATE.  01700001
+00171         10 STRATAEXT-OUTPUT-DATE-CCYY.                            01710001
+00172            15 STRATAEXT-OUTPUT-DATE-CC PIC 9(2).                  01720001
+00173            15 STRATAEXT-OUTPUT-DATE-YY PIC 9(2).                  01730001
+00174         10 STRATAEXT-OUTPUT-DATE-YYYY REDEFINES                   01740001
+00175                  STRATAEXT-OUTPUT-DATE-CCYY PIC 9(4).             01750001
+00176         10 STRATAEXT-OUTPUT-DATE-MM    PIC 9(2).                  01760001
+00177              88 STRATAEXT-MONTH31   VALUE 01, 03, 05, 07,         01770001
+00178                                           08, 10, 12.             01780001
+00179              88 STRATAEXT-MONTH30   VALUE 04, 06, 09, 11.         01790001
+00180              88 STRATAEXT-MONTH28   VALUE 02.                     01800001
+00181         10 STRATAEXT-OUTPUT-DATE-DD    PIC 9(2).                  01810001
+00182            05 STRATAEXT-QUOTIENT       PIC 9(4).                  01820001
+00183            05 STRATAEXT-REMAINDER      PIC 9(4).                  01830001
+00184                                                                   01840001
+00185  01  WS-FORMATTED-DATE.                                           01850001
+00186      05 WS-FORMAT-YEAR                 PIC X(4).                  01860001
+00187      05 WS-FORMAT-MONTH                PIC X(2).                  01870001
+00188      05 WS-FORMAT-DAY                  PIC X(2).                  01880001
+00189                                                                   01890001
+       01  WS-COMPILE-DATE                   PIC X(16).                 MTC-4   
+                                                                        01892015
+00190  01  INDICATORS.                                                  01900001
+00191      05  INPUT-BILLACT-EOF-IND         PIC X(01) VALUE 'N'.       01910001
+00192          88  INPUT-BILLACT-EOF         VALUE 'Y'.                 01920015
+00193      05  INPUT-MTD-BUS-EOF-IND         PIC X(01) VALUE 'N'.       01930001
+00194          88  INPUT-MTD-BUS-EOF         VALUE 'Y'.                 01940001
+00195      05  INPUT-BUS-BDAY-EOF-IND        PIC X(01) VALUE 'N'.       01950001
+00196          88  INPUT-BUS-BDAY-EOF        VALUE 'Y'.                 01960001
+00197      05  BILLACT-01BP-IND              PIC X(01) VALUE 'N'.       01970001
+00198          88  BILLACT-01BP              VALUE 'Y'.                 01980001
+00199                                                                   01990001
+00200  01  COUNTERS.                                                    02000001
+00201      05  BDAY-MTD-RECS-READ            PIC 9(09) VALUE ZERO.      02010001
+00202      05  PRT-BDAY-MTD-RECS-READ        PIC ZZZ,ZZZ,ZZ9.           02020001
+00203                                                                   02030001
+00204      05  BUS-FINAL-RECS-READ           PIC 9(09) VALUE ZERO.      02040001
+00205      05  PRT-BUS-FINAL-RECS-READ       PIC ZZZ,ZZZ,ZZ9.           02050001
+00206                                                                   02060001
+00207      05  BUS-LIVE-RECS-READ            PIC 9(09) VALUE ZERO.      02070001
+00208      05  PRT-BUS-LIVE-RECS-READ        PIC ZZZ,ZZZ,ZZ9.           02080001
+00209                                                                   02090001
+00210      05  BUS-BDAY-EXT-RECS-READ        PIC 9(09) VALUE ZERO.      02100001
+00211      05  PRT-BUS-BDAY-EXT-RECS-READ    PIC ZZZ,ZZZ,ZZ9.           02110001
+00212                                                                   02120001
+00213      05  BDAY-MTD-RECS-WRITTEN         PIC 9(09) VALUE ZERO.      02130001
+00214      05  PRT-BDAY-MTD-RECS-WRITTEN     PIC ZZZ,ZZZ,ZZ9.           02140001
+00215                                                                   02150001
+00216 ***************************************************************** 02160001
+00217 * DATE COPYBOOK                                                   02170001
+00218 ***************************************************************** 02180001
+00219      COPY DC08CWD2.                                               02190001
+00220                                                                   02200001
+00221 ***************************************************************** 02210001
+00222 * ABEND FIELDS NEEDED FOR ABEND ROUTINE SN01AAB                   02220001
+00223 ***************************************************************** 02230001
+00224  01  CALL-ABEND-FIELDS.                                           02240001
+00225      05 SN01AAB             PIC X(8) VALUE 'SN01AAB '.            02250001
+00226      05 ABEND-CODE-901      PIC S9(9) COMP SYNC VALUE +901.       02260001
+00227      05 ABEND-CODE-902      PIC S9(9) COMP SYNC VALUE +902.       02270001
+00228      05 ABEND-CODE-905      PIC S9(9) COMP SYNC VALUE +905.       02280001
+00229      05 ABEND-CODE-906      PIC S9(9) COMP SYNC VALUE +906.       02290001
+00230      05 ABEND-CODE-907      PIC S9(9) COMP SYNC VALUE +907.       02300001
+00231      05 ABEND-CODE-908      PIC S9(9) COMP SYNC VALUE +908.       02310001
+00232      05 ABEND-CODE-909      PIC S9(9) COMP SYNC VALUE +909.       02320001
+00233      05 ABEND-CODE-910      PIC S9(9) COMP SYNC VALUE +910.       02330001
+00234      05 ABEND-CODE-911      PIC S9(9) COMP SYNC VALUE +911.       02340001
+00235      05 ABEND-CODE-912      PIC S9(9) COMP SYNC VALUE +912.       02350001
+00236                                                                   02360001
+00237      EJECT                                                        02370001
+00238  PROCEDURE DIVISION.                                              02380001
+00239 ***************************************************************** 02390001
+00240 * 0000-MAIN-CONTROL.                                            * 02400001
+00241 * CALLS: 1000-INITIALIZE                                        * 02410001
+00242 *        3000-PROCESS-RECORDS                                   * 02420001
+00243 *        4000-PROCESS-MTD-BUS-BDAY-FILE                         * 02430001
+00244 ***************************************************************** 02440001
+00245  0000-MAIN-CONTROL.                                               02450001
+00246       DISPLAY '------BEGIN PROGRAM DC08CB14-------------'         MTC-4   
+00247       MOVE WHEN-COMPILED TO WS-COMPILE-DATE.                      MTC-4   
+            DISPLAY 'CODE COMPILE DATE:'  WS-COMPILE-DATE.              MTC-4   
+00248                                                                   02480001
+00249      PERFORM 1000-INITIALIZE.                                     02490001
+00250                                                                   02500001
+00251      PERFORM 3000-PROCESS-RECORDS UNTIL INPUT-BUS-BDAY-EOF.       02510001
+00252                                                                   02520001
+00253      IF BILLACT-01BP-IND = 'N'                                    02530001
+00254          PERFORM 4000-PROCESS-MTD-BUS-BDAY-FILE                   02540001
+00255              UNTIL INPUT-MTD-BUS-EOF                              02550001
+00256      END-IF.                                                      02560001
+00257                                                                   02570001
+00258 ***************************************************************** 02580001
+00259 *     DISPLAY TRAILERS / CLOSE FILES  / RETURN CONTROL          * 02590001
+00260 ***************************************************************** 02600001
+00261                                                                   02610001
+00262      MOVE BDAY-MTD-RECS-READ TO PRT-BDAY-MTD-RECS-READ.           02620001
+00263      DISPLAY 'MTD STRATA EXTRACT INPUT RECORDS READ:             '02630001
+00264           PRT-BDAY-MTD-RECS-READ.                                 02640001
+00265      DISPLAY ' '.                                                 02650001
+00266                                                                   02660001
+00267      MOVE BUS-LIVE-RECS-READ TO PRT-BUS-LIVE-RECS-READ.           02670001
+00268      DISPLAY 'DAILY BDAY LIVE  RECORDS READ:     '                02680001
+00269           PRT-BUS-LIVE-RECS-READ.                                 02690001
+00270                                                                   02700001
+00271      MOVE BUS-FINAL-RECS-READ TO PRT-BUS-FINAL-RECS-READ.         02710001
+00272      DISPLAY 'DAILY BDAY FINAL RECORDS READ:     '                02720001
+00273           PRT-BUS-FINAL-RECS-READ.                                02730001
+00274                                                                   02740001
+00275      MOVE BUS-BDAY-EXT-RECS-READ TO PRT-BUS-BDAY-EXT-RECS-READ.   02750001
+00276      DISPLAY 'DAILY BUS BDAY EXT RECORDS READ:                   '02760001
+00277           PRT-BUS-BDAY-EXT-RECS-READ.                             02770001
+00278                                                                   02780001
+00279      MOVE BDAY-MTD-RECS-WRITTEN TO PRT-BDAY-MTD-RECS-WRITTEN.     02790001
+00280      DISPLAY 'MTD BUS BDAY RECORDS WRITTEN:                      '02800001
+00281           PRT-BDAY-MTD-RECS-WRITTEN.                              02810001
+00282                                                                   02820001
+00283      DISPLAY ' '.                                                 02830001
+00284                                                                   02840001
+00285      CLOSE  IN-MTD-BUS-BDAY-FILE                                  02850001
+00286             IN-BUS-BDAY-FILE                                      02860001
+00287             IN-BILLACT-FILE                                       02870001
+00288             OUT-MTD-BUS-BDAY-FILE.                                02880001
+00289                                                                   02890001
+00290      DISPLAY ' '.                                                 02900001
+00291      DISPLAY 'END OF DC08CB14'.                                   02910001
+00292      GOBACK.                                                      02920001
+00293                                                                   02930001
+00294      EJECT                                                        02940001
+00295                                                                   02950001
+00296  1000-INITIALIZE.                                                 02960001
+00297 ***************************************************************** 02970001
+00298 * 1000-INITIALIZE.                                              * 02980001
+00299 * THIS PARAGRAPH PERFORMS PRIMING READS OF THE MTD-BUS EXT      * 02990001
+00300 * AND BILL ACTIVITY FILES                                       * 03000001
+00301 * THIS PARAGRAPH VERIFIES THAT A HEADER RECORD EXISTS           * 03010001
+00302 * AS THE FIRST RECORD ON EACH OF THE FILES. IF IT DOES NOT, THE * 03020001
+00303 * PROGRAM WILL ABEND. IF HEADERS DO  EXIST, A PARAGRAPH IS      * 03030001
+00304 * CALLED THAT PERFORMS CYCLE NUMBER CHECKING.                   * 03040001
+00305 * CALLED BY: 0000-MAIN-CONTROL                                  * 03050001
+00306 * CALLS    : 9000-READ-MTD-BUS-BDAY-FILE                        * 03060001
+00307 *            9100-READ-MTD-BILLDAY-FILE                         * 03070001
+00308 *            9200-READ-BILLDAY-FILE                             * 03080001
+00309 *            9300-READ-BILLACT-FILE                             * 03090001
+00309 *            9400-WRITE-DUMMY-RECORD                            * 03091003
+00310 *            2000-CYCLE-CHECK                                   * 03100001
+00311 ***************************************************************** 03110001
+00312      OPEN INPUT   IN-MTD-BUS-BDAY-FILE                            03120001
+00313                   IN-BUS-BDAY-FILE                                03130001
+00314                   IN-BILLACT-FILE                                 03140001
+00315           OUTPUT  OUT-MTD-BUS-BDAY-FILE.                          03150001
+00316                                                                   03160001
+00317      MOVE ZEROS TO   BDAY-MTD-RECS-READ                           03170001
+00318                      BUS-FINAL-RECS-READ                          03180001
+00319                      BUS-LIVE-RECS-READ                           03190001
+00320                      BDAY-MTD-RECS-WRITTEN                        03200001
+00321                                                                   03210001
+00322      MOVE SPACES TO WS-UNFORMATTED-DATE.                          03220001
+00323      MOVE SPACES TO WS-FORMATTED-DATE.                            03230001
+00324                                                                   03240001
+00325 **PRIMING READS FOLLOW***                                         03250001
+00326      PERFORM 9000-READ-MTD-BUS-BDAY-FILE.                         03260001
+00327                                                                   03270001
+00328      IF INPUT-MTD-BUS-EOF                                         03280001
+00329           DISPLAY '!-------------------------------!'             03290001
+00330           DISPLAY '! NO RECORDS ON MTD BUS BILLDAY !'             03300001
+00331           DISPLAY '! FILE THIS MESSAGE WILL CAUSE  !'             03310001
+00332           DISPLAY '! USER ABEND CODE 901.          !'             03320001
+00333           DISPLAY '!-------------------------------!'             03330001
+00334           CALL SN01AAB USING ABEND-CODE-901                       03340001
+00335      ELSE                                                         03350001
+00336           MOVE IMRB-CRIS-CYCLE-NUM                                03360001
+00337                       TO HOLD-MTD-BUS-CYCLE-NUMBER                03370001
+00338      END-IF.                                                      03380001
+00350                                                                   03390001
+00351      PERFORM 9300-READ-BILLACT-FILE.                              03400001
+00352      IF INPUT-BILLACT-EOF                                         03410001
+00353           DISPLAY '!-------------------------------!'             03420001
+00354           DISPLAY '! NO RECORDS ON INPUT BILL      !'             03430001
+00355           DISPLAY '! ACTIVITY FILE.                !'             03440001
+00356           DISPLAY '! THIS MESSAGE RESULTS IN A     !'             03450001
+00357           DISPLAY '! USER ABEND CODE 907.          !'             03460001
+00358           DISPLAY '!-------------------------------!'             03470001
+00359           CALL SN01AAB USING ABEND-CODE-907                       03480001
+00360      ELSE                                                         03490001
+00361          IF BILL-HEADER-REC                                       03500001
+00362               PERFORM 2000-CYCLE-CHECK                            03510001
+00363          ELSE                                                     03520001
+00364               DISPLAY '!-------------------------------!'         03530001
+00365               DISPLAY '! 1ST RECORD ON BILL ACTIVITY   !'         03540001
+00366               DISPLAY '! FILE IS NOT A 000 HEADER      !'         03550001
+00367               DISPLAY '! RECORD.                       !'         03560001
+00368               DISPLAY '! THIS MESSAGE RESULTS IN A     !'         03570001
+00369               DISPLAY '! USER ABEND CODE 908.          !'         03580001
+00370               DISPLAY '!-------------------------------!'         03590001
+00371               CALL SN01AAB USING ABEND-CODE-908                   03600001
+00372          END-IF                                                   03610001
+00373      END-IF.                                                      03620001
+00339                                                                   03630001
+00340      PERFORM 9200-READ-BILLDAY-FILE.                              MTC-4   
+            IF INPUT-BUS-BDAY-EOF                                       MTC-4   
+                IF HDR-BP-1-TODAY OF BILL-HDR-REC NUMERIC               MTC-4   
+                    OR HDR-BP-2-TODAY OF BILL-HDR-REC NUMERIC           MTC-4   
+                  DISPLAY '!-------------------------------!'           MTC-4   
+                  DISPLAY '! NO RECORDS ON INPUT DAILY     !'           MTC-4   
+                  DISPLAY '! BUS BILLDAY FILE FOR A        !'           MTC-4   
+                  DISPLAY '! REGULAR BILL PEROD CYCLE      !'           MTC-4   
+                  DISPLAY '! THIS MESSAGE RESULTS IN A     !'           MTC-4   
+                  DISPLAY '! USER ABEND CODE 905.          !'           MTC-4   
+                  DISPLAY '!-------------------------------!'           MTC-4   
+                  CALL SN01AAB USING ABEND-CODE-905                     MTC-4   
+      *WRITES DUMMY RECORD TO OUTPUT FILE           **                  MTC-4   
+      *WHEN STRATA FILE IS EMPTY FOR NO BILL PERIOD.**                  MTC-4   
+               ELSE                                                     MTC-4   
+                  DISPLAY '!-------------------------------!'           MTC-4   
+                  DISPLAY '! NO RECORDS ON INPUT DAILY     !'           MTC-4   
+                  DISPLAY '! BUS BILLDAY FILE FOR          !'           MTC-4   
+                  DISPLAY '! NON-BILL PERIOD CYCLE.        !'           MTC-4   
+                  DISPLAY '! DUMMY RECORD WILL BE WRITTEN  !'           MTC-4   
+                  DISPLAY '! TO OUTPUT FILE                !'           MTC-4   
+                  DISPLAY '!-------------------------------!'           MTC-4   
+                  PERFORM 9400-WRITE-DUMMY-RECORD                       MTC-4   
+                END-IF                                                  MTC-4   
+           END-IF.                                                      MTC-4   
+00374                                                                   03820001
+00375 *******************                                               03830001
+00376 * DC08CPD2 COPYLIB*                                               03840001
+00377 *******************                                               03850001
+00378      COPY DC08CPD2.                                               03860001
+00379                                                                   03870001
+00380      EJECT                                                        03880001
+00381                                                                   03890001
+00382  2000-CYCLE-CHECK.                                                03900001
+00383 ***************************************************************** 03910001
+00384 * 2000-CYCLE-CHECK.                                             * 03920001
+00385 * THIS PARAGRAPH PERFORMS CYCLE NUMBER CHECKING.                * 03930001
+00386 * THE BILL ACTIVITY FILE IS READ FOR THE SOLE PURPOSE OF        * 03940001
+00387 * OBTAINING THE CYCLE AND BILLING PERIOD NUMBERS.  THE BILLACT  * 03950001
+00388 * CYCLE NUMBER SHOULD BE ONE GREATER THAN THE CYCLE NUMBER ON   * 03960001
+00389 * THE FIRST RECORD ON THE STRATA MTD FILE.                      * 03970001
+00390 * IF NOT, THE PROGRAM WILL ABEND.                               * 03980001
+00391 * THERE IS NO HEADER RECORD ON THE STRATA MTD OR EXTRACT FILE.  * 03990001
+00392 * THE BILLING PERIOD IS USED TO DETERMINE WHEN TO RESET THE     * 04000001
+00393 * STRATA MTD FILE.                                              * 04010001
+00394 * IF INVALID CYCLE NUMBER IS FOUND, THE PROGRAM WILL ABEND.     * 04020001
+00395 * CALLED BY: 1000-INITIALIZE                                    * 04030001
+00396 * CALLS: COMMON DATE SUBROUTINE DC08CPD2                        * 04040001
+00397 ***************************************************************** 04050001
+00398      IF HDR-CYCLE-IN OF BILL-HDR-REC =                            04060001
+00399                              WS-MTD-BUS-CYCLE-NUM + 1             04070001
+00400         IF HDR-BP-1-DAY OF BILL-HDR-REC = '01'                    04080001
+00401            MOVE 'Y' TO BILLACT-01BP-IND                           04090001
+00402         ELSE                                                      04100001
+00403            MOVE 'N' TO BILLACT-01BP-IND                           04110001
+00404         END-IF                                                    04120001
+00405         DISPLAY '!-----------------------------!'                 04130001
+00406         DISPLAY '! MTD-BUS CYCLE AND           !'                 04140001
+00407         DISPLAY '! BILLACT HEADER RECORDS      !'                 04150001
+00408         DISPLAY '! SUCCESSFULLY PROCESSED.     !'                 04160001
+00409         DISPLAY '! PROCESSING STATISTICS       !'                 04170001
+00410         DISPLAY '! FOLLOW:                     !'                 04180001
+00411         DISPLAY '!-----------------------------!'                 04190001
+00412         DISPLAY 'BILL ACT INPUT CYCLE NUM:       '                04200001
+00413              HDR-CYCLE-IN OF BILL-HDR-REC                         04210001
+00414         DISPLAY 'BILL ACT HDR BP-1-DAY         :   '              04220001
+00415              HDR-BP-1-DAY OF BILL-HDR-REC                         04230001
+00416                                                                   04240001
+00417         DISPLAY ' '                                               04250001
+00418         DISPLAY 'MTD STRATA CYCLE NUM          : '                04260001
+00419              WS-MTD-BUS-CYCLE-NUM                                 04270001
+00420 *       DISPLAY 'NEW STRATA EXTRACT HDR CYCLE  : '                04280001
+00421 *            STRATAEXT-CYCLE-NO OF OUT-MTD-BUS-BDAY-REC           04290001
+00422         DISPLAY ' '                                               04300001
+00423         DISPLAY ' '                                               04310001
+00424                                                                   04320001
+00425             IF HDR-BP-1-TODAY OF BILL-HDR-REC NUMERIC             04330001
+00426                 MOVE HDR-BP-1-TODAY OF BILL-HDR-REC TO            04340001
+00427                    DC08CPD2-INPUT-DATE                            04350001
+00428                 PERFORM DC08CPD2                                  04360001
+00429                 MOVE DC08CPD2-OUTPUT-DATE TO WS-HDR-BP-1-TODAY    04370001
+00430             ELSE                                                  04380001
+00431             IF HDR-NEXT-BP-1  OF BILL-HDR-REC NUMERIC             04390001
+00432                 MOVE HDR-NEXT-BP-1  OF BILL-HDR-REC TO            04400001
+00433                    DC08CPD2-INPUT-DATE                            04410001
+00434                 PERFORM DC08CPD2                                  04420001
+00435                 MOVE DC08CPD2-OUTPUT-DATE TO WS-HDR-BP-1-TODAY    04430001
+00436             ELSE                                                  04440001
+00437             DISPLAY '!-----------------------------!'             04450001
+00438             DISPLAY '! BILLACT HDR-BP-1 AND NEXT   !'             04460001
+00439             DISPLAY '! ARE NOT NUMERIC.            !'             04470001
+00440             DISPLAY '!                             !'             04480001
+00441             DISPLAY '! THIS CONDITION RESULTS IN   !'             04490001
+00442             DISPLAY '! USER ABEND CODE 910         !'             04500001
+00443             DISPLAY '! ADDITIONAL INFO FOLLOWS     !'             04510001
+00444             DISPLAY '!-----------------------------!'             04520001
+00445             DISPLAY 'BILLACT HDR-BP-1-TODAY =      : '            04530001
+00446                HDR-BP-1-TODAY                                     04540001
+00447             DISPLAY 'BILLACT HDR-NEXT-BP-1  =      : '            04550001
+00448                HDR-NEXT-BP-1                                      04560001
+00449             CALL SN01AAB USING ABEND-CODE-910                     04570001
+00450             END-IF                                                04580001
+00451 ***HDR-CURRENT-DATE WAS IN FORMAT MMDDYY; DATE ROUTINE DC08CPD2** 04590001
+00452 ***REQUIRES THAT THE DATE BE IN FORMAT YYMMDD, SO I REARRANGED ** 04600001
+00453 ***THE DATE BEFORE PASSING TO DATE ROUTINE.                    ** 04610001
+00454 *               MOVE HDR-CURRENT-DATE OF BILL-HDR-REC TO          04620001
+00455 *                  WS-TEMP-CURRENT-DATE                           04630001
+00456 *               MOVE WS-TEMP-YEAR TO WS-MOVE-YEAR                 04640001
+00457 *               MOVE WS-TEMP-MONTH TO WS-MOVE-MONTH               04650001
+00458 *               MOVE WS-TEMP-DAY TO WS-MOVE-DAY                   04660001
+00459 *               MOVE WS-MOVE-CURRENT-DATE  TO DC08CPD2-INPUT-DATE 04670001
+00460 *               PERFORM DC08CPD2                                  04680001
+00461 *               MOVE DC08CPD2-OUTPUT-DATE TO WS-HDR-BP-1-TODAY    04690001
+00462 *           END-IF                                                04700001
+00463             MOVE HDR-CURRENT-DATE OF BILL-HDR-REC TO              04710001
+00464                    WS-TEMP-CURRENT-DATE                           04720001
+00465             MOVE WS-TEMP-YEAR TO WS-MOVE-YEAR                     04730001
+00466             MOVE WS-TEMP-MONTH TO WS-MOVE-MONTH                   04740001
+00467             MOVE WS-TEMP-DAY TO WS-MOVE-DAY                       04750001
+00468             MOVE WS-MOVE-CURRENT-DATE  TO DC08CPD2-INPUT-DATE     04760001
+00469             PERFORM DC08CPD2                                      04770001
+00470             MOVE DC08CPD2-OUTPUT-DATE TO WS-HDR-CURRENT-DATE      04780001
+00471        ELSE                                                       04790001
+00472             DISPLAY '!-----------------------------!'             04800001
+00473             DISPLAY '! INPUT CYCLE NUM FROM STRATA !'             04810001
+00474             DISPLAY '! EXTRACT INPUT FILE IS       !'             04820001
+00475             DISPLAY '! NOT 1 GREATER THAN CYCLE NUM!'             04830001
+00476             DISPLAY '! FROM MTD STRATA FILE.       !'             04840001
+00477             DISPLAY '! THIS CONDITION RESULTS IN   !'             04850001
+00478             DISPLAY '! USER ABEND CODE 909         !'             04860001
+00479             DISPLAY '! ADDITIONAL INFO FOLLOWS     !'             04870001
+00480             DISPLAY '!-----------------------------!'             04880001
+00481             DISPLAY 'STRATA EXTRACT INPUT CYCLE NUM: '            04890001
+00482                WS-MTD-BUS-CYCLE-NUM                               04900001
+00483             DISPLAY 'HDR CYCLE IN                  : '            04910001
+00484                HDR-CYCLE-IN OF BILL-HDR-REC                       04920001
+00485             CALL SN01AAB USING ABEND-CODE-909                     04930001
+00486      END-IF.                                                      04940001
+00487                                                                   04950001
+00488      EJECT                                                        04960001
+00489                                                                   04970001
+00490  3000-PROCESS-RECORDS.                                            04980001
+00491 ***************************************************************** 04990001
+00492 * 3000-PROCESS-RECORDS.                                         * 05000001
+00493 * THIS PARAGRAPH PROCESSES THE BUS BDAY RECORDS.                * 05010001
+00494 * RECORD TYPES L AND F.                                         * 05020001
+00495 * CALLED BY: 0000-MAIN-CONTROL                                  * 05030001
+00496 * CALLS: 3100-PROCESS-LIVE-RECORD                               * 05040001
+00497 *        3200-PROCESS-FINAL-RECORD                              * 05050001
+00498 *        9200-READ-BILLDAY-FILE                                 * 05060001
+00499 ***************************************************************** 05070001
+00500      IF SOB-LIV-OE-LIVE (1:1) = 'L'                               05080001
+00501 *      AND SOB-LIV-RTA-INSTR-CODE NOT = 'NOUPDATE'                05090001
+00502          ADD 1 TO BUS-LIVE-RECS-READ                              05100001
+00503          PERFORM 3100-PROCESS-LIVE-RECORD                         05110001
+00504      ELSE                                                         05120001
+00505      IF SOB-FNL-OE-FINAL (1:1) = 'F'                              05130001
+00506         ADD 1 TO BUS-FINAL-RECS-READ                              05140001
+00507         PERFORM 3200-PROCESS-FINAL-RECORD                         05150001
+00508      ELSE                                                         05160001
+00509         DISPLAY ' INVALID BUS BILLDAY RECORD TYPE =    '          05170001
+00510            SOB-LIV-OE-LIVE                                        05180001
+00511                 ' ACCT = ' SOB-LIV-ACCT-NUM                       05190001
+00512                 ' INSTR-CODE = ' SOB-LIV-RTA-INSTR-CODE           05200001
+00513          END-IF                                                   05210001
+00514      END-IF.                                                      05220001
+00515                                                                   05230001
+00516      PERFORM 9200-READ-BILLDAY-FILE.                              05240001
+00517                                                                   05250001
+00518      EJECT                                                        05260001
+00519  3100-PROCESS-LIVE-RECORD.                                        05270001
+00520 ***************************************************************** 05280001
+00521 * 3100-PROCESS-LIVE-RECORD.                                     * 05290001
+00522 * THIS PARAGRAPH PROCESSES BUS RECORDS FROM THE STRATA EXTRACT  * 05300001
+00523 * FILE.                                                         * 05310001
+00524 *                                                               * 05320001
+00525 * CALLED BY:  3000-PROCESS-RECORDS                              * 05330001
+00526 * CALLS: 5000-WRITE-MTD-BUS-BDAY-RECORDS                        * 05340001
+00527 *        8000-FORMAT-DATE                                       * 05350001
+00528 ***************************************************************** 05360001
+00529      INITIALIZE OMBL.                                             05370001
+00530                                                                   05380001
+00531 ***** CAPTURE HEADER INFORMATION ******************************** 05390001
+00532      MOVE SOB-LIV-OE-LIVE (1:1)                                   05400001
+00533                       TO BBD-LIV-FNL-IND.                         05410001
+00534      MOVE HDR-CYCLE-IN                                            05420001
+00535                       TO BBD-LIV-CRIS-CYCLE-NUM.                  05430001
+00536                                                                   05440001
+00537      MOVE SOB-LIV-ACCT-NUM                                        05450001
+00538                       TO BBD-LIV-ACCOUNT-NUMBER.                  05460001
+00539      MOVE WS-HDR-BP-1-TODAY                                       05470001
+00540                       TO BBD-LIV-BP-CCYYMMDD.                     05480001
+00541                                                                   05490001
+00542 ***** CAPTURE DETAIL INFORMATION ******************************** 05500001
+00543      MOVE SOB-LIV-RTA-INSTR-CODE                                  05510001
+00544                TO BBD-LIV-RTA-INSTR-CODE.                         05520001
+00545      MOVE SOB-LIV-RTA-ACTN-CODE                                   05530001
+00546                TO BBD-LIV-RTA-ACTN-CODE.                          05540001
+00547      MOVE SOB-LIV-RTA-INTR-DELAY-DAY                              05550001
+00548                TO BBD-LIV-RTA-INTR-DELAY-DAY.                     05560001
+00549 *                                                                 05570001
+00550      IF SOB-LIV-RTA-ATR-LIST-LEN NOT NUMERIC                      05580001
+00551          MOVE +00              TO SOB-LIV-RTA-ATR-LIST-LEN        05590001
+00552      END-IF.                                                      05600001
+00553 *                                                                 05610001
+00554      MOVE SOB-LIV-RTA-ATR-LIST-LEN                                05620001
+00555                TO BBD-LIV-RTA-ATR-LIST-LEN.                       05630001
+00556      MOVE SOB-LIV-RUN-DATE-TIME                                   05640001
+00557                TO BBD-LIV-RUN-DATE-TIME.                          05650001
+00558      MOVE SOB-LIV-OE-LIVE                                         05660001
+00559                TO BBD-LIV-OE-LIVE.                                05670001
+00560      MOVE SOB-LIV-SEGMENT-ID                                      05680001
+00561                TO BBD-LIV-SEGMENT-ID.                             05690001
+00562      MOVE SOB-LIV-TEST-GROUP                                      05700001
+00563                TO BBD-LIV-TEST-GROUP.                             05710001
+00564      MOVE SOB-LIV-DECISION-ID                                     05720001
+00565                TO BBD-LIV-DECISION-ID.                            05730001
+00566      MOVE SOB-LIV-REPORT-GROUP                                    05740001
+00567                TO BBD-LIV-REPORT-GROUP.                           05750001
+00568      MOVE SOB-LIV-SCORE-MODEL                                     05760001
+00569                TO BBD-LIV-SCORE-MODEL.                            05770001
+00570 *                                                                 05780001
+00571      IF SOB-LIV-RAW-SCORE NOT NUMERIC                             05790001
+00572          MOVE +00              TO SOB-LIV-RAW-SCORE               05800001
+00573      END-IF.                                                      05810001
+00574 *                                                                 05820001
+00575      MOVE SOB-LIV-RAW-SCORE                                       05830001
+00576                TO BBD-LIV-RAW-SCORE.                              05840001
+00577      MOVE SOB-LIV-CC                                              05850001
+00578                TO BBD-LIV-CC.                                     05860001
+00579 *****THIS IS TO FIX 0C7 08/15/2007  LK*************************** 05870001
+00580 *                                                                 05880001
+00581      IF SOB-LIV-STA NOT NUMERIC                                   05890001
+00582          MOVE +00              TO SOB-LIV-STA                     05900001
+00583      END-IF.                                                      05910001
+00584 *                                                                 05920001
+00585      MOVE SOB-LIV-STA                                             05930001
+00586                TO BBD-LIV-STA.                                    05940001
+00587 *                                                                 05950001
+00588      IF SOB-LIV-RTA NOT NUMERIC                                   05960001
+00589          MOVE +00              TO SOB-LIV-RTA                     05970001
+00590      END-IF.                                                      05980001
+00591 *                                                                 05990001
+00592      MOVE SOB-LIV-RTA                                             06000001
+00593                TO BBD-LIV-RTA.                                    06010001
+00594      MOVE SOB-LIV-PB                                              06020001
+00595                TO BBD-LIV-PB.                                     06030001
+00596 *                                                                 06040001
+00597      IF SOB-LIV-RA NOT NUMERIC                                    06050001
+00598          MOVE +00              TO SOB-LIV-RA                      06060001
+00599      END-IF.                                                      06070001
+00600 *                                                                 06080001
+00601      MOVE SOB-LIV-RA                                              06090001
+00602                TO BBD-LIV-RA.                                     06100001
+00603      MOVE SOB-LIV-RANE                                            06110001
+00604                TO BBD-LIV-RANE.                                   06120001
+00605 *                                                                 06130001
+00606      IF SOB-LIV-RB NOT NUMERIC                                    06140001
+00607          MOVE +00              TO SOB-LIV-RB                      06150001
+00608      END-IF.                                                      06160001
+00609 *                                                                 06170001
+00610      MOVE SOB-LIV-RB                                              06180001
+00611                TO BBD-LIV-RB.                                     06190001
+00612      MOVE SOB-LIV-RAA                                             06200001
+00613                TO BBD-LIV-RAA.                                    06210001
+00614 *                                                                 06220001
+00615      IF SOB-LIV-NDD NOT NUMERIC                                   06230001
+00616          MOVE +00              TO SOB-LIV-NDD                     06240001
+00617      END-IF.                                                      06250001
+00618 *                                                                 06260001
+00619      MOVE SOB-LIV-NDD                                             06270001
+00620                TO BBD-LIV-NDD.                                    06280001
+00621      MOVE SOB-LIV-RBA                                             06290001
+00622                TO BBD-LIV-RBA.                                    06300001
+00623      MOVE SOB-LIV-ERA                                             06310001
+00624                TO BBD-LIV-ERA.                                    06320001
+00625      MOVE SOB-LIV-ERAA                                            06330001
+00626                TO BBD-LIV-ERAA.                                   06340001
+00627      MOVE SOB-LIV-ENE                                             06350001
+00628                TO BBD-LIV-ENE.                                    06360001
+00629      MOVE SOB-LIV-ERB                                             06370001
+00630                TO BBD-LIV-ERB.                                    06380001
+00631      MOVE SOB-LIV-ERBA                                            06390001
+00632                TO BBD-LIV-ERBA.                                   06400001
+00633 *                                                                 06410001
+00634      IF SOB-LIV-MIN-PAY-AMT NOT NUMERIC                           06420001
+00635          MOVE +00              TO SOB-LIV-MIN-PAY-AMT             06430001
+00636      END-IF.                                                      06440001
+00637 *                                                                 06450001
+00638      MOVE SOB-LIV-MIN-PAY-AMT                                     06460001
+00639                TO BBD-LIV-MIN-PAY-AMT.                            06470001
+00640 *                                                                 06480001
+00641      IF SOB-LIV-TCL-DOLR-AMT NOT NUMERIC                          06490001
+00642          MOVE +00              TO SOB-LIV-TCL-DOLR-AMT            06500001
+00643      END-IF.                                                      06510001
+00644 *                                                                 06520001
+00645      MOVE SOB-LIV-TCL-DOLR-AMT                                    06530001
+00646                TO BBD-LIV-TCL-DOLR-AMT.                           06540001
+00647 *                                                                 06550001
+00648      IF SOB-LIV-TCL-PERC-AMT NOT NUMERIC                          06560001
+00649          MOVE +00              TO SOB-LIV-TCL-PERC-AMT            06570001
+00650      END-IF.                                                      06580001
+00651 *                                                                 06590001
+00652      MOVE SOB-LIV-TCL-PERC-AMT                                    06600001
+00653                TO BBD-LIV-TCL-PERC-AMT.                           06610001
+00654 *                                                                 06620001
+00655      IF SOB-LIV-REG-STA NOT NUMERIC                               06630001
+00656          MOVE +00              TO SOB-LIV-REG-STA                 06640001
+00657      END-IF.                                                      06650001
+00658 *                                                                 06660001
+00659      MOVE SOB-LIV-REG-STA                                         06670001
+00660                TO BBD-LIV-REG-STA.                                06680001
+00661 *                                                                 06690001
+00662      IF SOB-LIV-REG-RTA NOT NUMERIC                               06700001
+00663          MOVE +00              TO SOB-LIV-REG-RTA                 06710001
+00664      END-IF.                                                      06720001
+00665 *                                                                 06730001
+00666      MOVE SOB-LIV-REG-RTA                                         06740001
+00667                TO BBD-LIV-REG-RTA.                                06750001
+00668 *                                                                 06760001
+00669      IF SOB-LIV-UNREG-STA NOT NUMERIC                             06770001
+00670          MOVE +00              TO SOB-LIV-UNREG-STA               06780001
+00671      END-IF.                                                      06790001
+00672 *                                                                 06800001
+00673      MOVE SOB-LIV-UNREG-STA                                       06810001
+00674                TO BBD-LIV-UNREG-STA.                              06820001
+00675 *                                                                 06830001
+00676      IF SOB-LIV-UNREG-RTA NOT NUMERIC                             06840001
+00677          MOVE +00              TO SOB-LIV-UNREG-RTA               06850001
+00678      END-IF.                                                      06860001
+00679 *                                                                 06870001
+00680      MOVE SOB-LIV-UNREG-RTA                                       06880001
+00681                TO BBD-LIV-UNREG-RTA.                              06890001
+00682 *                                                                 06900001
+00683      IF SOB-LIV-NON-TOLL-STA NOT NUMERIC                          06910001
+00684          MOVE +00              TO SOB-LIV-NON-TOLL-STA            06920001
+00685      END-IF.                                                      06930001
+00686 *                                                                 06940001
+00687      MOVE SOB-LIV-NON-TOLL-STA                                    06950001
+00688                TO BBD-LIV-NON-TOLL-STA.                           06960001
+00689 *                                                                 06970001
+00690      IF SOB-LIV-NON-TOLL-RTA NOT NUMERIC                          06980001
+00691          MOVE +00              TO SOB-LIV-NON-TOLL-RTA            06990001
+00692      END-IF.                                                      07000001
+00693 *                                                                 07010001
+00694      MOVE SOB-LIV-NON-TOLL-RTA                                    07020001
+00695                TO BBD-LIV-NON-TOLL-RTA.                           07030001
+00696 *                                                                 07040001
+00697      IF SOB-LIV-TOLL-STA NOT NUMERIC                              07050001
+00698          MOVE +00              TO SOB-LIV-TOLL-STA                07060001
+00699      END-IF.                                                      07070001
+00700 *                                                                 07080001
+00701      MOVE SOB-LIV-TOLL-STA                                        07090001
+00702                TO BBD-LIV-TOLL-STA.                               07100001
+00703 *                                                                 07110001
+00704      IF SOB-LIV-TOLL-RTA NOT NUMERIC                              07120001
+00705          MOVE +00              TO SOB-LIV-TOLL-RTA                07130001
+00706      END-IF.                                                      07140001
+00707 *                                                                 07150001
+00708      MOVE SOB-LIV-TOLL-RTA                                        07160001
+00709                TO BBD-LIV-TOLL-RTA.                               07170001
+00710 *                                                                 07180001
+00711      IF SOB-LIV-AFF-STA NOT NUMERIC                               07190001
+00712          MOVE +00              TO SOB-LIV-AFF-STA                 07200001
+00713      END-IF.                                                      07210001
+00714 *                                                                 07220001
+00715      MOVE SOB-LIV-AFF-STA                                         07230001
+00716                TO BBD-LIV-AFF-STA.                                07240001
+00717 *                                                                 07250001
+00718      IF SOB-LIV-AFF-RTA NOT NUMERIC                               07260001
+00719          MOVE +00              TO SOB-LIV-AFF-RTA                 07270001
+00720      END-IF.                                                      07280001
+00721 *                                                                 07290001
+00722      MOVE SOB-LIV-AFF-RTA                                         07300001
+00723                TO BBD-LIV-AFF-RTA.                                07310001
+00724      MOVE SOB-LIV-ALT-DATE-CALC                                   07320001
+00725                TO BBD-LIV-ALT-DATE-CALC.                          07330001
+00726      MOVE SOB-LIV-SALES-ELIGIBILITY-IND                           07340001
+00727                TO BBD-LIV-SALES-ELIGIBILITY-IND.                  07350001
+00728 ******************* END OF COPYBOOK DC08CB16 ******************** 07360001
+00729                                                                   07370001
+00730      PERFORM 5000-WRITE-MTD-BUS-BDAY-RECS.                        07380001
+00731                                                                   07390001
+00732      EJECT                                                        07400001
+00733  3200-PROCESS-FINAL-RECORD.                                       07410001
+00734 ***************************************************************** 07420001
+00735 * 3200-PROCESS-FINAL-RECORD.                                    * 07430001
+00736 * THIS PARAGRAPH PROCESSES BUS RECORDS FROM THE STRATA EXTRACT  * 07440001
+00737 * FILE.                                                         * 07450001
+00738 *                                                               * 07460001
+00739 * CALLED BY:  3000-PROCESS-RECORDS                              * 07470001
+00740 * CALLS: 5000-WRITE-MTD-BUS-BDAY-RECS                           * 07480001
+00741 *        8000-FORMAT-DATE                                       * 07490001
+00742 ***************************************************************** 07500001
+00743      INITIALIZE OMBF.                                             07510001
+00744                                                                   07520001
+00745 ***** CAPTURE HEADER INFORMATION ******************************** 07530001
+00746      MOVE SOB-FNL-OE-FINAL (1:1)                                  07540001
+00747                       TO BBD-FNL-LIV-IND.                         07550001
+00748      MOVE HDR-CYCLE-IN                                            07560001
+00749                       TO BBD-FNL-CRIS-CYCLE-NUM.                  07570001
+00750                                                                   07580001
+00751      MOVE SOB-FNL-ACCT-NUM                                        07590001
+00752                       TO BBD-FNL-ACCOUNT-NUMBER.                  07600001
+00753      MOVE WS-HDR-BP-1-TODAY                                       07610001
+00754                       TO BBD-FNL-BP-CCYYMMDD.                     07620001
+00755                                                                   07630001
+00756 ***** CAPTURE DETAIL INFORMATION ******************************** 07640001
+00757      MOVE SOB-FNL-RTA-INSTR-CODE                                  07650001
+00758                TO BBD-FNL-RTA-INSTR-CODE.                         07660001
+00759      MOVE SOB-FNL-RTA-ACTN-CODE                                   07670001
+00760                TO BBD-FNL-RTA-ACTN-CODE.                          07680001
+00761      MOVE SOB-FNL-RTA-INTR-DELAY-DAY                              07690001
+00762                TO BBD-FNL-RTA-INTR-DELAY-DAY.                     07700001
+00763      MOVE SOB-FNL-RTA-ATR-LIST-LEN                                07710001
+00764                TO BBD-FNL-RTA-ATR-LIST-LEN.                       07720001
+00765      MOVE SOB-FNL-RUN-DATE-TIME                                   07730001
+00766                TO BBD-FNL-RUN-DATE-TIME.                          07740001
+00767      MOVE SOB-FNL-OE-FINAL                                        07750001
+00768                TO BBD-FNL-OE-FINAL.                               07760001
+00769      MOVE SOB-FNL-SEGMENT-ID                                      07770001
+00770                TO BBD-FNL-SEGMENT-ID.                             07780001
+00771      MOVE SOB-FNL-TEST-GROUP                                      07790001
+00772                TO BBD-FNL-TEST-GROUP.                             07800001
+00773      MOVE SOB-FNL-DECISION-ID                                     07810001
+00774                TO BBD-FNL-DECISION-ID.                            07820001
+00775      MOVE SOB-FNL-REPORT-GROUP                                    07830001
+00776                TO BBD-FNL-REPORT-GROUP.                           07840001
+00777      MOVE SOB-FNL-SCORE-MODEL                                     07850001
+00778                TO BBD-FNL-SCORE-MODEL.                            07860001
+00779      MOVE SOB-FNL-RAW-SCORE                                       07870001
+00780                TO BBD-FNL-RAW-SCORE.                              07880001
+00781      MOVE SOB-FNL-FPB                                             07890001
+00782                TO BBD-FNL-FPB.                                    07900001
+00783      MOVE SOB-FNL-A1                                              07910001
+00784                TO BBD-FNL-A1.                                     07920001
+00785      MOVE SOB-FNL-A2                                              07930001
+00786                TO BBD-FNL-A2.                                     07940001
+00787      MOVE SOB-FNL-A3                                              07950001
+00788                TO BBD-FNL-A3.                                     07960001
+00789      MOVE SOB-FNL-OCA                                             07970001
+00790                TO BBD-FNL-OCA.                                    07980001
+00791      MOVE SOB-FNL-A1-ACT                                          07990001
+00792                TO BBD-FNL-A1-ACT.                                 08000001
+00793      MOVE SOB-FNL-A2-ACT                                          08010001
+00794                TO BBD-FNL-A2-ACT.                                 08020001
+00795      MOVE SOB-FNL-A3-ACT                                          08030001
+00796                TO BBD-FNL-A3-ACT.                                 08040001
+00797      MOVE SOB-FNL-OCA-ACT                                         08050001
+00798                TO BBD-FNL-OCA-ACT.                                08060001
+00799      MOVE SOB-FNL-LO-INTVL                                        08070001
+00800                TO BBD-FNL-LO-INTVL.                               08080001
+00801      MOVE SOB-FNL-LO-SER-LEV                                      08090001
+00802                TO BBD-FNL-LO-SER-LEV.                             08100001
+00803      MOVE SOB-FNL-MO-INTVL                                        08110001
+00804                TO BBD-FNL-MO-INTVL.                               08120001
+00805      MOVE SOB-FNL-MO-SER-LEV                                      08130001
+00806                TO BBD-FNL-MO-SER-LEV.                             08140001
+00807      MOVE SOB-FNL-PRI-SEC                                         08150001
+00808                TO BBD-FNL-PRI-SEC.                                08160001
+00809      MOVE SOB-FNL-SEC-TER                                         08170001
+00810                TO BBD-FNL-SEC-TER.                                08180001
+00811 ***************** END OF COPYBOOK DC08CB15 ********************** 08190001
+00812                                                                   08200001
+00813      PERFORM 5000-WRITE-MTD-BUS-BDAY-RECS.                        08210001
+00814                                                                   08220001
+00815      EJECT                                                        08230001
+00816  4000-PROCESS-MTD-BUS-BDAY-FILE.                                  08240001
+00817 ***************************************************************** 08250001
+00818 * 4000-PROCESS-MTD-BUS-BDAY-FILE                                * 08260001
+00819 * THIS PARAGRAPH APPENDS RECORDS FROM THE PREVIOUS MTD STRATA   * 08270001
+00820 * FILE TO THE CURRENT DAY'S RECORDS. IT IS NOT EXECUTED         * 08280001
+00821 * WHEN  THE BP INDICATOR IS SET TO Y.  (BP = 01)                * 08290001
+00822 *                                                               * 08300001
+00823 * CALLED BY:  0000-MAIN-CONTROL                                 * 08310001
+00824 * CALLS: 9000-READ-MTD-BUS-BDAY-FILE                            * 08320001
+00825 *        5000-WRITE-MTD-BUS-BDAY-RECS                           * 08330001
+00826 ***************************************************************** 08340001
+00827                                                                   08350001
+00828      MOVE IN-MTD-BUS-BDAY-REC                                     08360001
+00829                  TO OUT-MTD-BUS-BDAY-REC.                         08370001
+00830                                                                   08380001
+00831      PERFORM 5000-WRITE-MTD-BUS-BDAY-RECS.                        08390001
+00832                                                                   08400001
+00833      PERFORM 9000-READ-MTD-BUS-BDAY-FILE.                         08410001
+00834                                                                   08420001
+00835 *    EJECT                                                        08430001
+00836  5000-WRITE-MTD-BUS-BDAY-RECS.                                    08440001
+00837 ***************************************************************** 08450001
+00838 * 5000-WRITE-MTD-BUS-BDAY-RECS                                  * 08460001
+00839 * THIS PARAGRAPH WRITES THE BDAY   EXTRACT RECORDS FROM THE     * 08470001
+00840 * PREVIOUS BDAY   MTD FILE AND THE CURRENT DAILY EXTRACT FILE.  * 08480001
+00841 * CALLED BY:  4000-PROCESS-MTD-BUS-BDAY-FILE                    * 08490001
+00842 ***************************************************************** 08500001
+00843                                                                   08510001
+00844      WRITE OUT-MTD-BUS-BDAY-REC.                                  08520001
+00845                                                                   08530001
+00846      ADD 1 TO BDAY-MTD-RECS-WRITTEN.                              08540001
+00847                                                                   08550001
+00848      EJECT                                                        08560001
+00849  9000-READ-MTD-BUS-BDAY-FILE.                                     08570001
+00850 ***************************************************************** 08580001
+00851 * 9000-READ-MTD-BUS-BDAY-FILE                                   * 08590001
+00852 * CALLED BY:  1000-INITIALIZE                                   * 08600001
+00853 *             4000-PROCESS-MTD-BUS-BDAY-FILE                    * 08610001
+00854 ***************************************************************** 08620001
+00855      READ IN-MTD-BUS-BDAY-FILE AT END                             08630001
+00856           MOVE 'Y' TO INPUT-MTD-BUS-EOF-IND.                      08640001
+00857                                                                   08650001
+00858      IF NOT INPUT-MTD-BUS-EOF                                     08660001
+00859           ADD 1       TO BDAY-MTD-RECS-READ                       08670001
+00860      END-IF.                                                      08680001
+00861                                                                   08690001
+00862      EJECT                                                        08700001
+00863  9200-READ-BILLDAY-FILE.                                          08710001
+00864 ***************************************************************** 08720001
+00865 * 9200-READ-BILLDAY-FILE.                                       * 08730001
+00866 *      READ DAILY INPUT FILE                                    * 08740001
+00867 * CALLED BY: 1000-INITIALIZE                                    * 08750001
+00868 *            3000-PROCESS-RECORDS                               * 08760001
+00869 ***************************************************************** 08770001
+00870                                                                   08780001
+00871      READ IN-BUS-BDAY-FILE AT END                                 08790001
+00872           MOVE 'Y' TO INPUT-BUS-BDAY-EOF-IND.                     08800001
+00873                                                                   08810001
+00874      IF NOT INPUT-BUS-BDAY-EOF                                    08820001
+00875           ADD 1       TO BUS-BDAY-EXT-RECS-READ                   08830001
+00876      END-IF.                                                      08840001
+00877                                                                   08850001
+00878      EJECT                                                        08860001
+00879  9300-READ-BILLACT-FILE.                                          08870001
+00880 ***************************************************************** 08880001
+00881 * 9300-READ-BILLACT-FILE.                                       * 08890001
+00882 * CALLED BY: 1000-INITIALIZE                                    * 08900001
+00883 * BILLACT FILE HEADER RECORD IS ONLY ONE READ. IT PROVIDES THE  * 08910001
+00884 * CYCLE NUMBER TO BE ADDED TO THE EXTRACT RECORDS.              * 08920001
+00885 ***************************************************************** 08930001
+00886                                                                   08940001
+00887      READ IN-BILLACT-FILE AT END                                  08950001
+00888          MOVE 'Y' TO INPUT-BILLACT-EOF-IND.                       08960001
+00889                                                                   08970001
+00890      MOVE HDR-RCD-TYPE OF BILL-HDR-REC TO BILL-MY-REC-NUM.        08980001
+00891                                                                   08990001
+00891      EJECT                                                        MTC-4   
+00879  9400-WRITE-DUMMY-RECORD.                                         MTC-4   
+00880 ***************************************************************** MTC-4   
+00881 * 9400-WRITE-DUMMY-RECORD.                                      * MTC-4   
+00882 * CALLED BY: 1000-INITIALIZE                                    * MTC-4   
+00883 * A DUMMY RECORD WITH CURRENT CYCLE NUMBER IS WRITTEN TO THE    * MTC-4   
+00884 * OUTPUT MTD FILE WHEN STRATA FILE IS EMPTY FOR NON BILL PERIOD * MTC-4   
+00885 ***************************************************************** MTC-4   
+           INITIALIZE OMBL.                                             MTC-4   
+               MOVE 'X' TO BBD-LIV-FNL-IND.                             MTC-4   
+               MOVE HDR-CYCLE-IN TO BBD-LIV-CRIS-CYCLE-NUM.             MTC-4   
+               MOVE 2 TO BBD-LIV-PREV-CYCLE-CD.                         MTC-4   
+               MOVE ZEROS TO BBD-LIV-ACCOUNT-NUMBER.                    MTC-4   
+               PERFORM 5000-WRITE-MTD-BUS-BDAY-RECS.                    MTC-4   
+                                                                        MTC-4   
+00892 ************** END OF PROGRAM DC08CB14 ************************** 09000001
+  

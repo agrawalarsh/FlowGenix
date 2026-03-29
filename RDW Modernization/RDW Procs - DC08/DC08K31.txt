@@ -1,0 +1,484 @@
+//**********************************************************************        
+//**********************************************************************        
+//*****                P R O C   D C 0 8 K 3 1                     *****        
+//**********************************************************************        
+//**********************************************************************        
+//**                                                                   *        
+//**  D C 0 8 K 3 1                                                    *        
+//**                                                                   *        
+//**  LOAD CABS MRC DATA TO REAP.CABS_MQ5552TB                         *        
+//**  AND CREATE REFERENCE FILES FOR RATE ZONE AND ACCOUNT CODE        *        
+//**  TO BE USED IN DC08J10 TO ADD THESE FIELDS TO ACAD C USOC DATA.   *        
+//**                                                                   *        
+//**  REAP PROCESSING - LOAD CABS FILE MQ55.BU1.PFA5002.MRC(0) FROM    *        
+//**  EACH OF THE NINE RAOS TRANSMITTED INTO SITE D BY JOB DC08K30.    *        
+//**                                                                   *        
+//**  EACH SET OF FILES CONTAINS ONE BILL PERIOD.  IN ORDER TO KEEP    *        
+//**  A ROLLING SET OF THE MOST RECENT 6 MONTHS, DELETE THE MAX        *        
+//**  BILL DATE AFTER A SUCCESSFUL LOAD.                               *        
+//**  ---------------------------------------------------------------  *        
+//**  01/04 LWB - WR#0312101-E ACAD:REAP.                              *        
+//**  10/04 PWB - WR#0307221-E ACAD: RATE ZONE TABLE                   *        
+//**              CREATE RATE ZONE FILE FROM MRCALL FOR USE IN ACAD-C  *        
+//**              AND ACAD-B PROCESSING TO ASSIGN RATE ZONE VALUES     *        
+//**  05/07 CDW - WR#03025 UPDATE EMAIL STEP TO USE WCO.DEV AS FROM    *        
+//**              AND LU DATALIB FOR TO LIST                           *        
+//**  06/2008 CDS WR-03352:  ADD STEPS TO CREATE ACCT CODE REF FILE    *        
+//**  FROM CABS MRC (SEE MORE INFO IN SORT STEP).                               
+//**   ALSO CHANGED COND CODES FROM (0,NE,S030) TO ,COND=(0,NE)        *        
+//**   IN STEPS AFTER S040 CAUSE STEPS WHERE RUNNING WHEN PREVIOUS     *        
+//**   STEPS OTHER THAN S030 HAD NONZERO RETURN CODE.                  *        
+//*                                                                             
+//*  CDS 10/2009 WR-03508 CHANGE EMAIL 'FROM' ADDRESS:                          
+//*      CHANGE WCO.DEV@BELLSOUTH.COM TO WCO.DEV@ATT.COM                        
+//*                                                                             
+//*  2009/11 WR-03529 CDS: ADD NEW MRC FIELDS TO TABLE (LRECL INCREASED         
+//*    FROM 711 TO 738.                                                *        
+//*                                                                    *        
+//**  06/2013 PID 248744  (CS6266) (PROC CHANGE WAS COMMENTS ONLY)              
+//**    FOR FCC MANDATE 11-161 SWITCHED ACCESS COMPENSATION REFORM     *        
+//**    - ADD POU (PCT_ORIG_USAGE) TO MRC TABLE                                 
+//**********************************************************************        
+//**********************************************************************        
+//DC08K31 PROC DUMP='D,HOLD=YES',                                               
+//         PARMLIB=LP,                                                          
+//         LTL=LP,          USED FOR WS07                                       
+//         LPL=LP,          USED FOR WS07                                       
+//         MSG='*',                                                             
+//*        NIWLPL=LP,                                                           
+//*        NIWSITE=,                                                            
+//         PRMDYN=$ORTPRM6,                                                     
+//         RMTHOST='D',                                                         
+//         UN1=SYSDA                                                            
+//*                                                                             
+//*##################################################################           
+//*########## EDIT & LOAD HEADER RECORDS FROM GDG BASES #############           
+//*##################################################################           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S005  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S005     EXEC PGM=IEFBR14,COND=(0,NE)                                        
+//*OLD005   DD  DSN=DC08&RMTHOST..PFK31.MRCDATES,                               
+//*            DISP=(MOD,DELETE),                                               
+//*            UNIT=&UN1,                                                       
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S010  PULL OFF HEADERS FROM ALL GENERATIONS IN RAO GDGS.                    
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S010      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                           
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSOUC   DD  SYSOUT=&MSG                                                     
+//*SYSPRINT DD  SYSOUT=*                                                        
+//*SYSUDUMP DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//*SORTIN   DD  DSN=DC08&RMTHOST..PFK30A.MRCFINAL,                              
+//*            DISP=SHR                                                         
+//*        DD  DSN=DC08&RMTHOST..PFK30K.MRCFINAL,                               
+//*            DISP=SHR                                                         
+//*        DD  DSN=DC08&RMTHOST..PFK30L.MRCFINAL,                               
+//*            DISP=SHR                                                         
+//*        DD  DSN=DC08&RMTHOST..PFK30M.MRCFINAL,                               
+//*            DISP=SHR                                                         
+//*        DD  DSN=DC08&RMTHOST..PFK30T.MRCFINAL,                               
+//*            DISP=SHR                                                         
+//*        DD  DSN=DC08&RMTHOST..PFK30O.MRCFINAL,                               
+//*            DISP=SHR                                                         
+//*        DD  DSN=DC08&RMTHOST..PFK30Q.MRCFINAL,                               
+//*            DISP=SHR                                                         
+//*        DD  DSN=DC08&RMTHOST..PFK30X.MRCFINAL,                               
+//*            DISP=SHR                                                         
+//*        DD  DSN=DC08&RMTHOST..PFK30Y.MRCFINAL,                               
+//*            DISP=SHR                                                         
+//**                                                                            
+//*SORTOUT  DD  DSN=DC08&RMTHOST..PFK31.MRCDATES,                               
+//**            DISP=(NEW,CATLG,DELETE),                                        
+//*            UNIT=&UN1,                                                       
+//*            SPACE=(22,(10,10),RLSE),                                         
+//*            DCB=(LRECL=22,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//*            AVGREC=K                                                         
+//**                                                                            
+//*SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08K31A),                           
+//*            DISP=SHR                                                         
+//*SORTPARM DD  DSN=D000.&PARMLIB..PARMLIB(&PRMDYN),                            
+//*            DISP=SHR                                                         
+//*                                                                             
+//*--------------------------------------------------------------------         
+//* S020  DELETE DATA FROM REAP.MQ5552TB_CHECK_BILL.                            
+//*       MLOAD RAO/BILL DATES TO REAP.MQ5552TB_CHECK_BILL.                     
+//*--------------------------------------------------------------------         
+//*                                                                             
+//*S020     EXEC PGM=MLOAD,COND=(0,NE)                                          
+//*STEPLIB  DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08K31B),                           
+//*            DISP=SHR                                                         
+//*NIWLOGON DD  DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                       
+//*            DISP=SHR                                                         
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*DATAIN   DD  DSN=DC08&RMTHOST..PFK31.MRCDATES,                               
+//*            DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S025  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S025     EXEC PGM=IEFBR14,COND=(0,NE)                                        
+//*OLD025   DD  DSN=DC08&RMTHOST..PFK31.REPORT,                                 
+//*            DISP=(MOD,DELETE),                                               
+//*            UNIT=&UN1,                                                       
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*------------------------------------------------------------------           
+//* S030  CHECK FOR DUPLICATE AND MISSING BILL PERIODS.                         
+//*------------------------------------------------------------------           
+//*                                                                             
+//*S030     EXEC PGM=BTQMAIN,COND=(0,NE)                                        
+//*STEPLIB  DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSIN    DD  DSN=D000.LP.PARMLIB(DC08K31C),                                  
+//*            DISP=SHR                                                         
+//*NIWLOGON DD  DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                       
+//*            DISP=SHR                                                         
+//*RPTOUT   DD  DSN=DC08&RMTHOST..PFK31.REPORT,                                 
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=&UN1,                                                       
+//*            SPACE=(80,(10,10),RLSE),                                         
+//*            AVGREC=K,                                                        
+//*            DCB=(RECFM=FB,LRECL=80,BLKSIZE=0)                                
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S040  SEND ERROR EMAIL IF RETURN CODE FROM S030 <> 0                        
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S040    EXEC PGM=SN07OM3,COND=(0,EQ,S030),                                   
+//*           PARM=('CUID=DD:CUIDFILE',                                         
+//*           'F=WCO.DEV@ATT.COM',                                              
+//*           'DSN=DC08&RMTHOST..PFK31.REPORT',                                 
+//*           'S=ACAD REAP: MQ5552TB ERRORS')                                   
+//**UIDFILE DD  DSN=D000.&PARMLIB..PARMLIB(DC08K31D)                            
+//*CUIDFILE DD  DSN=DC08&RMTHOST..LU.PARMLIB(DC08K31D),                         
+//*            DISP=SHR                                                         
+//*                                                                             
+//*##################################################################           
+//*####################### REAP.CABS_MQ5552TB #######################           
+//*##################################################################           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S045  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S045     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD045   DD  DSN=DC08&RMTHOST..PFK31.MRCALL,                                  
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=&UN1,                                                       
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S050  COMBINE MRC FILES BEFORE MULTILOADING                                 
+//*                                                                             
+//* 2009/11 WR-03529 CDS: CHANGE LRECL FROM 700 TO 738 FOR NEW                  
+//*  MRC FIELDS                                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S050      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK30A.MRCFINAL,                               
+//             DISP=SHR                                                         
+//         DD  DSN=DC08&RMTHOST..PFK30K.MRCFINAL,                               
+//             DISP=SHR                                                         
+//         DD  DSN=DC08&RMTHOST..PFK30L.MRCFINAL,                               
+//             DISP=SHR                                                         
+//         DD  DSN=DC08&RMTHOST..PFK30M.MRCFINAL,                               
+//             DISP=SHR                                                         
+//         DD  DSN=DC08&RMTHOST..PFK30T.MRCFINAL,                               
+//             DISP=SHR                                                         
+//         DD  DSN=DC08&RMTHOST..PFK30O.MRCFINAL,                               
+//             DISP=SHR                                                         
+//         DD  DSN=DC08&RMTHOST..PFK30Q.MRCFINAL,                               
+//             DISP=SHR                                                         
+//         DD  DSN=DC08&RMTHOST..PFK30X.MRCFINAL,                               
+//             DISP=SHR                                                         
+//         DD  DSN=DC08&RMTHOST..PFK30Y.MRCFINAL,                               
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK31.MRCALL,                                  
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UN1,                                                       
+//             SPACE=(738,(300,100),RLSE),                                      
+//             DCB=(LRECL=738,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08K31E),                            
+//             DISP=SHR                                                         
+//SORTPARM DD  DSN=D000.&PARMLIB..PARMLIB(&PRMDYN),                             
+//             DISP=SHR                                                         
+//*                                                                             
+//*--------------------------------------------------------------------         
+//* S060  MLOAD UNLOADED CABS TABLE MQ5552TB TO REAP.CABS_MQ5552TB              
+//*  COPYLIB = MZ01U.LC.COPYLIB(MQ5552TB)                                       
+//*                                                                             
+//* 2009/11 WR-03529 CDS:                                                       
+//*  PARM CHANGED TO LOAD NEW MRC FIELDS (TA RATE TYPE TO  CNUM)                
+//*--------------------------------------------------------------------         
+//*                                                                             
+//*S060     EXEC PGM=MLOAD,COND=(0,NE)                                          
+//*STEPLIB  DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08K31F),                           
+//*            DISP=SHR                                                         
+//*NIWLOGON DD  DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                       
+//*            DISP=SHR                                                         
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*DATAIN   DD  DSN=DC08&RMTHOST..PFK31.MRCALL,                                 
+//*            DISP=SHR                                                         
+//*                                                                             
+//*------------------------------------------------------------------           
+//* S070  COLLECT STATISTICS                                                    
+//*------------------------------------------------------------------           
+//*                                                                             
+//*S070     EXEC PGM=BTQMAIN,COND=(0,NE)                                        
+//*STEPLIB  DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSIN    DD  DSN=D000.LP.PARMLIB(DC08K31G),                                  
+//*            DISP=SHR                                                         
+//*NIWLOGON DD  DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                       
+//*            DISP=SHR                                                         
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//*------------------------------------------------------------------           
+//* S080  INSERT THE CURRENT BILL DATES INTO THE PERMANENT TABLE                
+//*       AND CHECK FOR AND REMOVE DATA OVER 6 MONTHS OLD                       
+//*------------------------------------------------------------------           
+//*                                                                             
+//*S080     EXEC PGM=BTQMAIN,COND=(0,NE)                                        
+//*STEPLIB  DD  DSN=SN90.&NIWLPL..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLPL..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSIN    DD  DSN=D000.LP.PARMLIB(DC08K31H),                                  
+//*            DISP=SHR                                                         
+//*NIWLOGON DD  DSN=DC08&RMTHOST..PFK00.NIWLOGON&NIWSITE,                       
+//*            DISP=SHR                                                         
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S090  DELETE GENERATIONS FROM GDGS                                          
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S090     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD090A  DD  DSN=DC08&RMTHOST..PFK30A.MRCFINAL,                               
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=&UN1,                                                       
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//OLD090K  DD  DSN=DC08&RMTHOST..PFK30K.MRCFINAL,                               
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=&UN1,                                                       
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//OLD090L  DD  DSN=DC08&RMTHOST..PFK30L.MRCFINAL,                               
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=&UN1,                                                       
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//OLD090M  DD  DSN=DC08&RMTHOST..PFK30M.MRCFINAL,                               
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=&UN1,                                                       
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//OLD090T  DD  DSN=DC08&RMTHOST..PFK30T.MRCFINAL,                               
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=&UN1,                                                       
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//OLD090O  DD  DSN=DC08&RMTHOST..PFK30O.MRCFINAL,                               
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=&UN1,                                                       
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//OLD090Q  DD  DSN=DC08&RMTHOST..PFK30Q.MRCFINAL,                               
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=&UN1,                                                       
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//OLD090X  DD  DSN=DC08&RMTHOST..PFK30X.MRCFINAL,                               
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=&UN1,                                                       
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//OLD090Y  DD  DSN=DC08&RMTHOST..PFK30Y.MRCFINAL,                               
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=&UN1,                                                       
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S100  CREATE RATE ZONE FILE FROM MRCALL USED TO ASSIGN RATE ZONE            
+//* TO ACAD C USOC IN DC08J10                                                   
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S100      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK31.MRCALL,                                  
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK31.RATEZONE.WKLY(+1),                       
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UN1,                                                       
+//             SPACE=(81,(300,100),RLSE),                                       
+//             DCB=(LRECL=81,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08K31I),                            
+//             DISP=SHR                                                         
+//SORTPARM DD  DSN=D000.&PARMLIB..PARMLIB(&PRMDYN),                             
+//             DISP=SHR                                                         
+//*---------------------------------------------------------------------        
+//* WR-03352 06/2008                                                            
+//* THE NEXT STEPS CREATE THE ACCOUNT CODE REFERENCE FILE FROM                  
+//* THE CABS MRC DATA TO ASSIGN ACCT CODE TO C_USOC IN DC08J10.                 
+//* THE STEPS CHANGES BLANKS IN CIRCUIT LOCATION AND BCS TO 'NONE'              
+//* (CAUSE THESE FIELDS ARE PART OF THE KEY IN THE USOC FILE WHICH              
+//* HAS 'NONE' IN FLD WITH MISSING DATA).                                       
+//* AFTER CHANGING BLANKS TO 'NONE', SORT BY KEY FIELDS.                        
+//* ASSIGN 'NONE' BEFORE SORT SO THAT IT SORTS IN KEY FIELD ORDER.              
+//* THE WS07 PGM USED TO CHANGE BLANKS TO 'NONE' HAD TO BE DONE                 
+//* IN 2 STEPS CAUSE THERE IS NOT WAY TO HAVE AN 'OR' IN THE SELECT ST.         
+//*  BE WRITTEN TO THE OUTFILE).                                                
+//*---------------------------------------------------------------------        
+//*---------------------------------------------------------------------        
+//* DELETE PREVIOUS FILES                                                       
+//*---------------------------------------------------------------------        
+//S109     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD005   DD  DSN=DC08&RMTHOST..PFK31.ACCTCODE.NONELOC,                        
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=&UN1,                                                       
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* WR-03352 06/2008                                                            
+//* THIS STEP CHANGES BLANKS IN CIRCUIT LOCATION TO 'NONE'                      
+//* TO MATCH THE VALUES IN THE USOC FILE WHERE CIRC LOC = 'NONE'.               
+//* IN COL 138 FOR 9 BYTES (CIRC LOC), IF SPACES SUBSTITUTE WITH NONE           
+//* ('K' IN THE LAST CONTROL CARD INDICATES THAT ALL RECORDS SHOULD             
+//*  BE WRITTEN TO THE OUTFILE).                                                
+//*                                                                             
+//* 2009/11 WR-03529 CDS: CHANGE LRECL FROM 700 TO 738 FOR NEW                  
+//*  MRC FIELDS                                                                 
+//*---------------------------------------------------------------------        
+//S110     EXEC PGM=WS070000,REGION=40M,COND=(0,NE)                             
+//STEPLIB  DD  DSN=D000.&LTL..LOADLIB,                                          
+//            DISP=SHR                                                          
+//        DD  DSN=D000.&LPL..LOADLIB,                                           
+//            DISP=SHR                                                          
+//*                                                                             
+//INFILE   DD  DSN=DC08&RMTHOST..PFK31.MRCALL,                                  
+//            DISP=SHR                                                          
+//OUTFILE  DD  DSN=DC08&RMTHOST..PFK31.ACCTCODE.NONELOC,                        
+//            DISP=(NEW,CATLG,DELETE),                                          
+//            UNIT=&UN1,                                                        
+//            SPACE=(738,(300,100),RLSE),                                       
+//            DCB=(LRECL=738,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//            AVGREC=K                                                          
+//DELFILE  DD  DUMMY                                                            
+//SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08K31J),                            
+//            DISP=SHR                                                          
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* DELETE PREVIOUS FILES                                                       
+//*---------------------------------------------------------------------        
+//S119     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD005   DD  DSN=DC08&RMTHOST..PFK31.ACCTCODE.NONEBCS,                        
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=&UN1,                                                       
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//                                                                              
+//*---------------------------------------------------------------------        
+//* WR-03352 06/2008                                                            
+//* THIS STEP CHANGES BLANKS IN BCS TO 'NONE'                                   
+//* TO MATCH THE VALUES IN THE USOC FILE WHERE BCS = 'NONE'.                    
+//* THE WS07 SYSIN CARD READS AS FOLLOWS:                                       
+//* IN COL 155 FOR 5 BYTES (BCS), IF SPACES SUBSTITUTE WITH NONE                
+//* ('K' IN THE LAST CONTROL CARD INDICATES THAT ALL RECORDS SHOULD             
+//*  BE WRITTEN TO THE OUTFILE).                                                
+//*                                                                             
+//* 2009/11 WR-03529 CDS: CHANGE LRECL FROM 700 TO 738 FOR NEW                  
+//*  MRC FIELDS                                                                 
+//*---------------------------------------------------------------------        
+//S120     EXEC PGM=WS070000,REGION=40M,COND=(0,NE)                             
+//STEPLIB  DD  DSN=D000.&LTL..LOADLIB,                                          
+//            DISP=SHR                                                          
+//        DD  DSN=D000.&LPL..LOADLIB,                                           
+//            DISP=SHR                                                          
+//*                                                                             
+//INFILE   DD  DSN=DC08&RMTHOST..PFK31.ACCTCODE.NONELOC,                        
+//            DISP=SHR                                                          
+//OUTFILE  DD  DSN=DC08&RMTHOST..PFK31.ACCTCODE.NONEBCS,                        
+//            DISP=(NEW,CATLG,DELETE),                                          
+//            UNIT=&UN1,                                                        
+//            SPACE=(738,(300,100),RLSE),                                       
+//            DCB=(LRECL=738,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//            AVGREC=K                                                          
+//DELFILE  DD  DUMMY                                                            
+//SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08K31K),                            
+//            DISP=SHR                                                          
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* WR-03352 06/2008                                                            
+//* SORT THE MRC DATA THAT HAS 'NONE' SUBSTITUTED FOR BLANKS                    
+//*---------------------------------------------------------------------        
+//S130      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK31.ACCTCODE.NONEBCS,                        
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK31.ACCTCODE.MRCWKLY(+1),                    
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UN1,                                                       
+//             SPACE=(91,(300,100),RLSE),                                       
+//             DCB=(LRECL=91,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08K31L),                            
+//             DISP=SHR                                                         
+//SORTPARM DD  DSN=D000.&PARMLIB..PARMLIB(&PRMDYN),                             
+//             DISP=SHR                                                         
+//**********************************************************************        
+//*       END OF PROC DC08K31                                                   
+//**********************************************************************        
+  

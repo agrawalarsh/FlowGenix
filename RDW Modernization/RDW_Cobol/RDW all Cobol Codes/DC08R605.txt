@@ -1,0 +1,469 @@
+                                                                        12/06/17
+                                                                        DC08R605
+                                                                           LV014
+000100 IDENTIFICATION DIVISION.                                                 
+000200                                                                          
+000300 PROGRAM-ID.    DC08R605.                                                 
+000400                                                                          
+000500 INSTALLATION.  BELLSOUTH.                                                
+000600                                                                          
+000700 DATE-WRITTEN.  JUL 2009.                                                 
+000800                                                                          
+000900 DATE-COMPILED.                                                           
+001000                                                                          
+001100********************* N O T I C E ********************************        
+001200**    NOT FOR DISCLOSURE OUTSIDE ATT                            **        
+001300********************* N O T I C E ********************************        
+001400* OBJECTIVES:  ADD ACCOUNT CODE TO OCC/NRR DATA CREATED                   
+001500*              FROM CABS BDT/CSR THAT WILL BE SENT TO                     
+001600*              ECDW (UHV) APPLICATION.                                    
+001700*              (SEE THE -KEY FIELDS TO SEE FIELDS THAT WERE MATCHED)      
+001800*                                                                         
+001900* THE MATCH KEY IS DIFFERENT BASED ON THE ACCOUNT TYPE SO                 
+002000* THE OCC FILE WAS SPLIT INTO 2 FILES THAT ARE SORTED BY THE              
+002100* KEY BASED ON THE ACCOUNT TYPE.                                          
+002200* 'A' AND 'S' ACCOUNTS MATCH BY ASG BUT NOT CIRCUIT OR LEG.               
+002300* 'C','D', AND 'N' ACCOUNTS MATCH BY CIRCUIT,LEG AND ASG.                 
+002400* THIS PROGRAM WILL BE RUN TWICE TO PROCESS EACH FILE RESULTING           
+002500* FROM THE SPLIT/DIFFERENT SORT KEY.                                      
+002600* THERE IS LOGIC TO SPACE OUT THE CIRCUIT AND LEG IN THE KEY              
+002700* IF THE ACCOUNTS ARE 'A' OR 'S' ACCOUNT.                                 
+002800* THE OUTPUT FILES ARE CONCATENATED BACK TOGETHER IN THE NEXT STEP.       
+002900*                                                                         
+003000* INPUT:  OCC/NRR FILE CREATED FROM CABS BDT/CSR USING THE CLONED         
+003100*         EDW ETL PROGRAMS.                                               
+003200*         ACCT CODE REF FILE (CREATED FROM CABS OCC FILE)                 
+003300*                                                                         
+003400* OUTPUT: OCC/NRR FILE WITH ACCT CODE VALUES                              
+003500*                                                                         
+003600* BASED ON TESTING THERE IS A 99.6% MATCH RATE, THE UHV OCC DATA          
+003700* DOESN'T FIND A MATCH IN THE CABS OCC DATA DUE TO:                       
+003800* SOME UHV OCC'S HAVE BLANK CIRCUIT LEGS BUT THE CABS OCC DATA            
+003900* CIRCUIT LEGS ARE POPULATED.  FRED SMITH THINKS THE CABS DATA            
+004000* IS WRONG IN THIS INSTANCE.                                              
+004100*                                                                         
+004200******************************************************************        
+004300* REVISIONS:                                                     *        
+004400*                                                                *        
+004500* 07/2009 CDS                                                    *        
+004600*            INITIAL IMPLEMENTATION                              *        
+004700* 8/18/09 CDS - ADD LOGIC WHEN POPULATING THE KEYS TO SPACE OUT  *        
+004800* THE CIRCUIT/LEG IN THE KEY FOR 'A' AND 'S' ACCTS.                       
+004900* (BECAUSE THE VALUES FOR CIRCUIT IN THE MRC FILE DON'T MATCH THE         
+005000* VALUES FOR CIRCUIT IN THE USOC FILE.                                    
+005100* SEE COMMENTS UNDER OBJECTIVES FOR MORE DETAIL.                 *        
+005200*                                                                *        
+005300* 08/21/2009 CDS - CHG 1700-VALIDATE-FILES TO NOT ABEND          *        
+005400*  IF OCC FILE IS EMPTY (HAPPENED IN KY FOR A AND S ACCOUNTS     *        
+005200*                                                                *        
+005300* 09/25/2017 PID 296577B ECDW BY PR582K                          *        
+005400*  RECOMPILED DUE TO CHANGES IN COPYBOOK DC08R61L                *        
+005500******************************************************************        
+005600                                                                          
+005700 ENVIRONMENT DIVISION.                                                    
+005800                                                                          
+005900 CONFIGURATION SECTION.                                                   
+006000                                                                          
+006100 OBJECT-COMPUTER. IBM-370.                                                
+006200                                                                          
+006300 INPUT-OUTPUT SECTION.                                                    
+006400                                                                          
+006500 FILE-CONTROL.                                                            
+006600                                                                          
+006700     SELECT I-OCC-FILE      ASSIGN TO  INOCC.                             
+006800     SELECT I-OCC-AC-FILE   ASSIGN TO  INACCT.                            
+006900     SELECT O-OCC-FILE      ASSIGN TO  OUTOCC.                            
+007000                                                                          
+007100 EJECT                                                                    
+007200 DATA DIVISION.                                                           
+007300                                                                          
+007400 FILE SECTION.                                                            
+007500                                                                          
+007600***************                                                           
+007700* INPUT FILES *                                                           
+007800***************                                                           
+007900                                                                          
+008000*OCC  FILE (LOAD FILE CREATED IN THIS JOB)                                
+008100 FD  I-OCC-FILE                                                           
+008200     LABEL RECORDS ARE STANDARD                                           
+008300     RECORDING MODE IS F                                                  
+008400     DATA RECORD IS I-OCC-REC.                                            
+008500                                                                          
+008600 01  I-OCC-REC                   PIC X(400).                              
+008700                                                                          
+008800*ACCT CODE FILE (OCC'S FROM CABS)                                         
+008900 FD  I-OCC-AC-FILE                                                        
+009000     LABEL RECORDS ARE STANDARD                                           
+009100     RECORDING MODE IS F                                                  
+009200     DATA RECORD IS I-ACCTCODE-REC.                                       
+009300                                                                          
+009400 01  I-ACCTCODE-REC              PIC X(100).                              
+009500                                                                          
+009600****************                                                          
+009700* OUTPUT FILES *                                                          
+009800****************                                                          
+009900                                                                          
+010000*OCC LOAD FILE                                                            
+010100 FD  O-OCC-FILE                                                           
+010200     RECORDING MODE IS F                                                  
+010300     LABEL RECORDS ARE STANDARD                                           
+010400     BLOCK CONTAINS 0 RECORDS                                             
+010500     DATA RECORD IS O-OCC-REC.                                            
+010600                                                                          
+010700 01  O-OCC-REC                   PIC X(400).                              
+010800                                                                          
+010900 EJECT                                                                    
+011000 WORKING-STORAGE SECTION.                                                 
+011100 01  FILLER                             PIC X(40) VALUE                   
+011200     'WORKING STORAGE FOR DC08R605 BEGINS HERE'.                          
+011300**************************************************************            
+011400***    INPUT RECORD - ACCT CODE FILE FROM CABS OCC FILE                   
+011500**************************************************************            
+011600 01  OCC-AC-RECORD.                                                       
+011700     05  OCC-AC-BILL-DATE         PIC X(8).                       01      
+011800     05  OCC-AC-BAN               PIC X(10).                      09      
+011900     05  OCC-AC-CIRCUIT           PIC X(45).                      19      
+012000     05  OCC-AC-CIRCUIT-LOC       PIC X(9).                       64      
+012100     05  OCC-AC-ASG               PIC X(6).                       73      
+012200     05  OCC-AC-CLASS-OF-SERVICE  PIC X(5).                       79      
+012300     05  OCC-AC-USOC              PIC X(5).                       84      
+012400     05  OCC-AC-PHRASE-CD         PIC X(3).                       89      
+012500     05  OCC-AC-INTERSTATE-AC-CODE PIC X(3).                      92      
+012600     05  OCC-AC-INTRASTATE-AC-CODE PIC X(3).                      95      
+012700     05  OCC-AC-LOCAL-AC-CODE     PIC X(3).                       98      
+012800                                                                          
+012900**************************************************************            
+013000***              INPUT RECORD - OCC  FILE                  ***            
+013100**************************************************************            
+013200     COPY DC08R61L REPLACING 'XXX' BY IN-.                                
+013300                                                                          
+013400**************************************************************            
+013500***             OUTPUT RECORD - OCC  FILE                  ***            
+013600**************************************************************            
+013700     COPY DC08R61L REPLACING 'XXX' BY OUT-.                               
+013800                                                                          
+013900**************************************************************            
+014000***                  WORK AREAS                            ***            
+014100**************************************************************            
+014200                                                                          
+014300 01  WS-OCC-EOF-IND                      PIC X(1)  VALUE 'N'.             
+014400     88  WS-OCC-EOF                                VALUE 'Y'.             
+014500 01  WS-OCC-AC-EOF-IND                   PIC X(1)  VALUE 'N'.             
+014600     88  WS-OCC-AC-EOF                             VALUE 'Y'.             
+014700                                                                          
+014800 01  WS-OCC-RECS-READ             PIC 9(9)  VALUE ZERO.                   
+014900 01  WS-OCC-AC-RECS-READ          PIC 9(9)  VALUE ZERO.                   
+015000 01  WS-OCC-RECS-MATCHED          PIC 9(9)  VALUE ZERO.                   
+015100 01  WS-OCC-RECS-WRITTEN          PIC 9(9)  VALUE ZERO.                   
+015200                                                                          
+015300 01  WS-OCC-KEY.                                                          
+015400     05  WS-OCC-KEY-BILL-DATE     PIC X(8).                       1       
+015500     05  WS-OCC-KEY-BAN           PIC X(10).                      9       
+015600     05  WS-OCC-KEY-CIRCUIT       PIC X(45).                      19      
+015700     05  WS-OCC-KEY-CIRCUIT-LEG   PIC X(3).                       64      
+015800     05  WS-OCC-KEY-ASG           PIC X(6).                       67      
+015900     05  WS-OCC-KEY-COS           PIC X(5).                       73      
+016000     05  WS-OCC-KEY-USOC          PIC X(5).                       78      
+016100     05  WS-OCC-KEY-PHRASE-CD     PIC X(5).                       78      
+016200                                                                          
+016300 01  WS-OCC-AC-KEY.                                                       
+016400     05  WS-OCC-AC-KEY-BILL-DATE  PIC X(8).                               
+016500     05  WS-OCC-AC-KEY-BAN        PIC X(10).                              
+016600     05  WS-OCC-AC-KEY-CIRCUIT    PIC X(45).                              
+016700     05  WS-OCC-AC-KEY-CIRCUIT-LEG PIC X(3).                              
+016800     05  WS-OCC-AC-KEY-ASG        PIC X(6).                               
+016900     05  WS-OCC-AC-KEY-COS        PIC X(5).                               
+017000     05  WS-OCC-AC-KEY-USOC       PIC X(5).                               
+017100     05  WS-OCC-AC-KEY-PHRASE-CD  PIC X(5).                               
+017200                                                                          
+017300**************************************************************            
+017400***                  PROCESSING DATA                       ***            
+017500**************************************************************            
+017600*01  SN01APD                    PIC X(8)  VALUE 'SN01APD '.               
+017700*01  SN01APD-AREA.                                                        
+017800*    COPY SN01APD.                                                        
+017900                                                                          
+018000*------ABEND-------                                                       
+018100 01  CALL-ABEND-FIELDS.                                                   
+018200     05 SN01AAB             PIC X(8) VALUE 'SN01AAB '.                    
+018300**** 05 ABEND-CODE-901      PIC S9(9) COMP SYNC VALUE +901.               
+018400**** 05 ABEND-CODE-902      PIC S9(9) COMP SYNC VALUE +902.               
+018500     05 ABEND-CODE-903      PIC S9(9) COMP SYNC VALUE +903.               
+018600 EJECT                                                                    
+018700 PROCEDURE DIVISION.                                                      
+018800                                                                          
+018900******************************************************************        
+019000***                0000-MAIN                                   ***        
+019100******************************************************************        
+019200 0000-MAIN.                                                               
+019300                                                                          
+019400     DISPLAY 'PROGRAM DC08R605 - ADD CABS ACCT CODE TO OCC DATA'          
+019500             ' - LAST CHANGED 08/2009'.                                   
+019600                                                                          
+019700     PERFORM 1000-OPEN-PROCESSING.                                        
+019800     PERFORM 1500-READ-OCC-AC-CD-AND-KEY.                                 
+019900     PERFORM 1600-READ-OCC-AND-KEY.                                       
+020000                                                                          
+020100     PERFORM 1700-VALIDATE-FILES                                          
+020200                                                                          
+020300     PERFORM 2000-ADD-ACCTCODES-LOOP                                      
+020400         UNTIL WS-OCC-EOF OR WS-OCC-AC-EOF.                               
+020500                                                                          
+020600     IF WS-OCC-AC-EOF                                                     
+020700*++     DISPLAY 'MRC EOF - WRITE REMAINING OCC RECS'                      
+020800        PERFORM 2300-WRITE-REMAING-OCC-RECS                               
+020900           UNTIL WS-OCC-EOF                                               
+021000     END-IF.                                                              
+021100                                                                          
+021200     PERFORM 9000-CLOSE-PROCESSING.                                       
+021300                                                                          
+021400     GOBACK.                                                              
+021500                                                                          
+021600******************************************************************        
+021700***                1000-OPEN-PROCESSING                        ***        
+021800******************************************************************        
+021900 1000-OPEN-PROCESSING.                                                    
+022000                                                                          
+022100     OPEN INPUT  I-OCC-AC-FILE.                                           
+022200     OPEN INPUT  I-OCC-FILE.                                              
+022300     OPEN OUTPUT O-OCC-FILE.                                              
+022400                                                                          
+022500******************************************************************        
+022600***                   1500-READ-OCC-AC-CD-AND-KEY              ***        
+022700*  READ OCC FILE FROM CABS AND POPULATE KEY                               
+022800******************************************************************        
+022900 1500-READ-OCC-AC-CD-AND-KEY.                                             
+023000                                                                          
+023100     READ I-OCC-AC-FILE                                                   
+023200        INTO OCC-AC-RECORD                                                
+023300            AT END                                                        
+023400               MOVE 'Y' TO WS-OCC-AC-EOF-IND.                             
+023500                                                                          
+023600     IF NOT WS-OCC-AC-EOF                                                 
+023700         ADD  +1                  TO WS-OCC-AC-RECS-READ                  
+023800                                                                          
+023900         INITIALIZE WS-OCC-AC-KEY                                         
+024000                                                                          
+024100         MOVE OCC-AC-BILL-DATE    TO WS-OCC-AC-KEY-BILL-DATE              
+024200         MOVE OCC-AC-BAN          TO WS-OCC-AC-KEY-BAN                    
+024300                                                                          
+024400                                                                          
+024500*------- DON'T USE CIRCUIT OR LEG IN KEY IF 'A' OR 'S' ACCOUNT.           
+024600*------- (  THE CIRC LOC IN CABS OCC DATA MATCHES CIRC LEG FORMAT         
+024700*-------    IN OCC DATA, NO CONVERSION NEEDED (CIRC LEG IN USOC DATA      
+024800*-------    WAS PADDED WITH SPACES INSTEAD OF ZEROS BUT THE OCC DATA      
+024900*-------    IS PADDED WITH ZEROES, LIKE THE CABS OCC DATA) )              
+025000         IF (WS-OCC-AC-KEY-BAN(4:1) = 'A' OR 'S')                         
+025100            MOVE SPACES   TO WS-OCC-AC-KEY-CIRCUIT                        
+025200            MOVE SPACES   TO WS-OCC-AC-KEY-CIRCUIT-LEG                    
+025300         ELSE                                                             
+025400            MOVE OCC-AC-CIRCUIT      TO WS-OCC-AC-KEY-CIRCUIT             
+025500            MOVE OCC-AC-CIRCUIT-LOC(7:3)                                  
+025600                                     TO WS-OCC-AC-KEY-CIRCUIT-LEG         
+025700         END-IF                                                           
+025800                                                                          
+025900         MOVE OCC-AC-ASG          TO WS-OCC-AC-KEY-ASG                    
+026000         MOVE OCC-AC-CLASS-OF-SERVICE TO WS-OCC-AC-KEY-COS                
+026100         MOVE OCC-AC-USOC         TO WS-OCC-AC-KEY-USOC                   
+026200         MOVE OCC-AC-PHRASE-CD    TO WS-OCC-AC-KEY-PHRASE-CD              
+026300                                                                          
+026400*++      DISPLAY 'AC READ=' WS-OCC-AC-KEY                                 
+026500     END-IF.                                                              
+026600                                                                          
+026700******************************************************************        
+026800***                   1600-READ-OCC-AND-KEY                    ***        
+026900*   READ THE UHV OCC LOAD DATA AND POPULATE KEY                           
+027000******************************************************************        
+027100 1600-READ-OCC-AND-KEY.                                                   
+027200                                                                          
+027300     READ I-OCC-FILE                                                      
+027400        INTO IN-T83110-ACCESS-OCC-NRR                                     
+027500            AT END                                                        
+027600               MOVE 'Y' TO WS-OCC-EOF-IND.                                
+027700                                                                          
+027800     IF NOT WS-OCC-EOF                                                    
+027900         ADD  +1                       TO WS-OCC-RECS-READ                
+028000                                                                          
+028100         INITIALIZE WS-OCC-KEY                                            
+028200                                                                          
+028300         MOVE CABS-BILL-DATE OF IN-T83110-ACCESS-OCC-NRR                  
+028400                                       TO WS-OCC-KEY-BILL-DATE            
+028500         MOVE BAN OF IN-T83110-ACCESS-OCC-NRR                             
+028600                                       TO WS-OCC-KEY-BAN                  
+028700                                                                          
+028800*------- DON'T USE CIRCUIT OR LEG IN KEY IF 'A' OR 'S' ACCOUNT            
+028900         IF (WS-OCC-KEY-BAN(4:1) = 'A' OR 'S')                            
+029000            MOVE SPACES     TO WS-OCC-KEY-CIRCUIT                         
+029100            MOVE SPACES     TO WS-OCC-KEY-CIRCUIT-LEG                     
+029200         ELSE                                                             
+029300            MOVE CIRCUIT-NUMBER OF IN-T83110-ACCESS-OCC-NRR               
+029400                                       TO WS-OCC-KEY-CIRCUIT              
+029500            MOVE CIRCUIT-LEG OF IN-T83110-ACCESS-OCC-NRR                  
+029600                                       TO WS-OCC-KEY-CIRCUIT-LEG          
+029700         END-IF                                                           
+029800                                                                          
+029900         MOVE ASG              OF IN-T83110-ACCESS-OCC-NRR                
+030000                                       TO WS-OCC-KEY-ASG                  
+030100         MOVE CLASS-OF-SERVICE OF IN-T83110-ACCESS-OCC-NRR                
+030200                                       TO WS-OCC-KEY-COS                  
+030300         MOVE USOC OF IN-T83110-ACCESS-OCC-NRR                            
+030400                                       TO WS-OCC-KEY-USOC                 
+030500         MOVE PHRASE-CODE OF IN-T83110-ACCESS-OCC-NRR                     
+030600                                       TO WS-OCC-KEY-PHRASE-CD            
+030700*++      DISPLAY ' '                                                      
+030800*++      DISPLAY 'OC READ=' WS-OCC-KEY                                    
+030900     END-IF.                                                              
+031000                                                                          
+031100******************************************************************        
+031200******************************************************************        
+031300 1700-VALIDATE-FILES.                                                     
+031400                                                                          
+031500     DISPLAY ' '                                                          
+031600     DISPLAY 'OCC/NRR BILL DATE =  '                                      
+031700          CABS-BILL-DATE OF IN-T83110-ACCESS-OCC-NRR                      
+031800     DISPLAY 'CABS OCC BILL DATE = ' OCC-AC-BILL-DATE                     
+031900     DISPLAY ' '                                                          
+032000                                                                          
+032100     IF WS-OCC-EOF-IND = 'Y'                                              
+032200        DISPLAY '!----------------------------------------------!'        
+032300        DISPLAY '! PROGRAM DC08R605 - (OK)        '                       
+032400        DISPLAY '! NO RECORDS IN OCC/NRR FILE        '                    
+032500        DISPLAY '!----------------------------------------------!'        
+032600*!!!!   CALL SN01AAB USING ABEND-CODE-901   !!!DON'T ABEND 20090821       
+032700     END-IF                                                               
+032800                                                                          
+032900     IF WS-OCC-AC-EOF-IND = 'Y'                                           
+033000        DISPLAY '!----------------------------------------------!'        
+033100        DISPLAY '! PROGRAM DC08R605 - (OK)        '                       
+033200        DISPLAY '! NO RECORDS IN CABS OCC FILE    '                       
+033300        DISPLAY '!----------------------------------------------!'        
+033400*!!!!   CALL SN01AAB USING ABEND-CODE-902  !!! DON'T ABEND 20090821       
+033500     END-IF                                                               
+033600                                                                          
+033700     IF WS-OCC-EOF-IND = 'N'                                              
+033800        AND                                                               
+033900        WS-OCC-AC-EOF-IND = 'N'                                           
+034000        AND                                                               
+034100        CABS-BILL-DATE OF IN-T83110-ACCESS-OCC-NRR NOT =                  
+034200                                              OCC-AC-BILL-DATE            
+034300        DISPLAY '!----------------------------------------------!'        
+034400        DISPLAY '! PROGRAM DC08R605 - ABEND 903   '                       
+034500        DISPLAY '! OCC/NRR BILL PERIOD NOT = CABS OCC BILL PERIOD'        
+034600        DISPLAY '!----------------------------------------------!'        
+034700        CALL SN01AAB USING ABEND-CODE-903                                 
+034800     END-IF                                                               
+034900     CONTINUE.                                                            
+035000                                                                          
+035100******************************************************************        
+035200***                   2000-ADD-ACCTCODES-LOOP                  ***        
+035300******************************************************************        
+035400 2000-ADD-ACCTCODES-LOOP.                                                 
+035500                                                                          
+035600     EVALUATE TRUE                                                        
+035700         WHEN ( WS-OCC-AC-KEY = WS-OCC-KEY )                              
+035800*++           DISPLAY '***MATCH FOUND***'                                 
+035900              PERFORM 2100-WRITE-OUT-REC-MATCH                            
+036000              PERFORM 1600-READ-OCC-AND-KEY                               
+036100                                                                          
+036200         WHEN ( WS-OCC-AC-KEY > WS-OCC-KEY )                              
+036300*++           DISPLAY '---NO MATCH---'                                    
+036400              PERFORM 2200-WRITE-OUT-REC-NO-MATCH                         
+036500              PERFORM 1600-READ-OCC-AND-KEY                               
+036600                                                                          
+036700         WHEN ( WS-OCC-AC-KEY < WS-OCC-KEY )                              
+036800*++           DISPLAY 'ACCT KEY < USOC KEY'                               
+036900              PERFORM 1500-READ-OCC-AC-CD-AND-KEY                         
+037000     END-EVALUATE.                                                        
+037100                                                                          
+037200******************************************************************        
+037300***  CALLED IF A MATCH WAS FOUND IN THE CABS OCC (ACCT CD) FILE. ***      
+037400*    POPULATE THE REVENUE-CODE IN OCC/NRR FILE BASED ON THE               
+037500*   JUSISDICTION INDICATOR THEN WRITE THE USOC RECORD                     
+037600******************************************************************        
+037700 2100-WRITE-OUT-REC-MATCH.                                                
+037800                                                                          
+037900      ADD  +1                TO WS-OCC-RECS-MATCHED                       
+038000                                                                          
+038100     INITIALIZE OUT-T83110-ACCESS-OCC-NRR                                 
+038200     MOVE IN-T83110-ACCESS-OCC-NRR TO OUT-T83110-ACCESS-OCC-NRR           
+038300                                                                          
+038400     EVALUATE JURISDICTION OF OUT-T83110-ACCESS-OCC-NRR                   
+038500                                                                          
+038600*      -------- INTERSTATE JURISDICTION---                                
+038700       WHEN 'R'                                                           
+038800         MOVE  OCC-AC-INTERSTATE-AC-CODE                                  
+038900                      TO REVENUE-CODE OF OUT-T83110-ACCESS-OCC-NRR        
+039000                                                                          
+039100*      -------- INTRASTATE OR LOCAL JURISDICTION---                       
+039200*      -------- FOR NOW IT LOOKS LIKE 'A' IS ASSIGNED FOR INTRASTATE      
+039300*      -------- AND LOCAL JURIS (IN DC08R602).                            
+039400*      -------- SO IF JURIS IS 'A' GET THE ACCT CODE THAT ISN'T BLANK     
+039500*      -------- ON CABS OCC FILE                                          
+039600       WHEN 'A'                                                           
+039700         IF OCC-AC-INTRASTATE-AC-CODE NOT EQUAL SPACES                    
+039800            MOVE  OCC-AC-INTRASTATE-AC-CODE                               
+039900                   TO REVENUE-CODE OF OUT-T83110-ACCESS-OCC-NRR           
+040000         ELSE IF OCC-AC-LOCAL-AC-CODE      NOT EQUAL SPACES               
+040100                 MOVE  OCC-AC-LOCAL-AC-CODE                               
+040200                   TO REVENUE-CODE OF OUT-T83110-ACCESS-OCC-NRR           
+040300              ELSE                                                        
+040400                 MOVE SPACES                                              
+040500                   TO REVENUE-CODE OF OUT-T83110-ACCESS-OCC-NRR           
+040600              END-IF                                                      
+040700         END-IF                                                           
+040800                                                                          
+040900*      -------- LOCAL JURISDICTION                                        
+041000*      -------- NOT REALLY NEEDED - W NOT A VALUE IN UHV OCC DATA NOW     
+041100       WHEN 'W'                                                           
+041200         MOVE  OCC-AC-LOCAL-AC-CODE                                       
+041300                      TO REVENUE-CODE OF OUT-T83110-ACCESS-OCC-NRR        
+041400*      -------- UNKNOWN JURISDICTION---                                   
+041500       WHEN 'U'                                                           
+041600         MOVE  ' '                                                        
+041700                      TO REVENUE-CODE OF OUT-T83110-ACCESS-OCC-NRR        
+041800       WHEN OTHER                                                         
+041900         MOVE  ' '                                                        
+042000                      TO REVENUE-CODE OF OUT-T83110-ACCESS-OCC-NRR        
+042100     END-EVALUATE.                                                        
+042200                                                                          
+042300                                                                          
+042400     WRITE O-OCC-REC FROM OUT-T83110-ACCESS-OCC-NRR                       
+042500     ADD  +1            TO  WS-OCC-RECS-WRITTEN.                          
+042600                                                                          
+042700******************************************************************        
+042800*  CALLED IF NO MATCH WAS FOUND IN THE MRC ACCOUNT CODE FILE.             
+042900*  POPULATE THE REVENUE-CODE IN USOC FILE WITH A SPACE                    
+043000*  THEN WRITE USOC RECORD.                                                
+043100******************************************************************        
+043200 2200-WRITE-OUT-REC-NO-MATCH.                                             
+043300                                                                          
+043400     INITIALIZE OUT-T83110-ACCESS-OCC-NRR                                 
+043500     MOVE IN-T83110-ACCESS-OCC-NRR TO OUT-T83110-ACCESS-OCC-NRR           
+043600                                                                          
+043700     MOVE ' '  TO REVENUE-CODE OF OUT-T83110-ACCESS-OCC-NRR               
+043800                                                                          
+043900     WRITE O-OCC-REC FROM OUT-T83110-ACCESS-OCC-NRR                       
+044000     ADD  +1            TO  WS-OCC-RECS-WRITTEN.                          
+044100                                                                          
+044200******************************************************************        
+044300***     WRITE REMAING USOC RECS AFTER MRC/ACCT EOF             ***        
+044400******************************************************************        
+044500 2300-WRITE-REMAING-OCC-RECS.                                             
+044600     PERFORM 2200-WRITE-OUT-REC-NO-MATCH.                                 
+044700     PERFORM 1600-READ-OCC-AND-KEY.                                       
+044800                                                                          
+044900******************************************************************        
+045000***                9000-CLOSE-PROCESSING                       ***        
+045100******************************************************************        
+045200 9000-CLOSE-PROCESSING.                                                   
+045300                                                                          
+045400     DISPLAY ' '                                                          
+045500     DISPLAY 'ACCT CODE RECORDS READ:  ' WS-OCC-AC-RECS-READ.             
+045600     DISPLAY 'OCC RECORDS READ:        ' WS-OCC-RECS-READ.                
+045700     DISPLAY 'OCC RECORDS MATCHED:     ' WS-OCC-RECS-MATCHED.             
+045800     DISPLAY 'OCC RECORDS WRITTEN:     ' WS-OCC-RECS-WRITTEN.             
+045900                                                                          
+046000     CLOSE I-OCC-AC-FILE.                                                 
+046100     CLOSE I-OCC-FILE.                                                    
+046200     CLOSE O-OCC-FILE.                                                    
+  

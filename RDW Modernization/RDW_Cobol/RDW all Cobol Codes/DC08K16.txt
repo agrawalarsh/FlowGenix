@@ -1,0 +1,517 @@
+                                                                        04/15/13
+                                                                        DC08K16 
+                                                                           LV048
+000100 IDENTIFICATION DIVISION.                                                 
+000200 PROGRAM-ID.    DC08K16.                                                  
+000300 AUTHOR.  FRED SMITH.                                                     
+000400 INSTALLATION.  BELLSOUTH TELE.                                           
+000500 DATE-WRITTEN.  OCTOBER 1998.                                             
+000600 DATE-COMPILED.                                                           
+000700                                                                          
+000800********************* N O T I C E ********************************        
+000900*     NOT FOR DISCLOSURE OUTSIDE THE BELLSOUTH COMPANIES         *        
+001000*     EXCEPT UNDER WRITTEN AGREEMENT                             *        
+001100******************************************************************        
+001200* OBJECTIVES:  THIS PROGRAM POPULATES SORTED USOC RECORDS        *        
+001300*   WITH PRODUCT CODE/SERVICE OFFERING (BASED ON BASIC CLASS     *        
+001400*   OF SERVICE.                                                  *        
+001500*                                                                *        
+001600* INPUT:  DC08?.PFK12.BCSVCSRT                                   *        
+001700* INPUT:  DC08?.PFK12.UPDTSRT1                                   *        
+001800* OUTPUT  DC08?.PFK12.BSVCSRT2                                   *        
+001900*                                                                *        
+002000******************************************************************        
+002100************* M O D I F I C A T I O N  L O G *********************        
+002200*                                                                *        
+002300* 04/99  FS  INCREASE USOC LRECL FROM 153 TO 275                 *        
+002400* 11/02  PWB WR#0201102-E                                        *        
+002500*            COMPILED WITH NEW DC08K10E COPYLIB; INCREASED       *        
+002600*            RECORD LENGTH FOR I-USOC-REC, O-USOC-REC FROM       *        
+002700*            275 TO 350                                          *        
+002800* 06/03  PWB WR#0303041-E                                        *        
+002900*            NEW COPYLIB DC08K10E; INCREASE MONTHS-TO-EXPIRE     *        
+003000*            ON USOC FILE FROM 2 TO 3 DIGITS                     *        
+003100* 10/04  PWB WR#0307221-E                                        *        
+003200*            RECOMPILE FOR NEW COPYLIB DC08K10E                  *        
+003300* 2007/01 CDS WR-03045 (ADD FIELDS TO IBS TABLES)                *WR03045 
+003400*            RECOMPILE FOR NEW COPYLIB DC08K10E                  *WR03045 
+003500* 2007/05 CDS WR-03175 (IBS REVISIONS)                           *WR03175 
+003600*            EXPAND USOC RECORD FROM 350 TO 360                  *WR03175 
+003700*            RECOMPILE FOR NEW COPYLIB DC08K10E                  *WR03175 
+003800*                                                                *        
+003801* 2013/06 (CS6266) PID 248744                                             
+003802*           RECOMPILE FOR CHG TO COPYLIB DC08K10A/E (ADD POU)     248744  
+003810*                                                                *        
+003900******************************************************************        
+004000 ENVIRONMENT DIVISION.                                                    
+004100 CONFIGURATION SECTION.                                                   
+004200 OBJECT-COMPUTER. IBM-370.                                                
+004300 INPUT-OUTPUT SECTION.                                                    
+004400 FILE-CONTROL.                                                            
+004500     SELECT I-XREF-FILE ASSIGN TO INFILE1.                                
+004600     SELECT I-USOC-FILE ASSIGN TO INFILE2.                                
+004700     SELECT O-USOC-FILE ASSIGN TO OUTFILE1.                               
+004800                                                                          
+004900 DATA DIVISION.                                                           
+005000 FILE SECTION.                                                            
+005100                                                                          
+005200***************                                                           
+005300* INPUT FILES *                                                           
+005400***************                                                           
+005500                                                                          
+005600                                                                          
+005700*USOC FILE                                                                
+005800 FD  I-USOC-FILE                                                          
+005900     LABEL RECORDS ARE STANDARD                                           
+006000     RECORDING MODE IS F                                                  
+006100     DATA RECORD IS I-USOC-REC.                                           
+006200                                                                          
+006300 01  I-USOC-REC                  PIC X(360).                      WR03175 
+006400                                                                          
+006500*XREF FILE                                                                
+006600 FD  I-XREF-FILE                                                          
+006700     LABEL RECORDS ARE STANDARD                                           
+006800     RECORDING MODE IS F                                                  
+006900     DATA RECORD IS I-XREF-REC.                                           
+007000                                                                          
+007100 01  I-XREF-REC                  PIC X(84).                               
+007200                                                                          
+007300****************                                                          
+007400* OUTPUT FILES *                                                          
+007500****************                                                          
+007600                                                                          
+007700  FD  O-USOC-FILE                                                         
+007800      RECORDING MODE IS F                                                 
+007900      LABEL RECORDS ARE STANDARD                                          
+008000      BLOCK CONTAINS 0 RECORDS                                            
+008100      DATA RECORD IS O-USOC-REC.                                          
+008200                                                                          
+008300  01  O-USOC-REC                PIC X(360).                       WR03175 
+008400                                                                          
+008500                                                                          
+008600 WORKING-STORAGE SECTION.                                                 
+008700                                                                          
+008800 01  FILLER                              PIC X(27) VALUE                  
+008900            'WORKING STORAGE STARTS HERE'.                                
+009000                                                                          
+009100**************************************************************            
+009200***                   INDICATORS                           ***            
+009300**************************************************************            
+009400 01  WS010-USOC-FILE-EOF-IND             PIC X(1)  VALUE 'N'.             
+009500     88  WS010-USOC-FILE-EOF                       VALUE 'Y'.             
+009600 01  WS010-XREF-FILE-EOF-IND             PIC X(1)  VALUE 'N'.             
+009700     88  WS010-XREF-FILE-EOF                       VALUE 'Y'.             
+009800 01  WS010-WARNING-IND                  PIC 9(8)   VALUE ZEROES.          
+009900 01  WARNING-IND REDEFINES WS010-WARNING-IND.                             
+010000     05  LESS-THAN-2-BILLING-PERIODS    PIC 9(1).                         
+010100     05  DUAL-USOC-REJECTION-RECORD     PIC 9(1).                         
+010200                                                                          
+010300**************************************************************            
+010400***                      CONSTANTS                         ***            
+010500**************************************************************            
+010600 01  WS015-ONE                    PIC 9(9)  VALUE 000000001.              
+010700 01  WS015-YES                    PIC X(1)  VALUE 'Y'.                    
+010800 01  WS015-NO                     PIC X(1)  VALUE 'N'.                    
+010900 01  WS015-ZERO                   PIC 9(2)  VALUE 00.                     
+011000 01  WS015-SPACE                  PIC X(5)  VALUE SPACE.                  
+011100 01  WS015-IND                    PIC 9(1)  VALUE 1.                      
+011200                                                                          
+011300**************************************************************            
+011400***                       COUNTERS                         ***            
+011500**************************************************************            
+011600 01  WS020-BILL-DATE-COUNT        PIC 9(2)  VALUE 00.                     
+011700 01  WS020-USOC-RECS-READ         PIC 9(9)  VALUE 000000000.              
+011800 01  WS020-XREF-RECS-READ         PIC 9(9)  VALUE 000000000.              
+011900 01  WS020-USOC-RECS-WRITTEN      PIC 9(9)  VALUE 000000000.              
+012000 01  WS020-PROD-CODE-NOT-FOUND    PIC 9(9)  VALUE 000000000.              
+012100 01  WS020-DUP-XREF-RECS          PIC 9(9)  VALUE 000000000.              
+012200 01  WS020-USOC-WARNING-RECORDS   PIC 9(9)  VALUE 00000000000000.         
+012300 01  WS020-USOC-WARN2-RECORDS     PIC 9(9)  VALUE 00000000000000.         
+012400 01  WS020-SUB                    PIC 9(4)  VALUE 0000.                   
+012500 01  WS020-SUB2                   PIC 9(4)  VALUE 0000.                   
+012600                                                                          
+012700**************************************************************            
+012800***                    STORAGE AREAS                       ***            
+012900**************************************************************            
+013000 01  WS030-STAT-DATE                  PIC 9(9).                           
+013100 01  WS030-STAT-TIME                  PIC 9(9).                           
+013200 01  WS030-STAT-SITE                  PIC X(12).                          
+013300 01  WS030-USOC.                                                          
+013400     05  WS030-USOC-BAN               PIC X(10) VALUE SPACES.             
+013500     05  WS030-USOC-USOC              PIC X(5) VALUE SPACES.              
+013600     05  WS030-USOC-BCSVC             PIC X(5) VALUE SPACES.              
+013700 01  WS030-XREF.                                                          
+013800     05  WS030-XREF-BAN               PIC X(10) VALUE SPACES.             
+013900     05  WS030-XREF-USOC              PIC X(5) VALUE SPACES.              
+014000     05  WS030-XREF-BCSVC             PIC X(5) VALUE SPACES.              
+014100 01  WS030-USOC-WARNING-TABLE.                                            
+014200     05  WS030-USOC-WARNING           OCCURS 10 TIMES.                    
+014300         10  WS030-USOCX              PIC X(5).                           
+014400         10  WS030-USOC-CIRCUIT       PIC X(45).                          
+014500         10  WS030-INTER-REVENUE      PIC S9(12)V99.                      
+014600         10  WS030-INTRA-REVENUE      PIC S9(12)V99.                      
+014700 01  WS030-USOC-WARN2-TABLE.                                              
+014800     05  WS030-USOC-WARN2             OCCURS 10 TIMES.                    
+014900         10  WS030-USOC2              PIC X(5).                           
+015000         10  WS030-USOC-CIRCUIT2      PIC X(45).                          
+015100         10  WS030-INTER-REVENUE2     PIC S9(12)V99.                      
+015200         10  WS030-INTRA-REVENUE2     PIC S9(12)V99.                      
+015300 01  WS030-PROD-SO-DUP.                                                   
+015400         10  WS030-PRODUCT-CODE-DUP   PIC X(3) VALUE SPACES.              
+015500         10  WS030-SVC-OFFERING-DUP   PIC X(3) VALUE SPACES.              
+015600 01  WS030-XREF-PHRASE                PIC X(3).                           
+015700 01  WS030-XREF-ACCT                  PIC X(3).                           
+015800 01  WS030-XREF-SVC                   PIC X(3).                           
+015900**************************************************************            
+016000***              INPUT RECORDS                             ***            
+016100**************************************************************            
+016200 01  USOC-RECORD.                                                         
+016300     COPY DC08K10E REPLACING 'XXX' BY ====.                               
+016400                                                                          
+016500 01  XREF-RECORD.                                                         
+016600     05  FILLER               PIC X(36) VALUE SPACES.                     
+016700     05  XREF-BAN             PIC X(10) VALUE SPACES.                     
+016800     05  XREF-USOC            PIC X(5) VALUE SPACES.                      
+016900     05  XREF-BCSVC           PIC X(5) VALUE SPACES.                      
+017000     05  XREF-PHRASE          PIC X(3) VALUE SPACES.                      
+017100     05  FILLER               PIC X(9) VALUE SPACES.                      
+017200     05  XREF-ACCT            PIC X(3) VALUE SPACES.                      
+017300     05  XREF-SVC             PIC X(3) VALUE SPACES.                      
+017400     05  FILLER               PIC X(2) VALUE SPACES.                      
+017500     05  PROD-SO.                                                         
+017600         10  PRODUCT-CODE     PIC X(3) VALUE SPACES.                      
+017700         10  SVC-OFFERING     PIC X(3) VALUE SPACES.                      
+017800     05  FILLER               PIC X(2) VALUE SPACES.                      
+017900                                                                          
+018000**************************************************************            
+018100                                                                          
+018200 01  WS040-DATA.                                                          
+018300     05  WS040-DATA-WORD      PIC X(4)  VALUE 'DATA'.                     
+018400     05  FILLER               PIC X(66) VALUE SPACES.                     
+018500                                                                          
+018600 01  WS040-SUBJECT.                                                       
+018700     05  WS040-SUBJECT-WORD   PIC X(10) VALUE 'SUBJECT:  '.               
+018800     05  WS040-SUBJECT-DET    PIC X(29)                                   
+018900         VALUE 'ACAD-B DATA EXTRACT FROM CABS'.                           
+019000     05  FILLER               PIC X(41) VALUE SPACES.                     
+019100                                                                          
+019200 01  WS040-BLANK-LINE         PIC X(80) VALUE ALL SPACES.                 
+019300                                                                          
+019400 01  WS040-HDG1.                                                          
+019500     05  WS040-HDG1-A         PIC X(8)  VALUE SPACES.                     
+019600     05  WS040-HDG1-B         PIC X(29)                                   
+019700         VALUE 'ACAD-B Data Extract from CABS'.                           
+019800     05  FILLER               PIC X(43) VALUE SPACES.                     
+019900                                                                          
+020000 01  WS040-HDG2.                                                          
+020100     05  WS040-HDG2-A         PIC X(6)  VALUE SPACES.                     
+020200     05  WS040-HDG2-B         PIC X(32)                                   
+020300         VALUE '    **** Job Statistics ****    '.                        
+020400     05  FILLER               PIC X(42) VALUE SPACES.                     
+020500                                                                          
+020600 01  WS040-HDG3.                                                          
+020700     05  WS040-HDG3-A         PIC X(17)                                   
+020800                              VALUE '    Processed on '.                  
+020900     05  WS040-HDG3-DATE      PIC X(10).                                  
+021000     05  WS040-HDG3-B         PIC X(4)  VALUE ' AT '.                     
+021100     05  WS040-HDG3-TIME      PIC X(5).                                   
+021200     05  WS040-HDG3-C         PIC X(4)  VALUE ' EST'.                     
+021300     05  FILLER               PIC X(40) VALUE SPACES.                     
+021400                                                                          
+021500 01  WS040-DET5.                                                          
+021600     05  WS040-DET5-A             PIC X(30)                               
+021700         VALUE 'Number of USOC Records:       '.                          
+021800     05  WS040-USOC-RECS-FORMAT   PIC ZZZ,ZZZ,ZZ9.                        
+021900     05  FILLER                   PIC X(39) VALUE SPACES.                 
+022000                                                                          
+022100 01  WS040-DET12.                                                         
+022200     05  WS040-DET12-A            PIC X(30)                               
+022300         VALUE 'Bill Dates Included:          '.                          
+022400     05  FILLER                   PIC X(50) VALUE SPACES.                 
+022500                                                                          
+022600 01  WS040-DET13.                                                         
+022700     05  WS040-DET13-A            PIC X(5)  VALUE SPACES.                 
+022800     05  WS040-BILL-MONTH         PIC X(2).                               
+022900     05  FILLER                   PIC X(1)  VALUE '-'.                    
+023000     05  WS040-BILL-DAY           PIC X(2).                               
+023100     05  FILLER                   PIC X(1)  VALUE '-'.                    
+023200     05  WS040-BILL-YEAR          PIC X(4).                               
+023300     05  FILLER                   PIC X(65) VALUE SPACES.                 
+023400                                                                          
+023500 01  WS040-WARN1.                                                         
+023600     05  FILLER               PIC X(40) VALUE                             
+023700         '****************************************'.                      
+023800     05  FILLER               PIC X(40) VALUE                             
+023900         '****************************************'.                      
+024000                                                                          
+024100 01  WS040-WARN2.                                                         
+024200     05  FILLER               PIC X(40) VALUE                             
+024300         '**                          W  A  R  N  '.                      
+024400     05  FILLER               PIC X(40) VALUE                             
+024500         'I  N  G                               **'.                      
+024600                                                                          
+024700 01  WS040-WARN3.                                                         
+024800     05  FILLER               PIC X(40) VALUE                             
+024900         '**                                      '.                      
+025000     05  FILLER               PIC X(40) VALUE                             
+025100         '                                      **'.                      
+025200                                                                          
+025300 01  WS040-WARN4.                                                         
+025400     05  FILLER               PIC X(40) VALUE                             
+025500         '**             FEWER THAN TWO BILLING PE'.                      
+025600     05  FILLER               PIC X(40) VALUE                             
+025700         'RIODS HAVE BEEN PROCESSED!!           **'.                      
+025800                                                                          
+025900 01  WS040-WARN5.                                                         
+026000     05  FILLER               PIC X(40) VALUE                             
+026100         '**             REVENUE FOR TWO BILLING P'.                      
+026200     05  FILLER               PIC X(40) VALUE                             
+026300         'ERIODS HAVE EXCEEDED $50M!!           **'.                      
+026400                                                                          
+026500 01  WS040-WARN6.                                                         
+026600     05  FILLER               PIC X(40) VALUE                             
+026700         '**            REVENUE FOR THREE BILLING '.                      
+026800     05  FILLER               PIC X(40) VALUE                             
+026900         'PERIODS HAVE EXCEEDED $75M!!          **'.                      
+027000                                                                          
+027100 01  WS040-WARN7.                                                         
+027200     05  FILLER               PIC X(40) VALUE                             
+027300         '**                       TOTAL REVENUE H'.                      
+027400     05  FILLER               PIC X(40) VALUE                             
+027500         'AS EXCEEDED $99M!!                    **'.                      
+027600                                                                          
+027700 01  WS040-WARN8.                                                         
+027800     05  FILLER               PIC X(8) VALUE                              
+027900         '** USOC '.                                                      
+028000     05  WS040-WARN8-USOC     PIC X(05) VALUE SPACES.                     
+028100     05  FILLER               PIC X(9) VALUE                              
+028200         ' CIRCUIT '.                                                     
+028300     05  WS040-WARN8-CIRCUIT  PIC X(45) VALUE SPACES.                     
+028400     05  FILLER               PIC X(13) VALUE                             
+028500         ' OVER $1M! **'.                                                 
+028600                                                                          
+028700 01  WS040-WARN82.                                                        
+028800     05  FILLER               PIC X(8) VALUE                              
+028900         '** USOC '.                                                      
+029000     05  WS040-WARN82-USOC    PIC X(05) VALUE SPACES.                     
+029100     05  FILLER               PIC X(9) VALUE                              
+029200         ' CIRCUIT '.                                                     
+029300     05  WS040-WARN82-CIRCUIT PIC X(45) VALUE SPACES.                     
+029400     05  FILLER               PIC X(13) VALUE                             
+029500         ' NEGATIVE! **'.                                                 
+029600                                                                          
+029700 01  WS040-WARN9.                                                         
+029800     05  FILLER               PIC X(26) VALUE                             
+029900         '**             A TOTAL OF '.                                    
+030000     05  WS040-WARN9-RECORDS  PIC Z(09) VALUE SPACES.                     
+030100     05  FILLER               PIC X(45) VALUE                             
+030200         ' USOC RECORDS HAS EXCEEDED $1M             **'.                 
+030300                                                                          
+030400 01  WS040-WARN10.                                                        
+030500     05  FILLER               PIC X(26) VALUE                             
+030600         '**             A TOTAL OF '.                                    
+030700     05  WS040-WARN10-RECORDS PIC Z(09) VALUE SPACES.                     
+030800     05  FILLER               PIC X(45) VALUE                             
+030900         ' USOC RECORDS HAS NEGATIVE REVENUE         **'.                 
+031000                                                                          
+031100                                                                          
+031200**************************************************************            
+031300***                  PROCESSING DATA                       ***            
+031400**************************************************************            
+031500 01  SN01APD                    PIC X(8)  VALUE 'SN01APD '.               
+031600 01  SN01APD-AREA.                                                        
+031700     COPY SN01APD.                                                        
+031800                                                                          
+031900                                                                          
+032000 PROCEDURE DIVISION.                                                      
+032100                                                                          
+032200******************************************************************        
+032300******************************************************************        
+032400***                0000-POPULATE-RECORDS                       ***        
+032500***                *********************                       ***        
+032600******************************************************************        
+032700******************************************************************        
+032800 0000-POPULATE-RECORDS.                                                   
+032900     DISPLAY 'PROGRAM DC08K16 - LAST CHANGED pid 248744 06/2013'.       5 
+033000                                                                          
+033100     PERFORM 1000-OPEN-PROCESSING.                                        
+033200                                                                          
+033300     PERFORM 0130-GET-NEXT-USOC.                                          
+033400     PERFORM 0140-GET-NEXT-XREF.                                          
+033500     IF NOT WS010-USOC-FILE-EOF OR                                        
+033600        NOT WS010-XREF-FILE-EOF                                           
+033700        PERFORM 3000-MATCH-USOC UNTIL WS010-USOC-FILE-EOF OR              
+033800                                      WS010-XREF-FILE-EOF.                
+033900*    END-IF.                                                              
+034000                                                                          
+034100     IF NOT WS010-USOC-FILE-EOF                                           
+034200        PERFORM 0150-WRITE-LAST-USOC                                      
+034300        PERFORM 0160-READ-WRITE-USOC UNTIL WS010-USOC-FILE-EOF.           
+034400                                                                          
+034500     IF WS020-USOC-RECS-READ   =  ZERO                                    
+034600           MOVE '1052'  TO  RETURN-CODE.                                  
+034700     IF WS020-XREF-RECS-READ   =  ZERO                                    
+034800           MOVE '1052'  TO  RETURN-CODE.                                  
+034900                                                                          
+035000     PERFORM 9000-CLOSE-PROCESSING.                                       
+035100                                                                          
+035200     GOBACK.                                                              
+035300                                                                          
+035400******************************************************************        
+035500***                1000-OPEN-PROCESSING                        ***        
+035600***                ********************                        ***        
+035700******************************************************************        
+035800 1000-OPEN-PROCESSING.                                                    
+035900     OPEN INPUT I-USOC-FILE.                                              
+036000     OPEN INPUT I-XREF-FILE.                                              
+036100     OPEN OUTPUT O-USOC-FILE.                                             
+036200                                                                          
+036300     CALL SN01APD USING SN01APD-AREA.                                     
+036400     CANCEL SN01APD.                                                      
+036500     MOVE PD-EXT-CALENDAR-DATE  TO  WS030-STAT-DATE.                      
+036600     MOVE PD-SITE-NAME          TO  WS030-STAT-SITE.                      
+036700     MOVE PD-TIME               TO  WS030-STAT-TIME.                      
+036800     DISPLAY 'CURR DATE ' WS030-STAT-DATE.                                
+036900     DISPLAY 'CURR-SITE ' WS030-STAT-SITE.                                
+037000     DISPLAY 'CURR-TIME ' WS030-STAT-TIME.                                
+037100                                                                          
+037200     MOVE ZERO TO WS010-WARNING-IND.                                      
+037300                                                                          
+037400******************************************************************        
+037500***                   3000-MATCH-USOC                          ***        
+037600***                   ***************                          ***        
+037700******************************************************************        
+037800 3000-MATCH-USOC.                                                         
+037900*    DISPLAY WS030-XREF, ' ', WS030-USOC, ' ', PRODUCT-CODE.              
+038000     IF WS030-XREF < WS030-USOC                                           
+038100          PERFORM 0140-GET-NEXT-XREF                                      
+038200     ELSE                                                                 
+038300     IF WS030-XREF = WS030-USOC                                           
+038400          MOVE PRODUCT-CODE TO USOC-PROD-CODE                             
+038500*         DISPLAY 'MATCH', PRODUCT-CODE, USOC-PROD-CODE                   
+038600          MOVE SVC-OFFERING TO USOC-SVC-OFF                               
+038700          WRITE O-USOC-REC FROM USOC-RECORD                               
+038800          ADD WS015-ONE TO WS020-USOC-RECS-WRITTEN                        
+038900          PERFORM 0130-GET-NEXT-USOC                                      
+039000     ELSE                                                                 
+039100*         DISPLAY 'NO XREF FOUND FOR:  ', USOC-KEY                        
+039200          WRITE O-USOC-REC FROM USOC-RECORD                               
+039300          ADD WS015-ONE TO WS020-USOC-RECS-WRITTEN                        
+039400          ADD WS015-ONE TO WS020-PROD-CODE-NOT-FOUND                      
+039500          PERFORM 0130-GET-NEXT-USOC.                                     
+039600*    END-IF.                                                              
+039700                                                                          
+039800******************************************************************        
+039900***                   0130-GET-NEXT-USOC                       ***        
+040000***                   ******************                       ***        
+040100******************************************************************        
+040200 0130-GET-NEXT-USOC.                                                      
+040300     READ I-USOC-FILE INTO USOC-RECORD                                    
+040400          AT END                                                          
+040500             MOVE 'Y' TO WS010-USOC-FILE-EOF-IND.                         
+040600     IF NOT WS010-USOC-FILE-EOF                                           
+040700          ADD WS015-ONE  TO  WS020-USOC-RECS-READ.                        
+040800     MOVE USOC-BAN-10 TO WS030-USOC-BAN.                                  
+040900     MOVE USOC-USOC TO WS030-USOC-USOC.                                   
+041000     MOVE USOC-CLASS-OF-SERVICE TO WS030-USOC-BCSVC.                      
+041100     MOVE 'XXX' TO USOC-PROD-CODE.                                        
+041200     MOVE 'XXX' TO USOC-SVC-OFF.                                          
+041300                                                                          
+041400******************************************************************        
+041500***                   0140-GET-NEXT-XREF                       ***        
+041600***                   ******************                       ***        
+041700******************************************************************        
+041800 0140-GET-NEXT-XREF.                                                      
+041900     READ I-XREF-FILE INTO XREF-RECORD                                    
+042000          AT END                                                          
+042100             MOVE 'Y' TO WS010-XREF-FILE-EOF-IND.                         
+042200     IF NOT WS010-XREF-FILE-EOF                                           
+042300          ADD WS015-ONE  TO  WS020-XREF-RECS-READ.                        
+042400     IF XREF-BAN = WS030-XREF-BAN AND                                     
+042500        XREF-USOC = WS030-XREF-USOC AND                                   
+042600        XREF-BCSVC = WS030-XREF-BCSVC                                     
+042700          PERFORM 0170-DUPLICATE-XREF.                                    
+042800     MOVE XREF-BAN TO WS030-XREF-BAN.                                     
+042900     MOVE XREF-USOC TO WS030-XREF-USOC.                                   
+043000     MOVE XREF-BCSVC TO WS030-XREF-BCSVC.                                 
+043100     MOVE XREF-PHRASE TO WS030-XREF-PHRASE.                               
+043200     MOVE XREF-ACCT TO WS030-XREF-ACCT.                                   
+043300     MOVE XREF-SVC TO WS030-XREF-SVC.                                     
+043400     MOVE PROD-SO TO WS030-PROD-SO-DUP.                                   
+043500                                                                          
+043600                                                                          
+043700******************************************************************        
+043800***                   0150-WRITE-LAST-USOC                     ***        
+043900***                   ******************                       ***        
+044000******************************************************************        
+044100 0150-WRITE-LAST-USOC.                                                    
+044200     IF USOC-KEY NOT = SPACES                                             
+044300          MOVE 'XXX' TO USOC-PROD-CODE                                    
+044400          MOVE 'XXX' TO USOC-SVC-OFF                                      
+044500*         DISPLAY 'NO XREF FOUND FOR:  ', USOC-KEY                        
+044600          ADD WS015-ONE TO WS020-PROD-CODE-NOT-FOUND                      
+044700          WRITE O-USOC-REC FROM USOC-RECORD                               
+044800          ADD WS015-ONE TO WS020-USOC-RECS-WRITTEN.                       
+044900                                                                          
+045000******************************************************************        
+045100***                   0160-READ-WRITE-USOC                     ***        
+045200***                   ******************                       ***        
+045300******************************************************************        
+045400 0160-READ-WRITE-USOC.                                                    
+045500     READ I-USOC-FILE INTO USOC-RECORD                                    
+045600          AT END                                                          
+045700             MOVE 'Y' TO WS010-USOC-FILE-EOF-IND.                         
+045800     IF NOT WS010-USOC-FILE-EOF                                           
+045900          ADD WS015-ONE  TO  WS020-USOC-RECS-READ                         
+046000          MOVE 'XXX' TO USOC-PROD-CODE                                    
+046100          MOVE 'XXX' TO USOC-SVC-OFF                                      
+046200*         DISPLAY 'NO XREF FOUND FOR:  ', USOC-KEY                        
+046300          ADD WS015-ONE TO WS020-PROD-CODE-NOT-FOUND                      
+046400          WRITE O-USOC-REC FROM USOC-RECORD                               
+046500          ADD WS015-ONE TO WS020-USOC-RECS-WRITTEN.                       
+046600                                                                          
+046700                                                                          
+046800******************************************************************        
+046900***                   0170-DUPLICATE-XREF                      ***        
+047000***                   ******************                       ***        
+047100******************************************************************        
+047200 0170-DUPLICATE-XREF.                                                     
+047300     IF NOT WS010-XREF-FILE-EOF                                           
+047400*          DISPLAY 'DUPLICATE XREF RECORD'                                
+047500*          DISPLAY WS030-XREF-BAN, ' ',                                   
+047600*              WS030-XREF-USOC, ' ', WS030-XREF-BCSVC, ' ',               
+047700*              WS030-XREF-PHRASE, ' ', WS030-XREF-ACCT, ' ',              
+047800*              WS030-XREF-SVC, ' ',                                       
+047900*              WS030-PRODUCT-CODE-DUP, ' ', WS030-SVC-OFFERING-DUP        
+048000*          DISPLAY XREF-BAN, ' ',                                         
+048100*              XREF-USOC, ' ', XREF-BCSVC, ' ',                           
+048200*              XREF-PHRASE, ' ', XREF-ACCT, ' ',                          
+048300*              XREF-SVC, ' ',                                             
+048400*              PRODUCT-CODE, ' ', SVC-OFFERING                            
+048500           ADD WS015-ONE TO WS020-DUP-XREF-RECS.                          
+048600                                                                          
+048700******************************************************************        
+048800******************************************************************        
+048900***                9000-CLOSE-PROCESSING                       ***        
+049000***                *********************                       ***        
+049100******************************************************************        
+049200 9000-CLOSE-PROCESSING.                                                   
+049300     DISPLAY '***** DC08K16  JOB STATISTICS *****'.                       
+049400     DISPLAY ' NUMBER OF USOC RECS READ: ' WS020-USOC-RECS-READ.          
+049500     DISPLAY ' NUMBER OF XREF RECS READ: ' WS020-XREF-RECS-READ.          
+049600     DISPLAY ' NUMBER OF USOC RECS WRITTEN: ',                            
+049700                                    WS020-USOC-RECS-WRITTEN.              
+049800     DISPLAY ' XREF NOT FOUND: '                                          
+049900                                    WS020-PROD-CODE-NOT-FOUND.            
+050000     DISPLAY ' DUPLICATE XREF RECORDS: '                                  
+050100                                    WS020-DUP-XREF-RECS.                  
+050200     DISPLAY 'RETURN-CODE ==> ' RETURN-CODE.                              
+050300                                                                          
+050400     CLOSE I-USOC-FILE.                                                   
+050500     CLOSE I-XREF-FILE.                                                   
+050600     CLOSE O-USOC-FILE.                                                   
+050700                                                                          
+050800******************************************************************        
+050900*   END OF PROGRAM DC08K16                                                
+051000******************************************************************        
+

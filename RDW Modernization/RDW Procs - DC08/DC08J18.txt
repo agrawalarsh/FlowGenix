@@ -1,0 +1,306 @@
+//DC08J18 PROC DUMP='D,HOLD=YES',                                               
+//            GDGIN='+1',                                                       
+//            GDGLOAD='+1',                                                     
+//            SITE='D',                                                         
+//            PARMLIB=LP,                                                       
+//            PLOAD=LP,                                                         
+//            TLOAD=LP,                                                         
+//*            NIWSITE=,                                                        
+//*            NIWLIB=LP,                                                       
+//            MSGCLS='*'                                                        
+//*                                                                             
+//**********************************************************************        
+//*                                                                             
+//* !!!! DON'T CHANGE STEP NAMES DUE TO RCFLIBS AND COND CODE LOGIC             
+//*                                                                             
+//* PROCESS THE OC&C STATUS FILES FROM CABS/DC08J17 IN RAOS AND                 
+//* CREATE REPORTS FOR ACAD OC&C'S THAT HAVE BEEN PROCESSED IN CABS.            
+//* FIRST REPORT SHOWS COUNTS OF COMPLETED, SEND AGAIN AND ERROR RECS           
+//* BY CREDIT PLAN.                                                             
+//* SECOND REPORT SHOWS ERROR DETAILS BY CREDIT PLAN.                           
+//* (THE 3RD REPORT, SLA ERRORS, WAS DELETED 2008/11)                           
+//*                                                                             
+//* EMAIL REPORTS.                                                              
+//*                                                                             
+//* 2008/11 CDS: THIS PROC WAS REDESIGNED TO LOAD THE CABS STATUS FILE          
+//* TO A TERADATA TABLE AND CREATE REPORTS FROM THE TABLE.  THIS                
+//* ELIMINATES HAVING TO HARD CODE A REPORT EVERYTIME A CREDIT                  
+//* PLAN(PHRASE CODE, NARR) IS ADDED TO ACAD (OR OTHER ICS CREDITS).            
+//*                                                                             
+//**********************************************************************        
+//* (ALL CHANGES BEFORE 2008/11 WERE BEFORE THE REDESIGN:)                      
+//*                                                                             
+//*  LWB 01/2002   WR#???????                                                   
+//*  - CHANGED TO NO LONGER COMPARE RECORD COUNTS SINCE FLEXP                   
+//*    RECORDS WOULD ALWAYS CAUSE A MISMATCH.                                   
+//*                                                                             
+//*  MW  08/2002   WR#0202131-E                                                 
+//*  - CHANGED TO PROCESS NEW FORMATTED FILE FROM JOB DC08J17 AND               
+//*    TO RETRIEVE GAC & AUDIT DETAILS FOR SLA RECORDS TO FACILITATE            
+//*    MORE DETAILED REPORTING FOR CREDITS                                      
+//*                                                                             
+//*  MW  09/2002   WR#0207111-E                                                 
+//*  - CHANGED INPUT FILE RECORD LENGTH FROM 100 TO 110 CHARACTERS              
+//*                                                                             
+//*  PWB 10/2002   WR#0210161-E                                                 
+//*  - CHANGED FROM EMAIL ID FROM FRED SMITH TO PATTY BOWMAN IN                 
+//*                                                                             
+//*  MW  05/2004   WR#0405134-E                                                 
+//*  - CHANGED FILE RECORD LENGTH FROM 110 TO 260 CHARACTERS - S010             
+//*                                                                             
+//*  CS  09/2006   WR-02961                                                     
+//*  - CHANGE PGM DC08J181 TO INCLUDE NEW CONTRACT TARIFFS.                     
+//*  - CHANGE EMAIL SENDER TO PROD SUPPORT                                      
+//*                                                                             
+//*  CDW 05/2007   WR-03025                                                     
+//*  - UPDATED EMAIL STEPS TO USE NEW FROM DATA                                 
+//*    AND NEW LU DATALIB FOR TO LIST                                           
+//* ----------------------------------------------------                        
+//* 2008/11 CDS WR-03353 C SIMPSON:                                             
+//* THIS PROCESS WAS REDESIGNED TO LOAD THE CABS STATUS FILE                    
+//* TO A TERADATA TABLE AND CREATE REPORTS FROM THE TABLE.  THIS                
+//* ELIMINATES HAVING TO HARD CODE A REPORT EVERYTIME A CREDIT                  
+//* PLAN(PHRASE CODE, NARR) IS ADDED TO ACAD.                                   
+//* THE PGMS DC08J180 AND DC08J181 WERE REPLACED BY A PGM THAT                  
+//* CREATED THE LOAD FILE (DC08J182) AND BTEQ SCRIPTS TO CREATE                 
+//* THE REPORTS.                                                                
+//*                                                                     21690078
+//*  CDS 10/2009 WR-03508 CHANGE EMAIL 'FROM' ADDRESS:                          
+//*      CHANGE WCO.DEV@BELLSOUTH.COM TO WCO.DEV@ATT.COM                        
+//**********************************************************************        
+//*  COPY THE GDG FROM RAO'S INTO 1 FILE (OCC STATUS FILE FROM CABS)            
+//**********************************************************************        
+//S010COPY EXEC PGM=IEBGENER,COND=(0,NE)                                21700099
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SYSPRINT DD  SYSOUT=&MSGCLS                                                   
+//SYSOUT   DD  SYSOUT=&MSGCLS                                                   
+//SYSUT1   DD  DSN=DC08&SITE..PFJ17A.MKRECS(0),                                 
+//             DISP=SHR                                                         
+//         DD  DSN=DC08&SITE..PFJ17K.MKRECS(0),                                 
+//             DISP=SHR                                                         
+//         DD  DSN=DC08&SITE..PFJ17L.MKRECS(0),                                 
+//             DISP=SHR                                                         
+//         DD  DSN=DC08&SITE..PFJ17M.MKRECS(0),                                 
+//             DISP=SHR                                                         
+//         DD  DSN=DC08&SITE..PFJ17T.MKRECS(0),                                 
+//             DISP=SHR                                                         
+//         DD  DSN=DC08&SITE..PFJ17X.MKRECS(0),                                 
+//             DISP=SHR                                                         
+//         DD  DSN=DC08&SITE..PFJ17O.MKRECS(0),                                 
+//             DISP=SHR                                                         
+//         DD  DSN=DC08&SITE..PFJ17Y.MKRECS(0),                                 
+//             DISP=SHR                                                         
+//         DD  DSN=DC08&SITE..PFJ17Q.MKRECS(0),                                 
+//             DISP=SHR                                                         
+//SYSUT2   DD  DSN=DC08&SITE..PFJ18.CABSTAT.IN(+1),                             
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(260,(10,5),RLSE),                                         
+//             AVGREC=K,                                                        
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=260,BLKSIZE=0)                      
+//SYSIN    DD  DUMMY                                                            
+//*                                                                             
+//**********************************************************************        
+//* CREATE LOAD FILE FROM CABS STATUS FILES                                     
+//* (FORMAT DATE, ADD STATE AND ERROR DESC)                                     
+//* RETURN CC=1003 IF ALL THE FILES WERE EMPTY                                  
+//**********************************************************************        
+//*                                                                             
+//S020OUT  EXEC PGM=DC08J182,REGION=40M,COND=(0,NE)                             
+//*                                                                             
+//STEPLIB  DD  DSN=D000.&TLOAD..LOADLIB,                                        
+//             DISP=SHR                                                         
+//         DD  DSN=D000.&PLOAD..LOADLIB,                                        
+//             DISP=SHR                                                         
+//*                                                                             
+//* ===========PROCESSED OCCS FROM RAOS========================                 
+//INFILE   DD  DSN=DC08&SITE..PFJ18.CABSTAT.IN(&GDGIN),                         
+//             DISP=SHR                                                         
+//*                                                                             
+//* ================== OUTPUT LOAD FILE =============================           
+//LOADFILE DD  DSN=DC08&SITE..PFJ18.CABSTAT.LOAD(+1),                           
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(331,(10,10),RLSE),                                        
+//             AVGREC=K,                                                        
+//             DCB=(RECFM=FB,LRECL=331,BLKSIZE=0)                               
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSGCLS                                                   
+//SYSPUNCH DD  SYSOUT=&MSGCLS                                                   
+//SYSTSIN  DD  DUMMY                                                            
+//SYSOUT   DD  SYSOUT=&MSGCLS                                                   
+//SYSOUC   DD  SYSOUT=&MSGCLS                                                   
+//SYSDBOUT DD  SYSOUT=&MSGCLS                                                   
+//SYSABOUT DD  SYSOUT=&MSGCLS                                                   
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//**********************************************************************        
+//* LOAD CABS OCC STATUS RECORDS TO ACAD.CABS_OCC_STATUS                        
+//**********************************************************************        
+//*                                                                             
+//*S030LOAD EXEC PGM=MLOAD,COND=(0,NE)                                          
+//*STEPLIB  DD  DSN=SN90.&NIWLIB..APF.NIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.NIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*-------- LOGON FILE                                                          
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*            DISP=SHR                                                         
+//*-------- LOAD DATASET                                                        
+//*DATAIN   DD  DSN=DC08&SITE..PFJ18.CABSTAT.LOAD(&GDGLOAD),                    
+//*            DISP=SHR                                                         
+//*-------- MULTILOAD CONTROL STATEMENTS                                        
+//*SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08J18A),                           
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSOUT   DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//**********************************************************************00120004
+//*        DELETE RPT DATASETS                                                  
+//**********************************************************************00120004
+//*                                                                             
+//S035DEL1 EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//STATRPT  DD  DSN=DC08&SITE..PFJ18.RPT.OCCSTAT,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//**********************************************************************00120004
+//*    PRODUCE EMAIL REPORT OF CABS STATUS COUNTS BY CREDIT TYPE                
+//*    (COMPLETED, SEND AGAIN, ERROR)                                           
+//*    RETURN CC=3 IF REPORT HAS DATA                                           
+//**********************************************************************00120004
+//*                                                                             
+//*S040RPT1 EXEC  PGM=BTQMAIN,COND=(3,LT)                               00024000
+//*                                                                     03267007
+//*STEPLIB  DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*--------PARM CONTAINING THE NIW LOGON                                        
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*             DISP=SHR                                                        
+//*SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08J18B),                           
+//*            DISP=SHR                                                         
+//*RPTOUT   DD  DSN=DC08&SITE..PFJ18.RPT.OCCSTAT,                               
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(110,(1,1),RLSE),                                          
+//*            DCB=(LRECL=110,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//*            AVGREC=K                                                         
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSOUT   DD  SYSOUT=&MSGCLS                                                  
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//**********************************************************************00120004
+//* EMAIL OCC STATUS REPORT IF IT HAS DATAT (CC=3 IN PREV STEP).                
+//*                                                                             
+//* (DON'T USE IF S040RPT1.RUN = FALSE BECAUSE IT WILL RUN THIS                 
+//*  STEP RUN EVEN IF CABS FILES HAD NO RECS - CC=1003 IN COBOL STEP).          
+//**********************************************************************00120004
+//*IF1      IF (S040RPT1.RC = 3 ) THEN                                          
+//*S050EM1  EXEC PGM=SN07OM3,                                                   
+//*            PARM=('CUID=DD:CUIDFILE',                                        
+//*            'F=WCO.DEV@ATT.COM',                                             
+//*            'DSN=DC08&SITE..PFJ18.RPT.OCCSTAT',                              
+//*            'S=ACAD OC&C VALIDATION')                                        
+//*                                                                             
+//*CUIDFILE DD  DSN=DC08&SITE..LU.PARMLIB(DC08J18A),                            
+//*            DISP=SHR                                                         
+//*IF1      ENDIF                                                               
+//*                                                                             
+//**********************************************************************00120004
+//*        DELETE RPT DATASETS                                                  
+//**********************************************************************00120004
+//*                                                                             
+//*S055DEL2 EXEC PGM=IEFBR14,COND=(3,LT)                                        
+//*STATRPT  DD  DSN=DC08&SITE..PFJ18.RPT.OCCERR,                                
+//*            DISP=(MOD,DELETE),                                               
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//**********************************************************************00120004
+//*    PRODUCE EMAIL REPORT OF CABS ERRORS                                      
+//*    RETURN CC=3 IF REPORT HAS DATA                                           
+//**********************************************************************00120004
+//*                                                                             
+//*S060RPT2 EXEC  PGM=BTQMAIN,COND=(3,LT)                               00024000
+//*                                                                     03267007
+//*STEPLIB  DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*--------PARM CONTAINING THE NIW LOGON                                        
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*            DISP=SHR                                                         
+//*SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08J18C),                           
+//*            DISP=SHR                                                         
+//*RPTOUT   DD  DSN=DC08&SITE..PFJ18.RPT.OCCERR,                                
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(95,(1,1),RLSE),                                           
+//*            DCB=(LRECL=95,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//*            AVGREC=K                                                         
+//*                                                                             
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSOUT   DD  SYSOUT=&MSGCLS                                                  
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//**********************************************************************00120004
+//* EMAIL ERROR REPORT IF IT HAS DATAT (CC=3 IN PREV STEP).                     
+//*                                                                             
+//* (DON'T USE IF S040RPT1.RUN = FALSE BECAUSE IT WILL RUN THIS                 
+//*  STEP RUN EVEN IF CABS FILES HAD NO RECS - CC=1003 IN COBOL STEP).          
+//**********************************************************************00120004
+//*IF2      IF (S060RPT2.RC = 3 ) THEN                                          
+//*S070EM2  EXEC PGM=SN07OM3,                                                   
+//*            PARM=('CUID=DD:CUIDFILE',                                        
+//*            'F=WCO.DEV@ATT.COM',                                             
+//*            'DSN=DC08&SITE..PFJ18.RPT.OCCERR',                               
+//*            'S=ACAD OC&C ERRORS')                                            
+//*                                                                             
+//*CUIDFILE DD  DSN=DC08&SITE..LU.PARMLIB(DC08J18A),                            
+//*            DISP=SHR                                                         
+//*IF2      ENDIF                                                               
+//*                                                                             
+//**********************************************************************        
+//* CHANGE NULL RPT_DATE TO TODAYS DATE                                         
+//* AND COLLECT STATISTICS ON CABS_OCC_STATUS                                   
+//**********************************************************************        
+//*S080DATE EXEC PGM=BTQMAIN,COND=(3,LT)                                        
+//*STEPLIB  DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSIN    DD  DSN=D000.&PARMLIB..PARMLIB(DC08J18D),                           
+//*            DISP=SHR                                                         
+//*--------PARM CONTAINING THE NIW LOGON                                        
+//*NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                          
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION RX293P                           
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF            *         
+//*********************************************************************         
+//SMTSCON EXEC PROC=DWMTSCON,                                                   
+//   SOURCE='PFJ18',REGION1='PJ',TABLE='TABL034',HLQ='DC08D',                   
+//   PARM1='MLOADHTN1NULL'                                                      
+//STEP01.LOADCARD DD DSN=D000.&PARMLIB..PARMLIB(DC08J18A),DISP=SHR              
+//STEP02.SORTIN DD  DSN=DC08&SITE..PFJ18.CABSTAT.LOAD(&GDGLOAD),                
+//        DISP=SHR                                                              
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNREFLAKE                     *         
+//*********************************************************************         
+//SNOWCOPY EXEC PROC=MTSCON14,                                                  
+//   SOURCE='PFJ18',REGION1='PJ',TABLE='TABL034',HLQ='DC08D'                    
+//**********************************************************************        
+//*           END OF PROC DC08J18                                               
+//**********************************************************************        
+

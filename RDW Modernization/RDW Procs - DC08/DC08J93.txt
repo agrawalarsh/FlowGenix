@@ -1,0 +1,112 @@
+//DC08J93 PROC                                                                  
+//*       DUMP='D,HOLD=YES',                                                    
+//*       PLIB=LP,                                                              
+//*        SIWLIB=LP,                                                           
+//*        RMTHOST='D',                                                         
+//*        MSG='*'                                                              
+//**                                                                            
+//***********************************************************************       
+//**                                                                            
+//** WIRELESS CONTRACT AUDIT REPORT                                             
+//**                                                                            
+//** THIS JOB IS RUN WEEKLY ON FRIDAYS AND DISPLAYS CHANGES THAT                
+//** HAVE BEEN MADE TO THE WLESS CONTRACTS IN PAST 7 DAYS.                      
+//** THE REPORT IS EMAILED TO MANAGEMENT.                                       
+//**                                                                            
+//***** DO NOT RENAME STEPS - THERE IS FUNKY JCL IF LOGIC                       
+//***** BASED ON CONDITION CODES                                                
+//***** THAT DETERMINE IF REPORTS SHOULD BE EMAILED!                            
+//***** THE RCFLIB MEMBER CONTAINS THESE STEP NAMES.                            
+//**                                                                            
+//** THIS REPORT IS EMAILED ONLY IF IT CONTAINS DATA, AS DETERMINED             
+//** BY A CONDITION CODE SET IN THE BTEQ. IF ANOTHER REPORT IS ADDED            
+//** PATTERN THIS PROC LIKE DC08J87 SO THAT ONLY RPTS WITH DATA                 
+//** GET EMAILED.                                                               
+//**                                                                            
+//**                                                                            
+//** REVISION HISTORY:                                                          
+//** 06/2006 CDS WR 02819 - INITIAL CREATION                                    
+//** 04/2007 CDS WR-03167 CHANGE EMAIL FROM TO WCO.DEV                          
+//** CHANGE EMAIL SUBJECT FROM AUDIT TO ACTIVITY                                
+//** 05/2007 CDW WR-03025 CHG EMAIL STEP TO USE LU DATALIB FOR TO LIST          
+//**                                                                            
+//** CDS 10/2009 WR-03508 CHANGE EMAIL 'FROM' ADDRESS:                          
+//**     CHANGE WCO.DEV@BELLSOUTH.COM TO WCO.DEV@ATT.COM                        
+//**                                                                            
+//**********************************************************************00120004
+//** THE STEPS THAT PRODUCE A REPORT WILL RETURN A NON ZERO RC                  
+//** TO INDICATE THAT A REPORT CONTAINED DATA.  THE EMAIL STEP FOR              
+//** THE REPORT ONLY RUNS IF THE CORRECT RC WAS SET IN THE STEP THAT            
+//** CREATED THE REPORT.  SINCE THERE ARE NOW NON ZERO RC'S THAT                
+//** INDICATE A REPORT HAD DATA, I HAD TO USE JCL IF STATEMENTS TO              
+//** INCLUDE THE NON ZERO RETURN CODES.                                         
+//** IF A NEW REPORT IS ADDED, THEN THE RETURN CODE FOR                         
+//** THE NEW REPORT SHOULD BE ADDED TO THE EXISTING IF STATEMENTS.              
+//** THE FOLLOWING RETURN CODES ARE SET IF THERE IS DATA ON THE RPTS:           
+//** 1482 - CONTRACT AUDIT                                                      
+//**********************************************************************00120004
+//**                                                                            
+//S010     EXEC PGM=IDCAMS                                                      
+//SYSPRINT DD SYSOUT=*                                                          
+//SYSIN    DD *                                                                 
+   DELETE DC08D.PFJ93.GEOCODE.TEMP1                                             
+    SET MAXCC = 0                                                               
+//*                                                                             
+//**********************************************************************00120004
+//**       DELETE OLD DATASET - WLESS CONTRACT AUDIT                            
+//**********************************************************************00120004
+//*S010DAUD EXEC PGM=IEFBR14,COND=(0,NE)                                        
+//**                                                                            
+//*WCONAUD DD  DSN=DC08&RMTHOST..PFJ93.WCONAUD,                                 
+//*            DISP=(MOD,DELETE),                                               
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(TRK,(1,1),RLSE)                                           
+//**                                                                            
+//**********************************************************************00120004
+//** PRODUCE REPORT OF CHANGES TO WLESS CONTRACTS                               
+//** RETURN CODE SHOULD BE SET TO 1482 IF THERE IS DATA ON THE REPORT           
+//**********************************************************************00120004
+//**                                                                            
+//*S020RAUD EXEC PGM=BTQMAIN,COND=(0,NE)                                00024000
+//*STEPLIB DD  DSN=SN90.&SIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&SIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSIN   DD  DSN=D000.&PLIB..PARMLIB(DC08J93A),                               
+//*            DISP=SHR                                                         
+//**                                                                    03267007
+//*SYSOUT  DD  SYSOUT=&MSG                                                      
+//*SYSTERM DD  SYSOUT=&MSG                                                      
+//*SYSPRINT DD SYSOUT=&MSG                                                      
+//*SYSABEND DD SYSOUT=&DUMP                                                     
+//**                                                                            
+//*RPTOUT  DD  DSN=DC08&RMTHOST..PFJ93.WCONAUD,                                 
+//*            DISP=(NEW,CATLG,DELETE),                                         
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(130,(10,10),RLSE),                                        
+//*            DCB=(LRECL=130,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//*            AVGREC=K                                                         
+//**                                                                            
+//**                                                                            
+//**********************************************************************00120004
+//**       EMAIL REPORT(S) TO CLIENTS & SYSTEM SUPPORT STAFF                    
+//**       IF THERE WERE CHANGED CONTRACTS (CC = 1482 IN PREV STEP)             
+//**********************************************************************00120004
+//**                                                                            
+//*AUDMAIL IF (S020RAUD.RC EQ 1482) THEN                                        
+//*S030MAUD EXEC PGM=SN07OM3,                                                   
+//*            PARM=('CUID=DD:CUIDFILE',                                        
+//*            'F=WCO.DEV@ATT.COM',                                             
+//*            'DSN=DC08&RMTHOST..PFJ93.WCONAUD',                               
+//*            'S=ACAD WIRELESS MSA ACTIVITY')                                  
+//**                                                                            
+//**DIST   DD  DSN=D000.&PLIB..PARMLIB(DC08J93B),                               
+//*CUIDFILE DD DSN=DC08&RMTHOST..LU.PARMLIB(DC08J93B),                          
+//*            DISP=SHR                                                         
+//*AUDMAIL ENDIF                                                                
+//**                                                                            
+//**---------------------------------------------------------------------       
+//**       END OF CATALOGED PROCEDURE                                           
+//**---------------------------------------------------------------------       
+  

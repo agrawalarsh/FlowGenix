@@ -1,0 +1,222 @@
+//**********************************************************************00120004
+//*   WIRELESS REWARDS AND INCENTIVES                                   00120004
+//*                                                                     00120004
+//*   09/2003 CDS (UPDATED 01/06 VIA WR-02783 VERIZON CONTRACT)         00120004
+//*   01/06 CDS WR-02783  VERIZON CONTRACT:                             00120004
+//*   CHANGED THE COMMENTS DUE TO LOGIC CHANGING IN THE PARMS:          00120004
+//*                                                                     00120004
+//*  DETERMINE ELIGIBLE REVENUE,                                        00120004
+//*  APPLICABLE CREDIT PERCENTAGES AND PRELIMINARY CREDIT               00120004
+//*  FOR CURRENT BILL PERIOD BEING PROCESSED AND STORE RESULTS          00120004
+//*  IN 2 HISTORICAL CREDIT TABLES, 1 AT SERVICE LEVEL AND              00120004
+//*  ANOTHER A 9156 OCC LEVEL.                                          00120004
+//*  THE 9156 LEVEL CREDITS WILL BE ACCESSED BY MABS JOB MQ28A88        00120004
+//*  WHICH COMPUTES FINAL CREDIT AND FORMATS 9156 OCC FILES.            00120004
+//*                                                                     00120004
+//* 01/06 CDS WR-02783 VERIZON CONTRACT:                                00120004
+//*   THIS PROCESS WAS CHANGED TO APPLY CREDIT PCT AT AT SERVICE        00120004
+//*   LEVEL INSTEAD OF THE CONTRACT LEVEL BASED ON THE SERVICE          00120004
+//*   SPECIFIED IN THE WLESS_CON_REWARD AND WLESS_CON_INCENTIVE_        00120004
+//*   REWARD TABLES.                                                    00120004
+//*   A NEW TABLE WAS ADDED TO STORE THE ELIG REV, PCT AND CREDIT       00120004
+//*   AT A 9156 + SERVICE LEVEL (WLESS_CREDIT_SVC TABLE).               00120004
+//*   I DID NOT CHANGE STRUCTURE/UPI OF ORIGINAL WLESS_CREDIT TBL       00120004
+//*   WHICH IS USED BY MABS TO FORMAT THE 9156 OCC FILES.                       
+//*   BOTH WLESS_CREDIT AND WLESS_CREDIT_SVC WILL HAVE THE SAME         00120004
+//*   CREDITS JUST AT DIFFERENT LEVELS, (THE ADJUSTMENTS COMPUTED       00120004
+//*   IN DC08J90 WILL ALSO BE IN BOTH TABLES).                          00120004
+//*   THE NEW WLESS_CREDIT_SVC TABLE IS MAINLY FOR REPORTING/AUDIT      00120004
+//*   WHILE WLESS_CREDIT IS AT THE 9156 LEVEL AND USED TO FORMAT        00120004
+//*   THE OCC RECORDS IN MQ28A88D.                                      00120004
+//*   THE REASON I ADDED THE SERVICE FLD TO A NEW CREDIT TABLE          00120004
+//*   AND DIDN'T CHANGE ORIGINAL CREDIT TABLE BECAUSE:                  00120004
+//*   1. WE KNOW THE 9156 LEVEL TABLE WORKS WITH CRIS & I DIDN'T        00120004
+//*   WANT TO CHANGE IT AND ADD A RISK OF IT BEING INVALID IN CRIS      00120004
+//*   SINCE IT SEEMS IMPOSSIBLE TO ADEQUATELY TEST WITH CRIS.           00120004
+//*   2. THE DATA HAS TO BE AT THE 9156 LEVEL TO KNOW WHICH             00120004
+//*   PHRASE CODE TO ASSIGN DEPENDING IF THE CREDIT IS NEG OR POS.      00120004
+//*   3. I HAD TO DESIGN THE MABS CHANGES IN MQ28A88 BEFORE DESIGNING   00120004
+//*   THE SERVICE LEVEL CHANGES IN ACAD BECAUSE MABS ISN'T FAMILIAR     00120004
+//*   WITH THE APP AND WAS ON A DIFF SCHEDULE. KEEPING THE SAME         00120004
+//*   TABLE DEF FOR WLESS_CREDIT TABLE REDUCED THE CHANCE FOR           00120004
+//*   ERROR IN MABS SINCE IT ALLOWS MQ28A88 TO USE THE                  00120004
+//*   EXISTING CODE TO FORMAT THE THE 9156 FILE.                        00120004
+//*                                                                     00120004
+//*   HISTORICALLY, WLESS_CREDIT AND WLESS_CREDIT_SVC TABLES            00120004
+//*   WILL CONTAIN THE SAME CREDITS AND ADJUSTMENTS BUT JUST AT         00120004
+//*   DIFFERENT LEVELS OF DETAIL. I KNOW HAVING 2 TABLES JUST TO        00120004
+//*   ADD ANOTHER LEVEL OF DETAIL IS STUPID -                           00120004
+//*   I WOULDN'T HAVE DONE IT THIS WAY                                  00120004
+//*   IF ACAD HAD CONTROL OF THE 9156 FORMAT JOB (MQ28A88)!!!           00120004
+//*                                                                     00120004
+//*   A STEP WILL BE ADDED TO THE MABS JOB MA28A88 THAT WILL COMPUTE    00120004
+//*   THE CREDIT_AMT IN THE WLESS_CREDIT_SVC TABLE BY MULTIPLYING       00120004
+//*   REVENUE FLD * CREDIT_PCT FIELD FOR RECS WHERE                     00120004
+//*   MABS_CREDIT_COMPUTE_DATE IS NULL. MABS WILL STOP PROCESSING       00120004
+//*   IF THE COMPUTED AMOUNT DOESN'T MATCH THE PRELIMINARY AMT          00120004
+//*   FIELD THAT WAS COMPUTED IN ACAD. ACAD HAS ALREADY MOVED THE       00120004
+//*   DATA TO THE WLESS_CREDIT TABLE IN J86 SO MABS CAN                 00120004
+//*   USE THE EXISTING LOGIC IN MQ28A88                                 00120004
+//*   TO FORMAT THE 9156 OCC FILES FOR CRIS.                            00120004
+//*                                                                             
+//* TO RERUN A BP:------------------------------------                          
+//*                                                                             
+//* UPDATE WLESS_BILL_PERIOD                                                    
+//* SET CREDITS_PROCESSED_IND = 'N',                                            
+//*  CREDITS_PROCESSED_DATE = NULL                                              
+//* WHERE BILL_PERIOD = 'YYYYMMDD'                                              
+//* AND BILL_PERIOD_TYPE IN ('STD', 'NOBLL'); ?DETERMINE WHICH BPT              
+//*                                                                             
+//*  DELETE FROM WLESS_CREDIT                                                   
+//* WHERE REV_BILL_PERIOD = 'YYYYMMDD'                                          
+//* AND REV_BILL_PERIOD_TYPE IN ('STD', 'NOBLL') DETERMINE WHICH TO USE         
+//* AND CREDIT_TYPE IN ('CRED', 'CREDINC');                                     
+//*                                                                             
+//* DELETE FROM WLESS_CREDIT_SVC                                                
+//* WHERE REV_BILL_PERIOD = 'YYYYMMDD'                                          
+//* AND REV_BILL_PERIOD_TYPE IN ('STD', 'NOBLL') ?DETERMINE WHICH BPT           
+//* AND CREDIT_TYPE IN ('CRED', 'CREDINC');                                     
+//* -------------------------------------------------------                     
+//**********************************************************************00120004
+//*                                                                             
+//DC08J86  PROC MSGCLS='*',                                                     
+//         TLIB='LP',                                                           
+//         PLIB='LP',                                                           
+//         SITE='D',                                                            
+//         DUMP='D,HOLD=YES'                                                    
+//*                                                                             
+//**********************************************************************00120004
+//*  *** DON'T CHANGE NAME OF STEP, IT'S IN RCFLIB! ***                         
+//*                                                                             
+//*  GET NEXT BILL PERIOD TO PROCESS FROM WLESS_BILL_PERIOD                     
+//*  AND STORE IN WLESS_TMP_CURR_BP TABLE.                                      
+//*  IF ALL BP HAVE BEEN PROCESSED, EXIT WITH RC 1400.                          
+//*  VERIFY REVENUE FILES WERE RECEIVED FROM ALL SITES.                         
+//*  POPULATE THE TEMP REVENUE VERIFICATION TABLE.                              
+//**********************************************************************00120004
+//*                                                                     00340000
+//S010CURR EXEC PGM=BTQMAIN,COND=(0,NE)                                 00350003
+//STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                         
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J86A),                               
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSGCLS                                                   
+//SYSTERM  DD  SYSOUT=&MSGCLS                                                   
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//**********************************************************************00120004
+//*  ASSIGN CONTRACT ID AND INFO TO RECUR REV FOR CURR BILL PERIOD              
+//*  01/06 CDS WR-02783: THIS LOGIC WAS MOVED FROM DC08J82 JOB.                 
+//**********************************************************************00120004
+//*                                                                     00340000
+//S020CONR EXEC PGM=BTQMAIN,COND=(0,NE)                                 00350003
+//STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                         
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J86B),                               
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSGCLS                                                   
+//SYSTERM  DD  SYSOUT=&MSGCLS                                                   
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//**********************************************************************00120004
+//*  ASSIGN CONTRACT ID AND INFO TO OCC REV FOR CURR BILL PERIOD                
+//*  01/06 CDS WR-02783: THIS LOGIC WAS MOVED FROM DC08J83 JOB.                 
+//**********************************************************************00120004
+//*                                                                     00340000
+//S030CONO EXEC PGM=BTQMAIN,COND=(0,NE)                                 00350003
+//STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                         
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J86C),                               
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSGCLS                                                   
+//SYSTERM  DD  SYSOUT=&MSGCLS                                                   
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//**********************************************************************00120004
+//*        DELETE OLD DATASETS - CONTRACT INCONSISTENCY REPORT                  
+//**********************************************************************00120004
+//*                                                                             
+//S035DEL  EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//*                                                                             
+//CONERR   DD  DSN=DC08&SITE..PFJ86.CONERR,                                     
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*                                                                     00019000
+//**********************************************************************00120004
+//*  VERIFY THAT ALL REV FOR CURRENT BILL PERIOD WAS CORRECTLY                  
+//*  ASSIGNED TO CONTRACTS.                                                     
+//**********************************************************************00120004
+//*                                                                     00340000
+//S040VER  EXEC PGM=BTQMAIN,COND=(0,NE)                                 00350003
+//STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                         
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J86D),                               
+//             DISP=SHR                                                         
+//CONERR   DD  DSN=DC08&SITE..PFJ86.CONERR,                                     
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(10,(10,10),RLSE),                                         
+//             AVGREC=K,                                                        
+//             DCB=(RECFM=FB,LRECL=100,BLKSIZE=0)                               
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSGCLS                                                   
+//SYSTERM  DD  SYSOUT=&MSGCLS                                                   
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                     00019000
+//**********************************************************************00120004
+//*  DETERMINE REWARD PERCENTAGE FOR ELIGIBLE REVENUE                           
+//*  (FOR SERVICE LEVEL CONTRACTS AND SERVICE INCENTIVES).                      
+//*  INSERT PERCENTAGE AND ELIGIBLE REVENUE IN WLESS_TMP_CREDIT_SVC             
+//*  WLESS_TMP_CREDIT TABLES AND DETERMINE PHRASE CODES.                        
+//**********************************************************************00120004
+//*                                                                     00340000
+//S050CRED EXEC PGM=BTQMAIN,COND=(0,NE)                                 00350003
+//STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                         
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J86E),                               
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSGCLS                                                   
+//SYSTERM  DD  SYSOUT=&MSGCLS                                                   
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                     00019000
+//**********************************************************************00120004
+//*  MOVE DATA FROM TMP TBLS TO WLESS_CREDIT AND WLESS_CREDIT_SVC TBLS          
+//*  AND UPDATE THE PROCESSED_IND IN THE BILL PERIOD TABLE                      
+//**********************************************************************00120004
+//*                                                                     00340000
+//S060PERM EXEC PGM=BTQMAIN,COND=(0,NE)                                 00350003
+//STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                         
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J86F),                               
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSGCLS                                                   
+//SYSTERM  DD  SYSOUT=&MSGCLS                                                   
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                     18960078
+//********************* END OF PROC ************************            00240000
+

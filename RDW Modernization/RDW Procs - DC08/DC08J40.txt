@@ -1,0 +1,227 @@
+//**********************************************************************00120004
+//*       09/2006 CDS WR-02961 CONTRACT TARIFF CREDITS                  00120004
+//*                                                                     00120004
+//*   COMPUTE CT CREDITS BASED ON REVENUE IN ACADC AND THE              00120004
+//*   SPECIFICATIONS IN THE CT CONTRACT TABLES.                         00120004
+//*   (JOB DC08J47 TRANSMITS THE CREDITS TO MABS).                      00120004
+//*                                                                     00120004
+//*  THE PRODUCTION JOB RUNS 1 BILL PERIOD AT A TIME.                   00120004
+//*  TO RUN SEVERAL BILL DATES AT ONE TIME YOU CAN UPDATE               00120004
+//*  THE CT_TMP_CURR_BILL_DATE TABLE WITH THE DESIRED START             00120004
+//*  DATE AND END DATE THEN START THIS JOB IN THE 2ND STEP.             00120004
+//*  ------------------------------------------------------             00120004
+//*  TO DELETE/RERUN DATA FOR A BILL DATE:                              00120004
+//*  1.DELETE THE RECS WHERE BILL_DATE = YYYYMMDD FROM:                 00120004
+//*        ACAD.CT_CREDIT_AUDIT                                         00120004
+//*        ACAD.CT_CREDIT_AUDIT_NOT_ELIGIBLE                            00120004
+//*        ACAD.CT_PROCESSED_BILL_DATES                                 00120004
+//*  2.RUN DC08J401, 2, 3, ETC JOBS UNTIL ALL BILL DATES ARE            00120004
+//*        PROCESSED.                                                   00120004
+//*  ---------------------------------------------------------          00120004
+//*  5/2007 CDW WR 03025 - CHANGE EMAIL STEP S090MSUM TO USE WCO.DEV    00120004
+//*                AS FROM AND LU DATALIB FOR TO LIST                   00120004
+//*                                                                             
+//*  2008/10 CDS WR-03288                                               00120004
+//*  - ADD CNUM AND MSA AS CONTRACT CRITERIA                                    
+//*  - POPULATE ACCOUNT CODE FROM REV INSTEAD OF REFERENCE TABLE                
+//*  (THE ONLY PROC CHANGES WERE COMMENTS)                                      
+//*                                                                             
+//*  CDS 10/2009 WR-03508 CHANGE EMAIL 'FROM' ADDRESS:                          
+//*      CHANGE WCO.DEV@BELLSOUTH.COM TO WCO.DEV@ATT.COM                        
+//**********************************************************************00120004
+//*                                                                             
+//DC08J40  PROC MSGCLS='*',                                                     
+//         DUMP='D,HOLD=YES',                                                   
+//         NIWSITE=,                                                            
+//         NIWLIB=LP,                                                           
+//         PLIB=LP,                                                             
+//         SITE='D'                                                             
+//*                                                                             
+//**********************************************************************00120004
+//* INSERT NEXT BILL DATE TO PROCESS IN CT_TMP_CURR_BD TABLE            00320001
+//* RC=1400 MEANS THERE WERE NO MORE BILL DATES TO PROCESS,             00320001
+//* DON'T CHANGE THIS STEPNAME WITHOUT ALSO CHANGING THE RCFLIB.        00320001
+//**********************************************************************00120004
+//S010BD   EXEC PGM=BTQMAIN,COND=(0,NE)                                 00350003
+//STEPLIB  DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J40A),                               
+//             DISP=SHR                                                         
+//*--------PARM CONTAINING THE NIW LOGON                                        
+//NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=&MSGCLS                                                   
+//SYSTERM  DD  SYSOUT=&MSGCLS                                                   
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//**********************************************************************00120004
+//* VERIFY THAT THE DATA IN CONTRACT TABLES IS VALID                    00320001
+//**********************************************************************00120004
+//S020VER  EXEC PGM=BTQMAIN,COND=(0,NE)                                 00350003
+//STEPLIB  DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J40B),                               
+//             DISP=SHR                                                         
+//*--------PARM CONTAINING THE NIW LOGON                                        
+//NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=&MSGCLS                                                   
+//SYSTERM  DD  SYSOUT=&MSGCLS                                                   
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//**********************************************************************00120004
+//* INSERT CONTRACTED REVENUE AT THE CUSTOMER AND USOC LEVEL INTO       00320001
+//* THE CT_TMP_CREDIT_AUDIT TABLE FOR BILL DATE/S BEING PROCESSED.      00320001
+//* VERIFY THE EXTRACTED REVENUE AGAINST THE ACADC REVENUE.             00320001
+//* MARK RECS FOR DELETION THAT DON'T MEET OTHER CRITERIA.              00320001
+//* (LOGIC WAS DONE THIS WAY TO ASSIST IN ANALYSIS OF THE DATA IF       00320001
+//* A PROBLEM OCCURS.)                                                  00320001
+//**********************************************************************00120004
+//S030REV  EXEC PGM=BTQMAIN,COND=(0,NE)                                 00350003
+//STEPLIB  DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J40C),                               
+//             DISP=SHR                                                         
+//*--------PARM CONTAINING THE NIW LOGON                                        
+//NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=&MSGCLS                                                   
+//SYSTERM  DD  SYSOUT=&MSGCLS                                                   
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                     00240000
+//**********************************************************************00120004
+//* DETERMINE ACCOUNT CODE                                              00320001
+//* COMPUTE THE CONTRACT YEAR, QUARTER, MONTH                           00320001
+//**********************************************************************00120004
+//*                                                                             
+//S040ACCT EXEC PGM=BTQMAIN,COND=(0,NE)                                 00350003
+//STEPLIB  DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J40D),                               
+//             DISP=SHR                                                         
+//*--------PARM CONTAINING THE NIW LOGON                                        
+//NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=&MSGCLS                                                   
+//SYSTERM  DD  SYSOUT=&MSGCLS                                                   
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                     00240000
+//**********************************************************************00120004
+//* DETERMINE THE CREDIT PERCENT AND COMPUTE THE CREDIT                 00320001
+//**********************************************************************00120004
+//S050CRED EXEC PGM=BTQMAIN,COND=(0,NE)                                 00350003
+//STEPLIB  DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J40E),                               
+//             DISP=SHR                                                         
+//*--------PARM CONTAINING THE NIW LOGON                                        
+//NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=&MSGCLS                                                   
+//SYSTERM  DD  SYSOUT=&MSGCLS                                                   
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//**********************************************************************00120004
+//* MOVE THE DATA (REV AND CREDITS) TO THE CT_CREDIT_AUDIT TABLE        00320001
+//* AND DROPPED RECORDS INTO THE CT_CREDIT_AUDIT_DROPPED TABLE          00320001
+//* AND UPDATE THE CT_PROCESSED_BILL_DATES TABLE                        00320001
+//**********************************************************************00120004
+//S060AUD  EXEC PGM=BTQMAIN,COND=(0,NE)                                 00350003
+//STEPLIB  DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J40F),                               
+//             DISP=SHR                                                         
+//*--------PARM CONTAINING THE NIW LOGON                                        
+//NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=&MSGCLS                                                   
+//SYSTERM  DD  SYSOUT=&MSGCLS                                                   
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                     00240000
+//**********************************************************************00120004
+//*        DELETE OLD DATASETS                                                  
+//**********************************************************************00120004
+//*                                                                             
+//S070DSUM EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//*                                                                             
+//CREDSUM  DD  DSN=DC08&SITE..PFJ40.CTCRDRPT,                                   
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//**********************************************************************00120004
+//*        PRODUCE EMAIL REPORT OF CREDITS SUMMARY                              
+//**********************************************************************00120004
+//*                                                                             
+//S080RSUM EXEC  PGM=BTQMAIN,COND=(0,NE)                                00024000
+//*                                                                     03267007
+//STEPLIB  DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//*--------PARM CONTAINING THE NIW LOGON                                        
+//NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//             DISP=SHR                                                         
+//*                                                                     03267007
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J40G),                               
+//             DISP=SHR                                                         
+//*                                                                     03267007
+//SYSPRINT DD  SYSOUT=&MSGCLS                                                   
+//SYSOUT   DD  SYSOUT=&MSGCLS                                                   
+//SYSTERM  DD  SYSOUT=&MSGCLS                                                   
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//RPTOUT   DD  DSN=DC08&SITE..PFJ40.CTCRDRPT,                                   
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(132,(1,1),RLSE),                                          
+//             DCB=(LRECL=132,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//             AVGREC=K                                                         
+//*                                                                             
+//**********************************************************************00120004
+//*        EMAIL REPORT(S) TO SYSTEM SUPPORT STAFF ONLY                         
+//**********************************************************************00120004
+//*                                                                             
+//S090MSUM EXEC PGM=SN07OM3,COND=(0,NE),                                        
+//             PARM=('CUID=DD:CUIDFILE',                                        
+//             'F=WCO.DEV@ATT.COM',                                             
+//             'DSN=DC08&SITE..PFJ40.CTCRDRPT',                                 
+//             'S=ACAD CONTRACT TRF CRED SUMMARY')                              
+//*                                                                             
+//*UIDFILE DD  DSN=D000.&PLIB..PARMLIB(DC08J40Y),                               
+//CUIDFILE DD  DSN=DC08&SITE..LU.PARMLIB(DC08J40Y),                             
+//             DISP=SHR                                                         
+//*                                                                             
+//**********************************************************************00120004
+//* COLLECT STATS ON AUDIT TABLE                                        00320001
+//**********************************************************************00120004
+//S100STAT EXEC PGM=BTQMAIN,COND=(0,NE)                                 00350003
+//STEPLIB  DD  DSN=SN90.&NIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&NIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J40H),                               
+//             DISP=SHR                                                         
+//*--------PARM CONTAINING THE NIW LOGON                                        
+//NIWLOGON DD  DSN=DC08&SITE..PFK00.NIWLOGON&NIWSITE,                           
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=&MSGCLS                                                   
+//SYSTERM  DD  SYSOUT=&MSGCLS                                                   
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                     00240000
+//**********************************************************************00120004
+//* END OF PROC DC08J40                                                 00320001
+//**********************************************************************00120004
+

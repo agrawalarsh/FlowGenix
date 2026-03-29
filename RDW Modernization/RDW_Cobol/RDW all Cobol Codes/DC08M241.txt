@@ -1,0 +1,403 @@
+                                                                        03/24/97
+                                                                        DC08M241
+                                                                           LV018
+00001  IDENTIFICATION DIVISION.                                         03/24/97
+00002  PROGRAM-ID.     DC08M241.                                        DC08M241
+00003  AUTHOR.         CARLA SIMPSON.                                      LV018
+00004  INSTALLATION.   BST.                                             DC08M241
+00005  DATE-WRITTEN.   MAR 1997.                                        DC08M241
+00006  DATE-COMPILED.                                                   DC08M241
+00007 ***************************************************************   DC08M241
+00008 *  3/20/97 CDS:  MODEL 3 SUNSCR TABLE PROCESS.                *   DC08M241
+00009 *                                                             *   DC08M241
+00010 *  THIS PROGRAM PROCESSES THE RECORDS FROM THE ACCOUNT,       *   DC08M241
+00011 *  BILLING, AND SOACT TABLES TO PRODUCE DATA THAT WILL BE     *   DC08M241
+00012 *  LOADED INTO SUNSCR TABLE.                                  *   DC08M241
+00013 *                                                             *   DC08M241
+00014 *  THIS PROGRAM READS ONE FILE THAT HAS THE ACCT, BILLING,    *   DC08M241
+00015 *  AND SOACT RECORDS SORTED/GROUPED BY SAAN. THE RECORDS      *   DC08M241
+00016 *  ARE ALSO SORTED BY THE ROWTYPE (A=ACCT REC, B=BILLING REC, *   DC08M241
+00017 *  S= SOACT REC), ACCT_STATUS_CD AND ACCT_SEQ. THIS SORT PUTS *   DC08M241
+00018 *  PUTS THE MOST CURRENT ACCT RECORD FOR A SAAN AS THE FIRST  *   DC08M241
+00019 *  RECORD FOR EACH SAAN.                                      *   DC08M241
+00020 *  THIS PGM WILL COMBINE ALL RECS FOR A SAAN INTO 1 SUMMARIZED*   DC08M241
+00021 *  RECORD.  THE   OUTPUT REC WILL CONTAIN THE REV AND INTRA   *   DC08M241
+00022 *  SCORE BASED ON THE BILLING DATA AND THE PIC COUNT BASED    *   DC08M241
+00023 *  ON THE SOACT DATA.                                         *   DC08M241
+00024 *                                                             *   DC08M241
+00025 *  THE OUTPUT FILE WILL HAVE TO BE COMPARED TO LAST MONTH'S   *   DC08M241
+00026 *  LOAD FILE TO COMPUTE THE PIC SCORES.                       *   DC08M241
+00027 *                                                             *   DC08M241
+00028 *                                                             *   DC08M241
+00029 *                                                             *   DC08M241
+00030 ***************************************************************   DC08M241
+00031   EJECT                                                           DC08M241
+00032  ENVIRONMENT DIVISION.                                            DC08M241
+00033  CONFIGURATION SECTION.                                           DC08M241
+00034  SOURCE-COMPUTER.  IBM-370.                                       DC08M241
+00035  OBJECT-COMPUTER.  IBM-370.                                       DC08M241
+00036                                                                   DC08M241
+00037 **********************                                            DC08M241
+00038  INPUT-OUTPUT SECTION.                                            DC08M241
+00039 **********************                                            DC08M241
+00040                                                                   DC08M241
+00041  FILE-CONTROL.                                                    DC08M241
+00042      SELECT IN-SUNDET-FILE                                        DC08M241
+00043          ASSIGN TO UT-S-INSUN.                                    DC08M241
+00044      SELECT OUT-SUNINT-FILE                                       DC08M241
+00045          ASSIGN TO US-S-OUTSUN.                                   DC08M241
+00046                                                                   DC08M241
+00047   EJECT                                                           DC08M241
+00048 ***************                                                   DC08M241
+00049  DATA DIVISION.                                                   DC08M241
+00050 ***************                                                   DC08M241
+00051                                                                   DC08M241
+00052 **************                                                    DC08M241
+00053  FILE SECTION.                                                    DC08M241
+00054 **************                                                    DC08M241
+00055                                                                   DC08M241
+00056  FD  IN-SUNDET-FILE                                               DC08M241
+00057      LABEL RECORDS ARE STANDARD                                   DC08M241
+00058      RECORDING MODE IS F                                          DC08M241
+00059      BLOCK CONTAINS 0 RECORDS                                     DC08M241
+00060      RECORD CONTAINS 45 CHARACTERS                                DC08M241
+00061      DATA RECORD IS IN-SUNDET-REC.                                DC08M241
+00062                                                                   DC08M241
+00063  01  IN-SUNDET-REC.                                               DC08M241
+00064      COPY DC08M241 REPLACING 'XXX' BY ==IN-==.                    DC08M241
+00065                                                                   DC08M241
+00066                                                                   DC08M241
+00067  FD  OUT-SUNINT-FILE                                              DC08M241
+00068      LABEL RECORDS ARE STANDARD                                   DC08M241
+00069      RECORDING MODE IS F                                          DC08M241
+00070      BLOCK CONTAINS 0 RECORDS                                     DC08M241
+00071      RECORD CONTAINS 30 CHARACTERS                                DC08M241
+00072      DATA RECORD IS OUT-SUNINT-REC.                               DC08M241
+00073                                                                   DC08M241
+00074  01  OUT-SUNINT-REC.                                              DC08M241
+00075      COPY DC08M242 REPLACING 'XXX' BY ==OUT-==.                   DC08M241
+00076   EJECT                                                           DC08M241
+00077 ***************************************************************   DC08M241
+00078 *                 WORKING STORAGE SECTION                     *   DC08M241
+00079 ***************************************************************   DC08M241
+00080  WORKING-STORAGE SECTION.                                         DC08M241
+00081                                                                   DC08M241
+00082 ***************************************************************   DC08M241
+00083 *        HOLD AREAS                                           *   DC08M241
+00084 ***************************************************************   DC08M241
+00085  01  WS-BILL-AVG-CURR-CHRGS-AMT     PIC S9(7)V99 COMP-3.          DC08M241
+00086  01  WS-BILL-AVG-TOT-BOC-DUE        PIC S9(7)V99 COMP-3.          DC08M241
+00087  01  WS-BILL-INTRA-LATA-TOLL        PIC S9(7)V99 COMP-3.          DC08M241
+00088  01  WS-CURRENT-CHARGES             PIC S9(7)V99 COMP-3.          DC08M241
+00089  01  WS-SOACT-PIC-CHANGES           PIC S9(2)    COMP.            DC08M241
+00090                                                                   DC08M241
+00091 ***************************************************************   DC08M241
+00092 *                 COUNTER                                     *   DC08M241
+00093 ***************************************************************   DC08M241
+00094  01  RECS-IN-CNT                    PIC 9(9) VALUE ZEROS.         DC08M241
+00095  01  RECS-OUT-CNT                   PIC 9(9) VALUE ZEROS.         DC08M241
+00096  01  NUM-ACCT-RECS                  PIC 9(9) VALUE ZEROS.         DC08M241
+00097  01  NUM-CURR-ACCTS                 PIC 9(9) VALUE ZEROS.         DC08M241
+00098  01  NUM-BILLING-RECS               PIC 9(9) VALUE ZEROS.         DC08M241
+00099  01  NUM-SOACT-RECS                 PIC 9(9) VALUE ZEROS.         DC08M241
+00100  01  NUM-BILL-WITH-NO-ACCT          PIC 9(9) VALUE ZEROS.         DC08M241
+00101  01  NUM-SOACT-WITH-NO-ACCT         PIC 9(9) VALUE ZEROS.         DC08M241
+00102  01  CUR-TIME                       PIC X(8).                     DC08M241
+00103                                                                   DC08M241
+00104 ***************************************************************   DC08M241
+00105 *                 INDICATORS                                  *   DC08M241
+00106 ***************************************************************   DC08M241
+00107  01  SUNSCR-EOF-IND                PIC X  VALUE 'N'.              DC08M241
+00108      88  SUNSCR-EOF                       VALUE 'Y'.              DC08M241
+00109                                                                   DC08M241
+00110  01  ACCT-REC-EXISTS-IND           PIC X  VALUE 'N'.              DC08M241
+00111      88  ACCT-REC-EXISTS                  VALUE 'Y'.              DC08M241
+00112                                                                   DC08M241
+00113 ***************************************************************   DC08M241
+00114 *    USED TO STORE PREV SAAN, TO CHECK FOR DUP SAANS          *   DC08M241
+00115 ***************************************************************   DC08M241
+00116  01  PREV-SAAN                 PIC S9(13) COMP-3 VALUE ZEROS.     DC08M241
+00117                                                                   DC08M241
+00118                                                                   DC08M241
+00119   EJECT                                                           DC08M241
+00120  PROCEDURE DIVISION.                                              DC08M241
+00121 ******************************************************************DC08M241
+00122 *         MAIN ROUTINE                                           *DC08M241
+00123 ******************************************************************DC08M241
+00124      DISPLAY '***** PROGRAM DC08M241 *****'.                      DC08M241
+00125      PERFORM  0010-OPEN-FILES.                                    DC08M241
+00126                                                                   DC08M241
+00127 *---- INITIALIZE WORK VARIABLES                                   DC08M241
+00128      PERFORM  1000-INITIALIZE.                                    DC08M241
+00129 *---- INITIALIZE AREA THAT HOLDS PREVIOUS RECORD-                 DC08M241
+00130      MOVE ZEROS  TO PREV-SAAN.                                    DC08M241
+00131                                                                   DC08M241
+00132      PERFORM  2000-READ-SUNSCR-FILE.                              DC08M241
+00133                                                                   DC08M241
+00134      PERFORM  3000-PROCESS-RECORDS                                DC08M241
+00135        UNTIL  SUNSCR-EOF.                                         DC08M241
+00136                                                                   DC08M241
+00137      PERFORM 4000-PROCESS-PREV-SAAN.                              DC08M241
+00138                                                                   DC08M241
+00139      PERFORM  9300-CLOSE-FILES.                                   DC08M241
+00140                                                                   DC08M241
+00141      DISPLAY ' '                                                  DC08M241
+00142      DISPLAY '** PROCESSING STATS: '                              DC08M241
+00143      DISPLAY '   IN RECS:               ',  RECS-IN-CNT           DC08M241
+00144      DISPLAY '   OUT RECS:              ',  RECS-OUT-CNT          DC08M241
+00145      DISPLAY ' '                                                  DC08M241
+00146      DISPLAY '   ACCOUNT RECS READ:     ',  NUM-ACCT-RECS         DC08M241
+00147      DISPLAY '   ACCOUNT RECS USED:     ',  NUM-CURR-ACCTS        DC08M241
+00148      DISPLAY '   BILLING RECS READ:     ',  NUM-BILLING-RECS      DC08M241
+00149      DISPLAY '   SOACT RECS READ:       ',  NUM-SOACT-RECS        DC08M241
+00150      DISPLAY ' '                                                  DC08M241
+00151      DISPLAY '   BILLING RECS WITH NO ACCT RECS: ',               DC08M241
+00152                                     NUM-BILL-WITH-NO-ACCT         DC08M241
+00153      DISPLAY '   SOACT RECS WITH NO ACCT RECS: ',                 DC08M241
+00154                                     NUM-SOACT-WITH-NO-ACCT        DC08M241
+00155      GOBACK.                                                      DC08M241
+00156                                                                   DC08M241
+00157   EJECT                                                           DC08M241
+00158 ******************************************************************DC08M241
+00159 *                        0010-OPEN-FILES                         *DC08M241
+00160 ******************************************************************DC08M241
+00161  0010-OPEN-FILES.                                                 DC08M241
+00162      OPEN  INPUT  IN-SUNDET-FILE                                  DC08M241
+00163           OUTPUT  OUT-SUNINT-FILE.                                DC08M241
+00164                                                                   DC08M241
+00165   EJECT                                                           DC08M241
+00166 ******************************************************************DC08M241
+00167 *                       1000-INITIALIZE                          *DC08M241
+00168 ******************************************************************DC08M241
+00169  1000-INITIALIZE.                                                 DC08M241
+00170                                                                   DC08M241
+00171      MOVE 'N' TO ACCT-REC-EXISTS-IND.                             DC08M241
+00172      MOVE ZERO TO WS-BILL-AVG-CURR-CHRGS-AMT                      DC08M241
+00173      MOVE ZERO TO WS-BILL-AVG-TOT-BOC-DUE                         DC08M241
+00174      MOVE ZERO TO WS-BILL-INTRA-LATA-TOLL                         DC08M241
+00175      MOVE ZERO TO WS-SOACT-PIC-CHANGES                            DC08M241
+00176      CONTINUE.                                                    DC08M241
+00177                                                                   DC08M241
+00178   EJECT                                                           DC08M241
+00179 ******************************************************************DC08M241
+00180 *                      2000-READ-SUNSCR-FILE                      DC08M241
+00181 ******************************************************************DC08M241
+00182  2000-READ-SUNSCR-FILE.                                           DC08M241
+00183      READ  IN-SUNDET-FILE                                         DC08M241
+00184        AT END                                                     DC08M241
+00185              MOVE 'Y' TO SUNSCR-EOF-IND.                          DC08M241
+00186      IF NOT SUNSCR-EOF                                            DC08M241
+00187              ADD 1    TO RECS-IN-CNT.                             DC08M241
+00188                                                                   DC08M241
+00189   EJECT                                                           DC08M241
+00190 ******************************************************************DC08M241
+00191 *                  3000-PROCESS-RECORDS                           DC08M241
+00192 ******************************************************************DC08M241
+00193  3000-PROCESS-RECORDS.                                            DC08M241
+00194                                                                   DC08M241
+00195      EVALUATE TRUE                                                DC08M241
+00196 *-----------------------------------------------------------------DC08M241
+00197 * A NEW SAAN IS READ, WRITE OUT THE PREV SAAN'S RECORD            DC08M241
+00198 * THEN PREPARE THE OUTPUT REC FOR THE NEW SAAN.                   DC08M241
+00199 * (THE FIRST SAAN IN A GROUP OF SAANS IS THE MOST CURR ACCT,      DC08M241
+00200 *  IT SHOULD BE ROWTYPE 'A', ANY OTHER ROWTYPE IS AN ERROR)       DC08M241
+00201 *-----------------------------------------------------------------DC08M241
+00202         WHEN IN-SAAN NOT EQUAL PREV-SAAN                          DC08M241
+00203            PERFORM 4000-PROCESS-PREV-SAAN                         DC08M241
+00204            PERFORM  1000-INITIALIZE                               DC08M241
+00205                                                                   DC08M241
+00206            EVALUATE IN-ROWTYPE                                    DC08M241
+00207               WHEN 'A'                                            DC08M241
+00208                  PERFORM 5000-PROCESS-FIRST-ACCT-REC              DC08M241
+00209               WHEN 'B'                                            DC08M241
+00210                  PERFORM 5100-BILL-REC-ERROR                      DC08M241
+00211               WHEN  'S'                                           DC08M241
+00212                  PERFORM 5200-SOACT-REC-ERROR                     DC08M241
+00213            END-EVALUATE                                           DC08M241
+00214                                                                   DC08M241
+00215 *-----------------------------------------------------------------DC08M241
+00216 * THIS LOGIC IS FOR ANY RECS WITH THE SAME SAAN.                  DC08M241
+00217 * DETERMINE IF REC IS FROM BILLING OR SOACT AND UPDATE APPROPRIATEDC08M241
+00218 * FIELDS.  (IF REC IS ACCT REC IGNORE IT, WE JUST WANT TO KEEP    DC08M241
+00219 * THE FIRST ACCT REC BECAUSE IT REPRESENTS 'CURRENT ACCOUNT')     DC08M241
+00220 *-----------------------------------------------------------------DC08M241
+00221         WHEN IN-SAAN = PREV-SAAN                                  DC08M241
+00222                                                                   DC08M241
+00223            EVALUATE IN-ROWTYPE                                    DC08M241
+00224               WHEN  'A'                                           DC08M241
+00225                 ADD 1 TO NUM-ACCT-RECS                            DC08M241
+00226                 CONTINUE                                          DC08M241
+00227               WHEN  'B'                                           DC08M241
+00228                  PERFORM 6000-PROCESS-BILLING-DATA                DC08M241
+00229               WHEN  'S'                                           DC08M241
+00230                  PERFORM 6100-PROCESS-SOACT-DATA                  DC08M241
+00231            END-EVALUATE                                           DC08M241
+00232                                                                   DC08M241
+00233      END-EVALUATE.                                                DC08M241
+00234                                                                   DC08M241
+00235      MOVE IN-SAAN TO PREV-SAAN.                                   DC08M241
+00236      PERFORM 2000-READ-SUNSCR-FILE.                               DC08M241
+00237                                                                   DC08M241
+00238   EJECT                                                           DC08M241
+00239 ***************************************************************** DC08M241
+00240 *  CALLED WHEN A NEW SAAN IS READ, IF THE PREVIOUS RECS FOR A *** DC08M241
+00241 *  SAAN HAD AN ACCT RECORD, COMPUTE THE SCORES AND WRITE OUT  *** DC08M241
+00242 *  THE RECORD.                                                *** DC08M241
+00243 *                *******************                          *** DC08M241
+00244 ***************************************************************** DC08M241
+00245  4000-PROCESS-PREV-SAAN.                                          DC08M241
+00246      IF (PREV-SAAN NOT = ZERO) AND (ACCT-REC-EXISTS)              DC08M241
+00247                                                                   DC08M241
+00248         PERFORM 4100-COMPUTE-SCORES                               DC08M241
+00249         MOVE WS-SOACT-PIC-CHANGES TO OUT-SOACT-PIC-CHANGES        DC08M241
+00250                                                                   DC08M241
+00251         PERFORM 9000-WRITE-OUT-SUNINT-REC                         DC08M241
+00252      END-IF                                                       DC08M241
+00253      CONTINUE.                                                    DC08M241
+00254   EJECT                                                           DC08M241
+00255 ***************************************************************** DC08M241
+00256 ***              *******************                          *** DC08M241
+00257 ***************************************************************** DC08M241
+00258  4100-COMPUTE-SCORES.                                             DC08M241
+00259                                                                   DC08M241
+00260      EVALUATE TRUE                                                DC08M241
+00261        WHEN WS-BILL-INTRA-LATA-TOLL <= 0                          DC08M241
+00262          MOVE '5' TO OUT-INTRA-SCORE                              DC08M241
+00263        WHEN WS-BILL-INTRA-LATA-TOLL >= .01                        DC08M241
+00264              AND WS-BILL-INTRA-LATA-TOLL <= 2.99                  DC08M241
+00265          MOVE '4' TO OUT-INTRA-SCORE                              DC08M241
+00266        WHEN WS-BILL-INTRA-LATA-TOLL >= 3.00                       DC08M241
+00267              AND WS-BILL-INTRA-LATA-TOLL <= 14.99                 DC08M241
+00268          MOVE '3' TO OUT-INTRA-SCORE                              DC08M241
+00269        WHEN WS-BILL-INTRA-LATA-TOLL >= 15.00                      DC08M241
+00270              AND WS-BILL-INTRA-LATA-TOLL <= 31.99                 DC08M241
+00271          MOVE '2' TO OUT-INTRA-SCORE                              DC08M241
+00272        WHEN WS-BILL-INTRA-LATA-TOLL >= 32.00                      DC08M241
+00273          MOVE '1' TO OUT-INTRA-SCORE                              DC08M241
+00274      END-EVALUATE                                                 DC08M241
+00275                                                                   DC08M241
+00276      MOVE ZEROS TO WS-CURRENT-CHARGES                             DC08M241
+00277      COMPUTE WS-CURRENT-CHARGES = WS-BILL-AVG-TOT-BOC-DUE         DC08M241
+00278        + ( (WS-BILL-AVG-CURR-CHRGS-AMT                            DC08M241
+00279           - WS-BILL-AVG-TOT-BOC-DUE) * .40)                       DC08M241
+00280                                                                   DC08M241
+00281      EVALUATE TRUE                                                DC08M241
+00282        WHEN WS-CURRENT-CHARGES <= 17.99                           DC08M241
+00283          MOVE 'E' TO OUT-REV-SCORE                                DC08M241
+00284        WHEN WS-CURRENT-CHARGES >= 18.00                           DC08M241
+00285               AND WS-CURRENT-CHARGES <= 48.99                     DC08M241
+00286          MOVE 'D' TO OUT-REV-SCORE                                DC08M241
+00287        WHEN WS-CURRENT-CHARGES >= 49.00                           DC08M241
+00288               AND WS-CURRENT-CHARGES <= 71.99                     DC08M241
+00289          MOVE 'C' TO OUT-REV-SCORE                                DC08M241
+00290        WHEN WS-CURRENT-CHARGES >= 72.00                           DC08M241
+00291               AND WS-CURRENT-CHARGES <= 125.99                    DC08M241
+00292          MOVE 'B' TO OUT-REV-SCORE                                DC08M241
+00293        WHEN WS-CURRENT-CHARGES >= 126.00                          DC08M241
+00294          MOVE 'A' TO OUT-REV-SCORE                                DC08M241
+00295      END-EVALUATE                                                 DC08M241
+00296                                                                   DC08M241
+00297      CONTINUE.                                                    DC08M241
+00298   EJECT                                                           DC08M241
+00299 ***************************************************************** DC08M241
+00300 ***              *******************                          *** DC08M241
+00301 ***************************************************************** DC08M241
+00302  5000-PROCESS-FIRST-ACCT-REC.                                     DC08M241
+00303                                                                   DC08M241
+00304      MOVE 'Y' TO ACCT-REC-EXISTS-IND                              DC08M241
+00305      ADD 1 TO NUM-CURR-ACCTS                                      DC08M241
+00306      ADD 1 TO NUM-ACCT-RECS                                       DC08M241
+00307                                                                   DC08M241
+00308      MOVE IN-SAAN TO OUT-SAAN                                     DC08M241
+00309      MOVE IN-ACCT-SEQ TO OUT-ACCT-SEQ                             DC08M241
+00310      MOVE IN-NPA TO OUT-NPA                                       DC08M241
+00311      MOVE IN-NXX TO OUT-NXX                                       DC08M241
+00312      MOVE IN-LINE TO OUT-LINE                                     DC08M241
+00313      MOVE IN-CUST-CD TO OUT-CUST-CD                               DC08M241
+00314                                                                   DC08M241
+00315      CONTINUE.                                                    DC08M241
+00316   EJECT                                                           DC08M241
+00317 ***************************************************************** DC08M241
+00318 ***              *******************                          *** DC08M241
+00319 ***************************************************************** DC08M241
+00320  5100-BILL-REC-ERROR.                                             DC08M241
+00321      MOVE 'N' TO ACCT-REC-EXISTS-IND                              DC08M241
+00322      ADD 1 TO NUM-BILL-WITH-NO-ACCT                               DC08M241
+00323 **   DISPLAY 'ERROR -  BILLING REC WITH NO ACCT REC: ',           DC08M241
+00324 **                ' SAAN = ', IN-SAAN                             DC08M241
+00325      CONTINUE.                                                    DC08M241
+00326   EJECT                                                           DC08M241
+00327 ***************************************************************** DC08M241
+00328 ***              *******************                          *** DC08M241
+00329 ***************************************************************** DC08M241
+00330  5200-SOACT-REC-ERROR.                                            DC08M241
+00331      MOVE 'N' TO ACCT-REC-EXISTS-IND                              DC08M241
+00332      ADD 1 TO NUM-SOACT-WITH-NO-ACCT                              DC08M241
+00333 **   DISPLAY 'ERROR - SOACT REC WITH NO ACCT REC: ',              DC08M241
+00334 **                ' SAAN = ', IN-SAAN                             DC08M241
+00335      CONTINUE.                                                    DC08M241
+00336   EJECT                                                           DC08M241
+00337 ***************************************************************** DC08M241
+00338 ***              *******************                          *** DC08M241
+00339 ***************************************************************** DC08M241
+00340  6000-PROCESS-BILLING-DATA.                                       DC08M241
+00341      ADD 1 TO NUM-BILLING-RECS                                    DC08M241
+00342                                                                   DC08M241
+00343      MOVE IN-BILL-SOURCE-DT TO OUT-BILL-SOURCE-DT                 DC08M241
+00344      ADD IN-BILL-AVG-CURR-CHRGS-AMT TO                            DC08M241
+00345               WS-BILL-AVG-CURR-CHRGS-AMT                          DC08M241
+00346      ADD IN-BILL-AVG-TOT-BOC-DUE TO                               DC08M241
+00347               WS-BILL-AVG-TOT-BOC-DUE                             DC08M241
+00348      ADD IN-BILL-INTRA-LATA-TOLL TO                               DC08M241
+00349               WS-BILL-INTRA-LATA-TOLL                             DC08M241
+00350      CONTINUE.                                                    DC08M241
+00351   EJECT                                                           DC08M241
+00352 ***************************************************************** DC08M241
+00353 ***              *******************                          *** DC08M241
+00354 ***************************************************************** DC08M241
+00355  6100-PROCESS-SOACT-DATA.                                         DC08M241
+00356      ADD 1 TO NUM-SOACT-RECS                                      DC08M241
+00357                                                                   DC08M241
+00358      ADD IN-SOACT-PIC-CHANGES TO WS-SOACT-PIC-CHANGES             DC08M241
+00359      CONTINUE.                                                    DC08M241
+00360   EJECT                                                           DC08M241
+00361                                                             EJECT DC08M241
+00362 ***************************************************************** DC08M241
+00363 ***              9000-WRITE-OUT-SUNINT-REC                     ***DC08M241
+00364 ***              *******************                          *** DC08M241
+00365 ***************************************************************** DC08M241
+00366  9000-WRITE-OUT-SUNINT-REC.                                       DC08M241
+00367                                                                   DC08M241
+00368         WRITE OUT-SUNINT-REC                                      DC08M241
+00369         PERFORM 9200-CLEAR-OUTPUT-REC                             DC08M241
+00370         ADD 1                     TO RECS-OUT-CNT                 DC08M241
+00371         CONTINUE.                                                 DC08M241
+00372                                                                   DC08M241
+00373   SKIP3                                                           DC08M241
+00374 ***************************************************************** DC08M241
+00375 ***              9200-CLEAR-OUTPUT-RECORD                    ***  DC08M241
+00376 ***              **********************                       *** DC08M241
+00377 ***************************************************************** DC08M241
+00378  9200-CLEAR-OUTPUT-REC.                                           DC08M241
+00379                                                             SKIP1 DC08M241
+00380 ******* CLEAR OUT REC ******                                      DC08M241
+00381      MOVE ZEROS             TO OUT-SAAN                           DC08M241
+00382                                OUT-ACCT-SEQ                       DC08M241
+00383      MOVE SPACES            TO OUT-NPA                            DC08M241
+00384                                OUT-NXX                            DC08M241
+00385                                OUT-LINE                           DC08M241
+00386                                OUT-CUST-CD                        DC08M241
+00387      MOVE ZEROS             TO OUT-BILL-SOURCE-DT                 DC08M241
+00388      MOVE SPACES            TO OUT-REV-SCORE                      DC08M241
+00389                                OUT-INTRA-SCORE                    DC08M241
+00390      MOVE ZEROS             TO OUT-SOACT-PIC-CHANGES              DC08M241
+00391      CONTINUE.                                                    DC08M241
+00392   EJECT                                                           DC08M241
+00393 ******************************************************************DC08M241
+00394 *                        9300-CLOSE-FILES                       * DC08M241
+00395 ******************************************************************DC08M241
+00396  9300-CLOSE-FILES.                                                DC08M241
+00397                                                                   DC08M241
+00398      CLOSE    IN-SUNDET-FILE                                      DC08M241
+00399               OUT-SUNINT-FILE.                                    DC08M241
+  

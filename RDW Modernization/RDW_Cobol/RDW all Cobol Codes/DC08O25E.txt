@@ -1,0 +1,1360 @@
+                                                                        01/09/02
+                                                                        DC08O25E
+                                                                           LV043
+00001  IDENTIFICATION DIVISION.                                         01/09/02
+00002  PROGRAM-ID. DC08O25E.                                            DC08O25E
+00003  AUTHOR.        CYNTHIA PORTIS.                                      LV043
+00004  INSTALLATION.  BELLSOUTH SERVICES.                               DC08O25E
+00005  DATE-WRITTEN.  NOVEMBER 18, 1999.                                DC08O25E
+00006  DATE-COMPILED. DATE-WILL-BE-SUPPLIED-BY-OS.                      DC08O25E
+00007  SKIP2                                                            DC08O25E
+00008 ***********************N O T I C E******************************* DC08O25E
+00009 *   NOT FOR DISCLOSURE OUTSIDE THE BELLSOUTH COMPANIES          * DC08O25E
+00010 ***************************************************************** DC08O25E
+00011 *                     Q24/26                                    * DC08O25E
+00012 *  OBJECTIVES: FIND THE SAAN/SEQ NUMBER FOR RECORDS             * DC08O25E
+00013 *              ASSIGN RECORD SEQUENCE NUMBER                    * DC08O25E
+00014 *              PARSE TELSAM RECORD INTO THE APPROPRIATE FILES   * DC08O25E
+00015 *              NPA SPLIT FILE IS SORTED IN OLD NPA/NXX ORDER    * DC08O25E
+00016 *              AND THE NEW NPA CODE IS ADDED TO THE OUTPUT      * DC08O25E
+00017 *              RECORD WHERE APPLICABLE.                         * DC08O25E
+00018 *                                                               * DC08O25E
+00019 *  INPUT:      NPA SPLIT PROCESSED AND SORTED REPAIR FILE       * DC08O25E
+00020 *              SAAN/SEQ FILE                                    * DC08O25E
+00021 *              RECORD SEQUENCE NUMBER PARM                      * DC08O25E
+00022 *              COMMENT CODES                                    * DC08O25E
+00023 *                                                               * DC08O25E
+00024 *  OUTPUT:     RECIRCULATION FILE                               * DC08O25E
+00025 *              FILE OF RECORDS TO BE UPLOADED TO TELSAM TABLE   * DC08O25E
+00026 *              FILE OF RECORDS TO BE UPLOADED TO QUESTION       * DC08O25E
+00027 *                 RESPONSE TABLE                                * DC08O25E
+00028 *              FILE OF RECORDS TO BE UPLOADED TO THE COMMENT    * DC08O25E
+00029 *                 TABLE                                         * DC08O25E
+00030 *              SEQUENCE NUMBER RECORD.                          * DC08O25E
+00031 *                                                               * DC08O25E
+00032 *  MAJOR                                                        * DC08O25E
+00033 *  FUNCTIONS:  ASSIGN SAAN/SEQ, RECORD SEQ, PARSE TELSAM        * DC08O25E
+00034 *                                                               * DC08O25E
+00035 *  CALLED                                                       * DC08O25E
+00036 *  PROGRAMS:   NONE                                             * DC08O25E
+00037 *                                                               * DC08O25E
+00038 *+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++* DC08O25E
+00039 *                  HISTORY OF PROGRAM                           * DC08O25E
+00040 *  DATE      USERID   CHANGES                                   * DC08O25E
+00041 *  11/18/99  ORIGINAL CODE                              YGSTXXB * DC08O25E
+00042 *   5/16/00  ADDED TWO NEW COMMENT CODES AND EXPANDED MAX CODES * DC08O25E
+00043 *            TO 100.                                            * DC08O25E
+00044 *   5/28/00  ADDED LINE TO REPORT TO COUNT THE # OF RECORDS ON  * DC08O25E
+00045 *            THE NEW INPUT FLE AND THE RECIRC FILE.             * DC08O25E
+00046 *  10/23/00  ADDED 6 NEW NETWORK AND CONSUMER STRUCTURE FIELDS  * DC08O25E
+00047 *  01/02/01  ADDED 3 NEW HOLD TIME TRIAL FIELDS                 * DC08O25E
+00048 *  08/31/01  WR CSDB010820 - ADD MISCELLANEOUS FIELDS; CHG      * DC08O25E
+00049 *            OUTREC FROM 600 TO 610 BYTES                       * DC08O25E
+00050 *  01/01/02  REVISED TO STANDARDIZE QTYPE LAYOUTS               * DC08O25E
+00051 ***************************************************************** DC08O25E
+00052  ENVIRONMENT DIVISION.                                            DC08O25E
+00053  SKIP2                                                            DC08O25E
+00054  CONFIGURATION SECTION.                                           DC08O25E
+00055  SKIP2                                                            DC08O25E
+00056  SOURCE-COMPUTER. IBM-370.                                        DC08O25E
+00057  OBJECT-COMPUTER. IBM-370.                                        DC08O25E
+00058  SKIP2                                                            DC08O25E
+00059  SPECIAL-NAMES.                                                   DC08O25E
+00060      C01 IS TOP-OF-PAGE.                                          DC08O25E
+00061                                                                   DC08O25E
+00062  INPUT-OUTPUT SECTION.                                            DC08O25E
+00063  SKIP2                                                            DC08O25E
+00064  EJECT                                                            DC08O25E
+00065  FILE-CONTROL.                                                    DC08O25E
+00066                                                                   DC08O25E
+00067      SELECT IN-REPAIR       ASSIGN TO  INREPAIR                   DC08O25E
+00068             FILE STATUS     IS         WS-IND-FILE-STATUS.        DC08O25E
+00069                                                                   DC08O25E
+00070      SELECT IN-SAANSEQ      ASSIGN TO  SAANSEQ                    DC08O25E
+00071             FILE STATUS     IS         WS-IND-FILE-STATUS.        DC08O25E
+00072                                                                   DC08O25E
+00073      SELECT IN-SEQUENCE    ASSIGN TO SEQIN                        DC08O25E
+00074             FILE STATUS     IS         WS-IND-FILE-STATUS.        DC08O25E
+00075                                                                   DC08O25E
+00076      SELECT IN-CMTCODES    ASSIGN TO CMTCODES                     DC08O25E
+00077             FILE STATUS     IS         WS-IND-FILE-STATUS.        DC08O25E
+00078                                                                   DC08O25E
+00079      SELECT OUT-SEQUENCE    ASSIGN TO  SEQOUT                     DC08O25E
+00080             FILE STATUS     IS         WS-IND-FILE-STATUS.        DC08O25E
+00081                                                                   DC08O25E
+00082      SELECT OUT-TELSAM      ASSIGN TO  OUTTELSM                   DC08O25E
+00083             FILE STATUS     IS         WS-IND-FILE-STATUS.        DC08O25E
+00084                                                                   DC08O25E
+00085      SELECT OUT-RECIRC      ASSIGN TO RECIRC                      DC08O25E
+00086             FILE STATUS     IS         WS-IND-FILE-STATUS.        DC08O25E
+00087                                                                   DC08O25E
+00088      SELECT OUT-QRTABLE     ASSIGN TO QRTABLE                     DC08O25E
+00089             FILE STATUS     IS         WS-IND-FILE-STATUS.        DC08O25E
+00090                                                                   DC08O25E
+00091      SELECT OUT-COMMENT     ASSIGN TO COMMENT                     DC08O25E
+00092             FILE STATUS     IS         WS-IND-FILE-STATUS.        DC08O25E
+00093                                                                   DC08O25E
+00094                                                                   DC08O25E
+00095  DATA DIVISION.                                                   DC08O25E
+00096  SKIP2                                                            DC08O25E
+00097  FILE SECTION.                                                    DC08O25E
+00098  SKIP2                                                            DC08O25E
+00099  FD  IN-REPAIR                                                    DC08O25E
+00100      LABEL RECORDS ARE STANDARD                                   DC08O25E
+00101      RECORDING MODE F                                             DC08O25E
+00102      RECORD CONTAINS 3000 CHARACTERS                              DC08O25E
+00103      BLOCK CONTAINS 0 CHARACTERS                                  DC08O25E
+00104      DATA RECORD IS IN-REPAIR-REC.                                DC08O25E
+00105  SKIP1                                                            DC08O25E
+00106      COPY DC08O25I.                                               DC08O25E
+00107  SKIP1                                                            DC08O25E
+00108  FD  IN-SEQUENCE                                                  DC08O25E
+00109      LABEL RECORDS ARE STANDARD                                   DC08O25E
+00110      RECORDING MODE F                                             DC08O25E
+00111      RECORD CONTAINS 80 CHARACTERS                                DC08O25E
+00112      BLOCK CONTAINS 0 CHARACTERS                                  DC08O25E
+00113      DATA RECORD IS IN-SEQUENCE-REC.                              DC08O25E
+00114  01  IN-SEQUENCE-REC.                                             DC08O25E
+00115      05  IN-SEQUENCE-NUM                   PIC 9(15).             DC08O25E
+00116      05  IN-SEQUENCE-NUM-FILLER            PIC X(65).             DC08O25E
+00117  SKIP1                                                            DC08O25E
+00118                                                                   DC08O25E
+00119  FD  IN-SAANSEQ                                                   DC08O25E
+00120      LABEL RECORDS ARE STANDARD                                   DC08O25E
+00121      RECORDING MODE F                                             DC08O25E
+00122      RECORD CONTAINS 60 CHARACTERS                                DC08O25E
+00123      BLOCK CONTAINS 0 CHARACTERS                                  DC08O25E
+00124      DATA RECORD IS IN-SAANSEQ-REC.                               DC08O25E
+00125  SKIP1                                                            DC08O25E
+00126      COPY DC08O25C.                                               DC08O25E
+00127  SKIP1                                                            DC08O25E
+00128  FD  IN-CMTCODES                                                  DC08O25E
+00129      LABEL RECORDS ARE STANDARD                                   DC08O25E
+00130      RECORDING MODE F                                             DC08O25E
+00131      RECORD CONTAINS 80 CHARACTERS                                DC08O25E
+00132      BLOCK CONTAINS 0 CHARACTERS                                  DC08O25E
+00133      DATA RECORD IS IN-CMTCODE-REC.                               DC08O25E
+00134  SKIP1                                                            DC08O25E
+00135  01  IN-CMTCODE-REC.                                              DC08O25E
+00136      05  IN-CMTCODE                        PIC X(4).              DC08O25E
+00137      05  IN-CMTCODE-FILLER                 PIC X(76).             DC08O25E
+00138  SKIP1                                                            DC08O25E
+00139 *DONT FORGET TO ADD SAAN/SEQ/ICD MATCH DATE                       DC08O25E
+00140  FD  OUT-SEQUENCE                                                 DC08O25E
+00141      LABEL RECORDS ARE STANDARD                                   DC08O25E
+00142      RECORDING MODE F                                             DC08O25E
+00143      RECORD CONTAINS 80 CHARACTERS                                DC08O25E
+00144      BLOCK CONTAINS 0 CHARACTERS                                  DC08O25E
+00145      DATA RECORD IS OUT-SEQUENCE-REC.                             DC08O25E
+00146  SKIP1                                                            DC08O25E
+00147  01  OUT-SEQUENCE-REC.                                            DC08O25E
+00148      05  OUT-SEQUENCE-NUM                    PIC 9(15).           DC08O25E
+00149      05  OUT-SEQUENCE-NUM-FILLER             PIC X(65).           DC08O25E
+00150                                                                   DC08O25E
+00151  FD  OUT-TELSAM                                                   DC08O25E
+00152      LABEL RECORDS ARE STANDARD                                   DC08O25E
+00153      RECORDING MODE F                                             DC08O25E
+00154      RECORD CONTAINS 610 CHARACTERS                               DC08O25E
+00155      BLOCK CONTAINS 0 CHARACTERS                                  DC08O25E
+00156      DATA RECORD IS OUT-TELSAM-REC.                               DC08O25E
+00157  SKIP1                                                            DC08O25E
+00158      COPY DC08O25D.                                               DC08O25E
+00159  SKIP1                                                            DC08O25E
+00160                                                                   DC08O25E
+00161  FD  OUT-RECIRC                                                   DC08O25E
+00162      LABEL RECORDS ARE STANDARD                                   DC08O25E
+00163      RECORDING MODE F                                             DC08O25E
+00164      RECORD CONTAINS 3000 CHARACTERS                              DC08O25E
+00165      BLOCK CONTAINS 0 CHARACTERS                                  DC08O25E
+00166      DATA RECORD IS OUT-RECIRC-REC.                               DC08O25E
+00167                                                                   DC08O25E
+00168  01  OUT-RECIRC-REC                         PIC X(3000).          DC08O25E
+00169  SKIP2                                                            DC08O25E
+00170  FD  OUT-QRTABLE                                                  DC08O25E
+00171      LABEL RECORDS ARE STANDARD                                   DC08O25E
+00172      RECORDING MODE F                                             DC08O25E
+00173      RECORD CONTAINS 100 CHARACTERS                               DC08O25E
+00174      BLOCK CONTAINS 0 CHARACTERS                                  DC08O25E
+00175      DATA RECORD IS OUT-QRTABLE-REC.                              DC08O25E
+00176                                                                   DC08O25E
+00177      COPY DC08O25F.                                               DC08O25E
+00178  SKIP2                                                            DC08O25E
+00179  FD  OUT-COMMENT                                                  DC08O25E
+00180      LABEL RECORDS ARE STANDARD                                   DC08O25E
+00181      RECORDING MODE F                                             DC08O25E
+00182      RECORD CONTAINS 100 CHARACTERS                               DC08O25E
+00183      BLOCK CONTAINS 0 CHARACTERS                                  DC08O25E
+00184      DATA RECORD IS OUT-COMMENT-REC.                              DC08O25E
+00185  SKIP1                                                            DC08O25E
+00186      COPY DC08O25G.                                               DC08O25E
+00187  SKIP2                                                            DC08O25E
+00188  EJECT                                                            DC08O25E
+00189  WORKING-STORAGE SECTION.                                         DC08O25E
+00190  01  FILLER                                  PIC X(32)            DC08O25E
+00191                          VALUE 'WORKING-STORAGE BEGINS HERE'.     DC08O25E
+00192  SKIP2                                                            DC08O25E
+00193 ************************************************************      DC08O25E
+00194 *                  CONSTANTS                                      DC08O25E
+00195 ************************************************************      DC08O25E
+00196  01  CONSTANTS.                                                   DC08O25E
+00197        05  WS-CON-NO                         PIC X  VALUE 'N'.    DC08O25E
+00198        05  WS-CON-YES                        PIC X  VALUE 'Y'.    DC08O25E
+00199  01  WS-TWO-HUNDRED                          PIC 9(15) COMP-3     DC08O25E
+00200                                                     VALUE 200.    DC08O25E
+00201  SKIP2                                                            DC08O25E
+00202 ************************************************************      DC08O25E
+00203 *                  COUNTERS                                       DC08O25E
+00204 ************************************************************      DC08O25E
+00205  01  COUNTERS.                                                    DC08O25E
+00206        05  WS-SEQUENCE-COUNTER               PIC 9(15)            DC08O25E
+00207                                                     VALUE ZEROS.  DC08O25E
+00208        05  WS-TOTAL-RECS-READ                PIC 9(09) COMP-3     DC08O25E
+00209                                                     VALUE ZEROS.  DC08O25E
+00210        05  WS-RECIRC-RECS-READ               PIC 9(09) COMP-3     DC08O25E
+00211                                                     VALUE ZEROS.  DC08O25E
+00212        05  WS-NEW-RECS-READ                  PIC 9(09) COMP-3     DC08O25E
+00213                                                     VALUE ZEROS.  DC08O25E
+00214        05  WS-SAANSEQ-RECS-READ              PIC 9(09) COMP-3     DC08O25E
+00215                                                     VALUE ZEROS.  DC08O25E
+00216        05  WS-TELSAM-RECS-WRITTEN            PIC 9(09) COMP-3     DC08O25E
+00217                                                     VALUE ZEROS.  DC08O25E
+00218        05  WS-RECIRC-RECS-WRITTEN            PIC 9(09) COMP-3     DC08O25E
+00219                                                     VALUE ZEROS.  DC08O25E
+00220        05  WS-QRTABLE-RECS-WRITTEN           PIC 9(09) COMP-3     DC08O25E
+00221                                                     VALUE ZEROS.  DC08O25E
+00222        05  WS-COMMENT-RECS-WRITTEN           PIC 9(09) COMP-3     DC08O25E
+00223                                                     VALUE ZEROS.  DC08O25E
+00224        05  WS-SAANSEQ-FOUND                  PIC 9(09) COMP-3     DC08O25E
+00225                                                     VALUE ZEROS.  DC08O25E
+00226        05  WS-MAP-DATE-MATCHED               PIC 9(09) COMP-3     DC08O25E
+00227                                                     VALUE ZEROS.  DC08O25E
+00228        05  THE-INDX                       PIC 9(04) COMP-3        DC08O25E
+00229                                                     VALUE ZEROS.  DC08O25E
+00230        05  THE-INDX2                      PIC 9(04) COMP-3        DC08O25E
+00231                                                     VALUE ZEROS.  DC08O25E
+00232  EJECT                                                            DC08O25E
+00233 ************************************************************      DC08O25E
+00234 *                  INDICATORS                                     DC08O25E
+00235 ************************************************************      DC08O25E
+00236  01  INDICATORS.                                                  DC08O25E
+00237                                                                   DC08O25E
+00238        05  WS-IND-EOF-SEQ                    PIC X  VALUE 'N'.    DC08O25E
+00239            88  WS-IND-EOF-SEQ-NOT-REACHED           VALUE 'N'.    DC08O25E
+00240            88  WS-IND-EOF-SEQ-REACHED               VALUE 'Y'.    DC08O25E
+00241        05  WS-IND-EOF-CMNT                   PIC X  VALUE 'N'.    DC08O25E
+00242            88  WS-IND-EOF-CMNT-NOT-REACHED          VALUE 'N'.    DC08O25E
+00243            88  WS-IND-EOF-CMNT-REACHED              VALUE 'Y'.    DC08O25E
+00244        05  WS-IND-EOF-REPAIR                 PIC X  VALUE 'N'.    DC08O25E
+00245            88  WS-IND-EOF-REPAIR-NOT-REACHED        VALUE 'N'.    DC08O25E
+00246            88  WS-IND-EOF-REPAIR-REACHED            VALUE 'Y'.    DC08O25E
+00247        05  WS-IND-EOF-SAANSEQ                PIC X  VALUE 'N'.    DC08O25E
+00248            88  WS-IND-EOF-SAANSEQ-NOT-REACH        VALUE 'N'.     DC08O25E
+00249            88  WS-IND-EOF-SAANSEQ-REACHED          VALUE 'Y'.     DC08O25E
+00250        05  WS-IND-SAAN-SEQ-STATUS            PIC X.               DC08O25E
+00251            88 WS-IND-SAAN-SEQ-FOUND                 VALUE 'Y'.    DC08O25E
+00252            88 WS-IND-SAAN-SEQ-NOT-FOUND             VALUE 'N'.    DC08O25E
+00253        05  WS-IND-FILE-STATUS.                                    DC08O25E
+00254            10  WS-IND-FILE-STATUS-POS1       PIC X.               DC08O25E
+00255                88  WS-IND-STATUS-OK      VALUES ARE '0' THRU '1'. DC08O25E
+00256                88  WS-IND-STATUS-BAD     VALUES ARE '2' THRU '9'. DC08O25E
+00257            10  WS-IND-FILE-STATUS-POS2       PIC X.               DC08O25E
+00258        05  WS-IND-CC1-STATUS                 PIC X   VALUE 'N'.   DC08O25E
+00259            88  WS-IND-CC1-CREATED                    VALUE 'Y'.   DC08O25E
+00260            88  WS-IND-CC1-NOT-CREATED                VALUE 'N'.   DC08O25E
+00261        05  WS-IND-CC2-STATUS                 PIC X   VALUE 'N'.   DC08O25E
+00262            88  WS-IND-CC2-CREATED                    VALUE 'Y'.   DC08O25E
+00263            88  WS-IND-CC2-NOT-CREATED                VALUE 'N'.   DC08O25E
+00264        05  WS-IND-CC3-STATUS                 PIC X   VALUE 'N'.   DC08O25E
+00265            88  WS-IND-CC3-CREATED                    VALUE 'Y'.   DC08O25E
+00266            88  WS-IND-CC3-NOT-CREATED                VALUE 'N'.   DC08O25E
+00267  EJECT                                                            DC08O25E
+00268 ************************************************************      DC08O25E
+00269 *             MISCELLANEOUS                                       DC08O25E
+00270 ************************************************************      DC08O25E
+00271  01  WS-QR-CC-TYPE      PIC X(10).                                DC08O25E
+00272                                                                   DC08O25E
+00273  01  WS-HOLD-RSPNS-CD   PIC X(4).                                 DC08O25E
+00274                                                                   DC08O25E
+00275  01  SYSTEM-DATE.                                                 DC08O25E
+00276      05  SYSTEM-YEAR    PIC 9(2).                                 DC08O25E
+00277      05  SYSTEM-MONTH   PIC 9(2).                                 DC08O25E
+00278      05  SYSTEM-DAY     PIC 9(2).                                 DC08O25E
+00279                                                                   DC08O25E
+00280  01  WS-HOLD-SAMPLE-DATE.                                         DC08O25E
+00281      05  WS-HOLD-SAMPLE-YEAR           PIC 9(4).                  DC08O25E
+00282      05  WS-HOLD-SAMPLE-MONTH          PIC 9(2).                  DC08O25E
+00283      05  WS-HOLD-SAMPLE-DAY            PIC 9(2).                  DC08O25E
+00284                                                                   DC08O25E
+00285  01 WS-HOLD-Y2K-WAVE-DATE.                                        DC08O25E
+00286     05 WS-HOLD-Y2K-WAVE-YEAR            PIC 9(4).                 DC08O25E
+00287     05 WS-HOLD-Y2K-WAVE-MONTH           PIC 9(2).                 DC08O25E
+00288                                                                   DC08O25E
+00289  01 WS-HOLD-INDEX.                                                DC08O25E
+00290     05 WS-HOLD-SAAN                    PIC 9(10)V99.              DC08O25E
+00291     05 WS-HOLD-SEQ                     PIC 9(5).                  DC08O25E
+00292     05 WS-HOLD-OFFL-RSLTS-MO.                                     DC08O25E
+00293         10 WS-HOLD-OFFL-RSLTS-CC       PIC 99.                    DC08O25E
+00294         10 WS-HOLD-OFFL-RSLTS-YY       PIC 99.                    DC08O25E
+00295         10 WS-HOLD-OFFL-RSLTS-MM       PIC 99.                    DC08O25E
+00296     05  WS-HOLD-ICD-MATCH-DT.                                     DC08O25E
+00297         10 WS-HOLD-ICD-MATCH-CC        PIC 99.                    DC08O25E
+00298         10 WS-HOLD-ICD-MATCH-YY        PIC 99.                    DC08O25E
+00299         10 WS-HOLD-ICD-MATCH-MM        PIC 99.                    DC08O25E
+00300         10 WS-HOLD-ICD-MATCH-DD        PIC 99.                    DC08O25E
+00301     05  WS-HOLD-SURVEY-SEQ-NUM          PIC 9(15).                DC08O25E
+00302                                                                   DC08O25E
+00303  01  MISC-FIELDS.                                                 DC08O25E
+00304      05  WS-ACCTNO.                                               DC08O25E
+00305          10  WS-NPA-NXX.                                          DC08O25E
+00306              15  WS-ACCTNO-NPA               PIC X(03).           DC08O25E
+00307              15  WS-ACCTNO-NXX               PIC X(03).           DC08O25E
+00308          10  WS-ACCTNO-LINE                  PIC X(04).           DC08O25E
+00309          10  WS-ACCTNO-CUST-CD               PIC X(03).           DC08O25E
+00310                                                                   DC08O25E
+00311 *5/16/00 INCREASED TO 100 BYTES.                                  DC08O25E
+00312      05  WS-COMMENTS                         PIC X(100).          DC08O25E
+00313                                                                   DC08O25E
+00314      05  WS-COMMENTS-TBL REDEFINES WS-COMMENTS.                   DC08O25E
+00315          10  WS-TBL-COMMENTS                                      DC08O25E
+00316                     OCCURS 100 TIMES.                             DC08O25E
+00317               15 WS-TBL-COMMENT-NAME         PIC X.               DC08O25E
+00318                                                                   DC08O25E
+00319      05  WS-TBL-CMNT-DESC-CD                                      DC08O25E
+00320                       OCCURS 100 TIMES.                           DC08O25E
+00321           10  WS-TBL-COMMENT-DESC           PIC X(4).             DC08O25E
+00322 ************************************************************      DC08O25E
+00323 *                  DISPLAY MESSAGES                               DC08O25E
+00324 ************************************************************      DC08O25E
+00325  01  DISPLAY-MESSAGES.                                            DC08O25E
+00326        05  WS-RPT-HEADING-1.                                      DC08O25E
+00327            10 WS-RPT-HEADING-1-CC            PIC X  VALUE '1'.    DC08O25E
+00328            10 FILLER                         PIC X(22)            DC08O25E
+00329                                                     VALUE SPACES. DC08O25E
+00330            10 FILLER                         PIC X(33)            DC08O25E
+00331               VALUE 'TELSAM Q24/26 PROGRAM STATISTICS '.          DC08O25E
+00332            10 FILLER                         PIC X(64)            DC08O25E
+00333                                                     VALUE SPACES. DC08O25E
+00334        05  WS-RPT-HEADING-2.                                      DC08O25E
+00335            10 WS-RPT-HEADING-2-CC            PIC X  VALUE ' '.    DC08O25E
+00336            10 FILLER                         PIC X(19)            DC08O25E
+00337                                                     VALUE SPACES. DC08O25E
+00338            10 FILLER                         PIC X(36)            DC08O25E
+00339               VALUE ' SAAN/SEQ ASSIGNMENT PGM  (DC08O25E)'.       DC08O25E
+00340            10 FILLER                         PIC X(64)            DC08O25E
+00341                                                     VALUE SPACES. DC08O25E
+00342        05  WS-RPT-HEADING-3.                                      DC08O25E
+00343            10 WS-RPT-HEADING-3-CC            PIC X  VALUE ' '.    DC08O25E
+00344            10 FILLER                         PIC X(6)             DC08O25E
+00345                                                   VALUE 'DATE: '. DC08O25E
+00346            10 WS-RPT-HEADING-MONTH           PIC XX.              DC08O25E
+00347            10 FILLER                         PIC X  VALUE '/'.    DC08O25E
+00348            10 WS-RPT-HEADING-DAY             PIC XX.              DC08O25E
+00349            10 FILLER                         PIC X  VALUE '/'.    DC08O25E
+00350            10 WS-RPT-HEADING-YEAR            PIC XXXX.            DC08O25E
+00351            10 FILLER                         PIC X(8)             DC08O25E
+00352                                                     VALUE SPACES. DC08O25E
+00353            10 FILLER                         PIC X(38)            DC08O25E
+00354                                                     VALUE SPACES. DC08O25E
+00355                                                                   DC08O25E
+00356        05  WS-RPT-RECS-READ-HEADER.                               DC08O25E
+00357            10 FILLER                         PIC X  VALUE ' '.    DC08O25E
+00358            10 FILLER                         PIC X(20) VALUE      DC08O25E
+00359                       'RECORDS READ:       '.                     DC08O25E
+00360            10 FILLER                         PIC X(99)            DC08O25E
+00361                                                     VALUE SPACES. DC08O25E
+00362        05  WS-RPT-READ-TOTAL.                                     DC08O25E
+00363            10 FILLER                         PIC X  VALUE ' '.    DC08O25E
+00364            10 FILLER                         PIC X(22) VALUE      DC08O25E
+00365                       '  TOTAL INPUT RECORDS'.                    DC08O25E
+00366            10 FILLER                         PIC X(13)            DC08O25E
+00367                                                     VALUE SPACES. DC08O25E
+00368            10 WS-TOTAL-RECS-READ-OUT         PIC ZZZ,ZZZ,ZZ9.     DC08O25E
+00369            10 FILLER                         PIC X(30)            DC08O25E
+00370                                                     VALUE SPACES. DC08O25E
+00371        05  WS-RPT-READ-RECIRC.                                    DC08O25E
+00372            10 FILLER                         PIC X  VALUE ' '.    DC08O25E
+00373            10 FILLER                         PIC X(22) VALUE      DC08O25E
+00374                       '       RECIRC RECORDS'.                    DC08O25E
+00375            10 FILLER                         PIC X(13)            DC08O25E
+00376                                                     VALUE SPACES. DC08O25E
+00377            10 WS-RECIRC-RECS-READ-OUT        PIC ZZZ,ZZZ,ZZ9.     DC08O25E
+00378            10 FILLER                         PIC X(30)            DC08O25E
+00379                                                     VALUE SPACES. DC08O25E
+00380        05  WS-RPT-READ-NEW.                                       DC08O25E
+00381            10 FILLER                         PIC X  VALUE ' '.    DC08O25E
+00382            10 FILLER                         PIC X(22) VALUE      DC08O25E
+00383                       '          NEW RECORDS'.                    DC08O25E
+00384            10 FILLER                         PIC X(13)            DC08O25E
+00385                                                     VALUE SPACES. DC08O25E
+00386            10 WS-NEW-RECS-READ-OUT           PIC ZZZ,ZZZ,ZZ9.     DC08O25E
+00387            10 FILLER                         PIC X(30)            DC08O25E
+00388                                                     VALUE SPACES. DC08O25E
+00389        05  WS-RPT-READ-SAANSEQ.                                   DC08O25E
+00390            10 FILLER                         PIC X  VALUE ' '.    DC08O25E
+00391            10 FILLER                         PIC X(22) VALUE      DC08O25E
+00392                       '    SAAN/SEQ FILE   '.                     DC08O25E
+00393            10 FILLER                         PIC X(13)            DC08O25E
+00394                                                     VALUE SPACES. DC08O25E
+00395            10 WS-SAANSEQ-RECS-READ-OUT      PIC ZZZ,ZZZ,ZZ9.      DC08O25E
+00396            10 FILLER                         PIC X(30)            DC08O25E
+00397                                                     VALUE SPACES. DC08O25E
+00398        05  WS-RPT-RECS-OUTPUT-HEADER.                             DC08O25E
+00399            10 FILLER                         PIC X  VALUE ' '.    DC08O25E
+00400            10 FILLER                         PIC X(22) VALUE      DC08O25E
+00401                       'RECORDS OUT:        '.                     DC08O25E
+00402            10 FILLER                         PIC X(99)            DC08O25E
+00403                                                     VALUE SPACES. DC08O25E
+00404        05  WS-RPT-WRITE-TELSAM.                                   DC08O25E
+00405            10 FILLER                         PIC X  VALUE ' '.    DC08O25E
+00406            10 FILLER                         PIC X(22) VALUE      DC08O25E
+00407                       '   OUTPUT TELSAM FILE '.                   DC08O25E
+00408            10 FILLER                         PIC X(13)            DC08O25E
+00409                                                     VALUE SPACES. DC08O25E
+00410            10 WS-TELSAM-RECS-WRITTEN-OUT     PIC ZZZ,ZZZ,ZZ9.     DC08O25E
+00411            10 FILLER                         PIC X(30)            DC08O25E
+00412                                                     VALUE SPACES. DC08O25E
+00413        05  WS-RPT-WRITE-RECIRC.                                   DC08O25E
+00414            10 FILLER                         PIC X  VALUE ' '.    DC08O25E
+00415            10 FILLER                         PIC X(22) VALUE      DC08O25E
+00416                       '   OUTPUT RECIRC FILE '.                   DC08O25E
+00417            10 FILLER                         PIC X(13)            DC08O25E
+00418                                                     VALUE SPACES. DC08O25E
+00419            10 WS-RECIRC-RECS-WRITTEN-OUT     PIC ZZZ,ZZZ,ZZ9.     DC08O25E
+00420            10 FILLER                         PIC X(30)            DC08O25E
+00421                                                     VALUE SPACES. DC08O25E
+00422        05  WS-RPT-WRITE-QRTABLE.                                  DC08O25E
+00423            10 FILLER                         PIC X  VALUE ' '.    DC08O25E
+00424            10 FILLER                         PIC X(22) VALUE      DC08O25E
+00425                       '   OUTPUT QRTABLE FILE'.                   DC08O25E
+00426            10 FILLER                         PIC X(13)            DC08O25E
+00427                                                     VALUE SPACES. DC08O25E
+00428            10 WS-QRTABLE-RECS-WRITTEN-OUT    PIC ZZZ,ZZZ,ZZ9.     DC08O25E
+00429            10 FILLER                         PIC X(30)            DC08O25E
+00430                                                     VALUE SPACES. DC08O25E
+00431        05  WS-RPT-WRITE-COMMENT.                                  DC08O25E
+00432            10 FILLER                         PIC X  VALUE ' '.    DC08O25E
+00433            10 FILLER                         PIC X(22) VALUE      DC08O25E
+00434                       '   OUTPUT COMMENT FILE'.                   DC08O25E
+00435            10 FILLER                         PIC X(13)            DC08O25E
+00436                                                     VALUE SPACES. DC08O25E
+00437            10 WS-COMMENT-RECS-WRITTEN-OUT   PIC ZZZ,ZZZ,ZZ9.      DC08O25E
+00438            10 FILLER                         PIC X(30)            DC08O25E
+00439                                                     VALUE SPACES. DC08O25E
+00440        05  WS-RPT-RECS-ACTIVITY-HEADER.                           DC08O25E
+00441            10 FILLER                         PIC X  VALUE ' '.    DC08O25E
+00442            10 FILLER                         PIC X(22) VALUE      DC08O25E
+00443                       'RECORDS PROCESSED:  '.                     DC08O25E
+00444            10 FILLER                         PIC X(99)            DC08O25E
+00445                                                     VALUE SPACES. DC08O25E
+00446        05  WS-SAAN-SEQ-CHANGES.                                   DC08O25E
+00447            10 FILLER                         PIC X  VALUE ' '.    DC08O25E
+00448            10 FILLER                         PIC X(22) VALUE      DC08O25E
+00449                       '    *SAAN/SEQ FOUND:'.                     DC08O25E
+00450            10 FILLER                         PIC X(13)            DC08O25E
+00451                                                     VALUE SPACES. DC08O25E
+00452            10 WS-SAANSEQ-FOUND-OUT           PIC ZZZ,ZZZ,ZZ9.     DC08O25E
+00453            10 FILLER                         PIC X(30)            DC08O25E
+00454                                                     VALUE SPACES. DC08O25E
+00455        05  WS-SAAN-SEQ-DEFAULTS.                                  DC08O25E
+00456            10 FILLER                         PIC X  VALUE ' '.    DC08O25E
+00457            10 FILLER                         PIC X(23) VALUE      DC08O25E
+00458                       '    MAP DATE MATCHED:'.                    DC08O25E
+00459            10 FILLER                         PIC X(12)            DC08O25E
+00460                                                     VALUE SPACES. DC08O25E
+00461            10 WS-MAP-DATE-MATCHED-OUT        PIC ZZZ,ZZZ,ZZ9.     DC08O25E
+00462            10 FILLER                         PIC X(30)            DC08O25E
+00463                                                     VALUE SPACES. DC08O25E
+00464        05  WS-SEQUENCE-VALUES-HEAD.                               DC08O25E
+00465            10 FILLER                         PIC X  VALUE ' '.    DC08O25E
+00466            10 FILLER                         PIC X(23) VALUE      DC08O25E
+00467                       'SEQUENCE VALUES:     '.                    DC08O25E
+00468            10 FILLER                         PIC X(56)            DC08O25E
+00469                                                     VALUE SPACES. DC08O25E
+00470                                                                   DC08O25E
+00471        05  WS-SEQUENCE-VALUES.                                    DC08O25E
+00472            10 FILLER                         PIC X(10) VALUE      DC08O25E
+00473                       'VALUE IN: '.                               DC08O25E
+00474            10 FILLER                         PIC X(3)             DC08O25E
+00475                                                     VALUE SPACES. DC08O25E
+00476            10 WS-SEQUENCE-IN             PIC ZZZ,ZZZ,ZZZ,ZZZ,ZZ9. DC08O25E
+00477            10 FILLER                         PIC X(5).            DC08O25E
+00478            10 FILLER                         PIC X(11) VALUE      DC08O25E
+00479                       'VALUE OUT: '.                              DC08O25E
+00480            10 FILLER                         PIC X(3)             DC08O25E
+00481                                                     VALUE SPACES. DC08O25E
+00482            10 WS-SEQUENCE-OUT            PIC ZZZ,ZZZ,ZZZ,ZZZ,ZZ9. DC08O25E
+00483            10 FILLER                         PIC X(3)             DC08O25E
+00484                                                     VALUE SPACES. DC08O25E
+00485        05  WS-SEQCOUNT-DISCLAIMER1.                               DC08O25E
+00486            10 FILLER                    PIC X(36) VALUE           DC08O25E
+00487                  '* THIS COUNT INCLUDES SAAN/SEQS THAT'.          DC08O25E
+00488            10 FILLER                    PIC X(36) VALUE           DC08O25E
+00489                  ' WERE FOUND MORE THAN ONCE. THESE '.            DC08O25E
+00490        05  WS-SEQCOUNT-DISCLAIMER2.                               DC08O25E
+00491            10 FILLER                    PIC X(36) VALUE           DC08O25E
+00492                 ' ACCOUNT NUMBERS ARE LISTED ABOVE.  '.           DC08O25E
+00493  EJECT                                                            DC08O25E
+00494 ************************************************************      DC08O25E
+00495 *                  ERROR-MESSAGES                                 DC08O25E
+00496 ************************************************************      DC08O25E
+00497      COPY DC08CWS9.                                               DC08O25E
+00498                                                                   DC08O25E
+00499        05  WS-ERR-EMPTY-SEQUENCE            PIC X(40)             DC08O25E
+00500                 VALUE '** SEQUENCE NUMBER FILE EMPTY   **'.       DC08O25E
+00501        05  WS-ERR-READ-SEQUENCE            PIC X(40)              DC08O25E
+00502                 VALUE '** ERROR READING SEQUENCE FILE  **'.       DC08O25E
+00503        05  WS-ERR-EMPTY-SAANSEQ              PIC X(26)            DC08O25E
+00504                 VALUE '** SAANSEQ FILE EMPTY   **'.               DC08O25E
+00505        05  WS-ERR-UNEXPECTED                 PIC X(26)            DC08O25E
+00506                 VALUE '** UNEXPECTED CONDITION **'.               DC08O25E
+00507        05  WS-ERR-READ-CMNT                  PIC X(40)            DC08O25E
+00508                 VALUE '**  UNABLE TO READ COMMENT FILE      **'.  DC08O25E
+00509        05  WS-ERR-READ-NPASPLIT              PIC X(40)            DC08O25E
+00510                 VALUE '**  UNABLE TO READ NPASPLIT FILE      **'. DC08O25E
+00511        05  WS-ERR-EMPTY-REPAIR              PIC X(40)             DC08O25E
+00512                 VALUE '**  INPUT FILE IS EMPTY               **'. DC08O25E
+00513        05  WS-ERR-READ-REPAIR               PIC X(40)             DC08O25E
+00514                 VALUE '**  UNABLE TO READ INPUT FILE         **'. DC08O25E
+00515        05  WS-ERR-WRITE-REPAIR               PIC X(40)            DC08O25E
+00516                 VALUE '**  UNABLE TO WRITE TO OUT FILE       **'. DC08O25E
+00517                                                                   DC08O25E
+00518   01 FILLER                                  PIC X(32)            DC08O25E
+00519                          VALUE 'WORKING-STORAGE ENDS HERE  '.     DC08O25E
+00520  EJECT                                                            DC08O25E
+00521  PROCEDURE DIVISION.                                              DC08O25E
+00522                                                                   DC08O25E
+00523 ************************************************************      DC08O25E
+00524 *                                                          *      DC08O25E
+00525 *                  0000-MAINLINE                           *      DC08O25E
+00526 *                                                          *      DC08O25E
+00527 * PURPOSE:   CONTROLS THE FLOW OF THE LOGIC.               *      DC08O25E
+00528 *                                                          *      DC08O25E
+00529 ************************************************************      DC08O25E
+00530                                                                   DC08O25E
+00531  0000-MAINLINE.                                                   DC08O25E
+00532                                                                   DC08O25E
+00533      PERFORM 0010-INITIALIZATION                                  DC08O25E
+00534         THRU 0010-INITIALIZATION-EXIT.                            DC08O25E
+00535                                                                   DC08O25E
+00536      PERFORM 1200-REPAIR-PROCESS                                  DC08O25E
+00537         THRU 1200-REPAIR-PROCESS-EXIT                             DC08O25E
+00538         UNTIL WS-IND-EOF-REPAIR-REACHED.                          DC08O25E
+00539                                                                   DC08O25E
+00540      PERFORM 1300-END-PROCESSING                                  DC08O25E
+00541         THRU 1300-END-PROCESSING-EXIT.                            DC08O25E
+00542                                                                   DC08O25E
+00543      PERFORM 0020-DISPLAY-STATS                                   DC08O25E
+00544         THRU 0020-DISPLAY-STATS-EXIT.                             DC08O25E
+00545                                                                   DC08O25E
+00546      GOBACK.                                                      DC08O25E
+00547  EJECT                                                            DC08O25E
+00548 ************************************************************      DC08O25E
+00549 *                                                          *      DC08O25E
+00550 *                     0010-INITIALIZATION                  *      DC08O25E
+00551 *                                                          *      DC08O25E
+00552 * PURPOSE:   PREPARE FOR PROCESSING.                       *      DC08O25E
+00553 *                                                          *      DC08O25E
+00554 * LOGIC:     OPEN ALL FILES.  READ THE 1ST RECORD OF INPUT *      DC08O25E
+00555 *            FILES.  OBTAIN RUN DATE FOR REPORT HEADER.    *      DC08O25E
+00556 *            LOAD COMMENT TABLE.                           *      DC08O25E
+00557 ************************************************************      DC08O25E
+00558                                                                   DC08O25E
+00559  0010-INITIALIZATION.                                             DC08O25E
+00560                                                                   DC08O25E
+00561      ACCEPT SYSTEM-DATE FROM DATE.                                DC08O25E
+00562                                                                   DC08O25E
+00563      MOVE SYSTEM-YEAR  TO  WS-RPT-HEADING-YEAR.                   DC08O25E
+00564      MOVE SYSTEM-MONTH TO  WS-RPT-HEADING-MONTH.                  DC08O25E
+00565      MOVE SYSTEM-DAY   TO  WS-RPT-HEADING-DAY.                    DC08O25E
+00566                                                                   DC08O25E
+00567      OPEN     INPUT   IN-REPAIR                                   DC08O25E
+00568                       IN-SAANSEQ                                  DC08O25E
+00569                       IN-SEQUENCE                                 DC08O25E
+00570                       IN-CMTCODES.                                DC08O25E
+00571                                                                   DC08O25E
+00572      OPEN     OUTPUT  OUT-SEQUENCE                                DC08O25E
+00573                       OUT-TELSAM                                  DC08O25E
+00574                       OUT-RECIRC                                  DC08O25E
+00575                       OUT-QRTABLE                                 DC08O25E
+00576                       OUT-COMMENT.                                DC08O25E
+00577                                                                   DC08O25E
+00578 *READ SEQUENCE                                                    DC08O25E
+00579      PERFORM 1100-READ-IN-SEQUENCE                                DC08O25E
+00580         THRU 1100-READ-IN-SEQUENCE-EXIT.                          DC08O25E
+00581                                                                   DC08O25E
+00582      IF WS-IND-EOF-SEQ-REACHED                                    DC08O25E
+00583         MOVE WS-ERR-EMPTY-SEQUENCE TO WS-ERR-MESSAGE4             DC08O25E
+00584         MOVE WS-IND-FILE-STATUS TO WS-ERR-FILE-STATUS             DC08O25E
+00585         PERFORM 9999-ABORT                                        DC08O25E
+00586      ELSE                                                         DC08O25E
+00587 *       MOVE WS-TWO-HUNDRED TO WS-SEQUENCE-COUNTER                DC08O25E
+00588         MOVE IN-SEQUENCE-NUM TO WS-SEQUENCE-COUNTER               DC08O25E
+00589                                 WS-SEQUENCE-IN                    DC08O25E
+00590      END-IF.                                                      DC08O25E
+00591                                                                   DC08O25E
+00592 *READ REPAIR                                                      DC08O25E
+00593      MOVE LOW-VALUES TO IN-ACCT-NUM OF IN-REPAIR-REC.             DC08O25E
+00594                                                                   DC08O25E
+00595      PERFORM 1110-READ-IN-REPAIR                                  DC08O25E
+00596         THRU 1110-READ-IN-REPAIR-EXIT                             DC08O25E
+00597            UNTIL IN-ACCT-NUM OF                                   DC08O25E
+00598                        IN-REPAIR-REC NOT = LOW-VALUES             DC08O25E
+00599               OR WS-IND-EOF-REPAIR-REACHED.                       DC08O25E
+00600                                                                   DC08O25E
+00601      IF WS-IND-EOF-REPAIR-REACHED                                 DC08O25E
+00602         MOVE WS-ERR-EMPTY-REPAIR   TO WS-ERR-MESSAGE4             DC08O25E
+00603         MOVE WS-IND-FILE-STATUS    TO WS-ERR-FILE-STATUS          DC08O25E
+00604         PERFORM 9999-ABORT                                        DC08O25E
+00605      END-IF.                                                      DC08O25E
+00606                                                                   DC08O25E
+00607 *READ SAANSEQ                                                     DC08O25E
+00608      PERFORM 1120-READ-IN-SAANSEQ                                 DC08O25E
+00609         THRU 1120-READ-IN-SAANSEQ-EXIT.                           DC08O25E
+00610                                                                   DC08O25E
+00611      IF WS-IND-EOF-SAANSEQ-REACHED                                DC08O25E
+00612         MOVE WS-ERR-EMPTY-SAANSEQ  TO WS-ERR-MESSAGE4             DC08O25E
+00613         MOVE WS-IND-FILE-STATUS    TO WS-ERR-FILE-STATUS          DC08O25E
+00614         PERFORM 9999-ABORT                                        DC08O25E
+00615      END-IF.                                                      DC08O25E
+00616                                                                   DC08O25E
+00617 *LOAD COMMENT CODE TABLE                                          DC08O25E
+00618      PERFORM 1130-LOAD-COMMENT-CODES                              DC08O25E
+00619         THRU 1130-LOAD-COMMENT-CODES-EXIT                         DC08O25E
+00620         UNTIL WS-IND-EOF-CMNT-REACHED OR                          DC08O25E
+00621               IN-CMTCODE = '    '.                                DC08O25E
+00622  0010-INITIALIZATION-EXIT.        EXIT.                           DC08O25E
+00623                                                                   DC08O25E
+00624  EJECT                                                            DC08O25E
+00625 ************************************************************      DC08O25E
+00626 *                                                          *      DC08O25E
+00627 *                     1130-LOAD-COMMENT-CODES              *      DC08O25E
+00628 *                                                          *      DC08O25E
+00629 * PURPOSE:   LOAD COMMENT CODE DESCRIPTION                 *      DC08O25E
+00630 *                                                          *      DC08O25E
+00631 * LOGIC:                                                   *      DC08O25E
+00632 *                                                          *      DC08O25E
+00633 *                                                          *      DC08O25E
+00634 ************************************************************      DC08O25E
+00635  1130-LOAD-COMMENT-CODES.                                         DC08O25E
+00636      READ IN-CMTCODES AT END                                      DC08O25E
+00637           MOVE WS-CON-YES TO WS-IND-EOF-CMNT.                     DC08O25E
+00638                                                                   DC08O25E
+00639      MOVE 1 TO THE-INDX.                                          DC08O25E
+00640                                                                   DC08O25E
+00641 *5/16 INCREASED PERFORM LIMIT TO 100, ADDED LOGIC TO STOP AT SPACEDC08O25E
+00642      IF WS-IND-EOF-CMNT-REACHED                                   DC08O25E
+00643      THEN NEXT SENTENCE                                           DC08O25E
+00644      ELSE IF WS-IND-STATUS-OK                                     DC08O25E
+00645            PERFORM UNTIL THE-INDX > 100 OR WS-IND-EOF-CMNT-REACHEDDC08O25E
+00646                OR IN-CMTCODE = '    '                             DC08O25E
+00647               MOVE IN-CMTCODE TO WS-TBL-COMMENT-DESC(THE-INDX)    DC08O25E
+00648               ADD 1 TO THE-INDX                                   DC08O25E
+00649               READ IN-CMTCODES AT END                             DC08O25E
+00650                    MOVE WS-CON-YES TO WS-IND-EOF-CMNT             DC08O25E
+00651               END-READ                                            DC08O25E
+00652            END-PERFORM                                            DC08O25E
+00653           ELSE MOVE WS-ERR-READ-CMNT TO WS-ERR-MESSAGE4           DC08O25E
+00654                MOVE WS-IND-FILE-STATUS TO WS-ERR-FILE-STATUS      DC08O25E
+00655                PERFORM 9999-ABORT                                 DC08O25E
+00656           END-IF                                                  DC08O25E
+00657      END-IF.                                                      DC08O25E
+00658      DISPLAY 'NEXT AVAILABLE BYTE FOR COMMENT CODES ',            DC08O25E
+00659                      THE-INDX UPON SYSOUT.                        DC08O25E
+00660  1130-LOAD-COMMENT-CODES-EXIT.    EXIT.                           DC08O25E
+00661                                                                   DC08O25E
+00662                                                                   DC08O25E
+00663                                                                   DC08O25E
+00664  EJECT                                                            DC08O25E
+00665 ************************************************************      DC08O25E
+00666 *                                                          *      DC08O25E
+00667 *                     0020-DISPLAY-STATS.                  *      DC08O25E
+00668 *                                                          *      DC08O25E
+00669 * PURPOSE:   DISPLAY THE STATISTICS GATHERED DURING THE    *      DC08O25E
+00670 *            RUN.                                          *      DC08O25E
+00671 *                                                          *      DC08O25E
+00672 * LOGIC:     NONE.                                         *      DC08O25E
+00673 *                                                          *      DC08O25E
+00674 ************************************************************      DC08O25E
+00675                                                                   DC08O25E
+00676  0020-DISPLAY-STATS.                                              DC08O25E
+00677                                                                   DC08O25E
+00678      MOVE  WS-SEQUENCE-COUNTER                                    DC08O25E
+00679       TO   WS-SEQUENCE-OUT.                                       DC08O25E
+00680                                                                   DC08O25E
+00681      MOVE  WS-TOTAL-RECS-READ                                     DC08O25E
+00682        TO  WS-TOTAL-RECS-READ-OUT.                                DC08O25E
+00683      MOVE  WS-RECIRC-RECS-READ                                    DC08O25E
+00684        TO  WS-RECIRC-RECS-READ-OUT.                               DC08O25E
+00685      MOVE  WS-NEW-RECS-READ                                       DC08O25E
+00686        TO  WS-NEW-RECS-READ-OUT.                                  DC08O25E
+00687      MOVE  WS-SAANSEQ-RECS-READ                                   DC08O25E
+00688        TO  WS-SAANSEQ-RECS-READ-OUT.                              DC08O25E
+00689      MOVE  WS-TELSAM-RECS-WRITTEN                                 DC08O25E
+00690        TO  WS-TELSAM-RECS-WRITTEN-OUT.                            DC08O25E
+00691      MOVE  WS-RECIRC-RECS-WRITTEN                                 DC08O25E
+00692        TO  WS-RECIRC-RECS-WRITTEN-OUT.                            DC08O25E
+00693      MOVE  WS-QRTABLE-RECS-WRITTEN                                DC08O25E
+00694        TO  WS-QRTABLE-RECS-WRITTEN-OUT.                           DC08O25E
+00695      MOVE  WS-COMMENT-RECS-WRITTEN                                DC08O25E
+00696        TO  WS-COMMENT-RECS-WRITTEN-OUT.                           DC08O25E
+00697      MOVE  WS-SAANSEQ-FOUND                                       DC08O25E
+00698        TO  WS-SAANSEQ-FOUND-OUT.                                  DC08O25E
+00699      MOVE  WS-MAP-DATE-MATCHED                                    DC08O25E
+00700        TO  WS-MAP-DATE-MATCHED-OUT.                               DC08O25E
+00701                                                                   DC08O25E
+00702      DISPLAY WS-RPT-HEADING-1                UPON SYSOUT.         DC08O25E
+00703      DISPLAY WS-RPT-HEADING-2                UPON SYSOUT.         DC08O25E
+00704      DISPLAY WS-RPT-HEADING-3                UPON SYSOUT.         DC08O25E
+00705      DISPLAY ' '                             UPON SYSOUT.         DC08O25E
+00706      DISPLAY WS-RPT-RECS-READ-HEADER         UPON SYSOUT.         DC08O25E
+00707      DISPLAY WS-RPT-READ-TOTAL               UPON SYSOUT.         DC08O25E
+00708      DISPLAY WS-RPT-READ-RECIRC              UPON SYSOUT.         DC08O25E
+00709      DISPLAY WS-RPT-READ-NEW                 UPON SYSOUT.         DC08O25E
+00710      DISPLAY WS-RPT-READ-SAANSEQ             UPON SYSOUT.         DC08O25E
+00711      DISPLAY ' '                             UPON SYSOUT.         DC08O25E
+00712      DISPLAY WS-RPT-RECS-OUTPUT-HEADER       UPON SYSOUT.         DC08O25E
+00713      DISPLAY WS-RPT-WRITE-TELSAM             UPON SYSOUT.         DC08O25E
+00714      DISPLAY WS-RPT-WRITE-RECIRC             UPON SYSOUT.         DC08O25E
+00715      DISPLAY WS-RPT-WRITE-QRTABLE            UPON SYSOUT.         DC08O25E
+00716      DISPLAY WS-RPT-WRITE-COMMENT            UPON SYSOUT.         DC08O25E
+00717      DISPLAY ' '                             UPON SYSOUT.         DC08O25E
+00718      DISPLAY WS-RPT-RECS-ACTIVITY-HEADER     UPON SYSOUT.         DC08O25E
+00719      DISPLAY WS-SAAN-SEQ-CHANGES             UPON SYSOUT.         DC08O25E
+00720      DISPLAY WS-SAAN-SEQ-DEFAULTS            UPON SYSOUT.         DC08O25E
+00721      DISPLAY ' '                             UPON SYSOUT.         DC08O25E
+00722      DISPLAY WS-SEQUENCE-VALUES-HEAD         UPON SYSOUT.         DC08O25E
+00723      DISPLAY WS-SEQUENCE-VALUES              UPON SYSOUT.         DC08O25E
+00724      DISPLAY WS-SEQCOUNT-DISCLAIMER1         UPON SYSOUT.         DC08O25E
+00725      DISPLAY WS-SEQCOUNT-DISCLAIMER2         UPON SYSOUT.         DC08O25E
+00726                                                                   DC08O25E
+00727  0020-DISPLAY-STATS-EXIT.         EXIT.                           DC08O25E
+00728  EJECT                                                            DC08O25E
+00729 ************************************************************      DC08O25E
+00730 *                                                          *      DC08O25E
+00731 *                     1110-READ-IN-REPAIR                  *      DC08O25E
+00732 *                                                          *      DC08O25E
+00733 * PURPOSE:   HANDLE READING THE INPUT REPAIR  FILE.        *      DC08O25E
+00734 *                                                          *      DC08O25E
+00735 * LOGIC:     READ THE INPUT REPAIR FILE AT END IT FLAGS EOF*      DC08O25E
+00736 *                                                          *      DC08O25E
+00737 *                                                          *      DC08O25E
+00738 ************************************************************      DC08O25E
+00739  1110-READ-IN-REPAIR.                                             DC08O25E
+00740                                                                   DC08O25E
+00741      READ  IN-REPAIR AT END                                       DC08O25E
+00742            MOVE WS-CON-YES  TO  WS-IND-EOF-REPAIR.                DC08O25E
+00743                                                                   DC08O25E
+00744      IF WS-IND-EOF-REPAIR-REACHED                                 DC08O25E
+00745         NEXT SENTENCE                                             DC08O25E
+00746      ELSE                                                         DC08O25E
+00747         IF WS-IND-STATUS-OK                                       DC08O25E
+00748            ADD 1            TO  WS-TOTAL-RECS-READ                DC08O25E
+00749            IF IN-RECIRC-IND = 'R' THEN                            DC08O25E
+00750               ADD 1 TO WS-RECIRC-RECS-READ                        DC08O25E
+00751            ELSE ADD 1 TO WS-NEW-RECS-READ                         DC08O25E
+00752            END-IF                                                 DC08O25E
+00753         ELSE                                                      DC08O25E
+00754            MOVE WS-ERR-READ-REPAIR                                DC08O25E
+00755                             TO  WS-ERR-MESSAGE4                   DC08O25E
+00756            MOVE WS-IND-FILE-STATUS                                DC08O25E
+00757                             TO  WS-ERR-FILE-STATUS                DC08O25E
+00758            PERFORM 9999-ABORT                                     DC08O25E
+00759         END-IF                                                    DC08O25E
+00760      END-IF.                                                      DC08O25E
+00761 *    DISPLAY 'REPAIR REC READ ', IN-ACCT-NUM.                     DC08O25E
+00762  1110-READ-IN-REPAIR-EXIT. EXIT.                                  DC08O25E
+00763  EJECT                                                            DC08O25E
+00764 ************************************************************      DC08O25E
+00765 *                                                          *      DC08O25E
+00766 *                     1100-READ-IN-SEQUENCE                *      DC08O25E
+00767 *                                                          *      DC08O25E
+00768 * PURPOSE:   HANDLE READING THE INPUT SEQUENCE FILE.       *      DC08O25E
+00769 *                                                          *      DC08O25E
+00770 * LOGIC:     READ THE INPUT SEQUENCE FILE.  AT THE END FLAG*      DC08O25E
+00771 *            EOF.                                          *      DC08O25E
+00772 *                                                          *      DC08O25E
+00773 ************************************************************      DC08O25E
+00774  1100-READ-IN-SEQUENCE.                                           DC08O25E
+00775                                                                   DC08O25E
+00776      READ  IN-SEQUENCE AT END                                     DC08O25E
+00777            MOVE WS-CON-YES  TO  WS-IND-EOF-SEQ.                   DC08O25E
+00778                                                                   DC08O25E
+00779      IF WS-IND-EOF-SEQ-REACHED                                    DC08O25E
+00780         NEXT SENTENCE                                             DC08O25E
+00781      ELSE                                                         DC08O25E
+00782         IF WS-IND-STATUS-OK                                       DC08O25E
+00783            NEXT SENTENCE                                          DC08O25E
+00784         ELSE                                                      DC08O25E
+00785            MOVE WS-ERR-READ-SEQUENCE                              DC08O25E
+00786                             TO  WS-ERR-MESSAGE4                   DC08O25E
+00787            MOVE WS-IND-FILE-STATUS                                DC08O25E
+00788                             TO  WS-ERR-FILE-STATUS                DC08O25E
+00789            PERFORM 9999-ABORT                                     DC08O25E
+00790         END-IF                                                    DC08O25E
+00791      END-IF.                                                      DC08O25E
+00792                                                                   DC08O25E
+00793  1100-READ-IN-SEQUENCE-EXIT.     EXIT.                            DC08O25E
+00794  EJECT                                                            DC08O25E
+00795 ************************************************************      DC08O25E
+00796 *                                                          *      DC08O25E
+00797 *                     1120-READ-IN-SAANSEQ                 *      DC08O25E
+00798 *                                                          *      DC08O25E
+00799 * PURPOSE:   HANDLE READING THE INPUT SAANSEQ FILE.        *      DC08O25E
+00800 *                                                          *      DC08O25E
+00801 * LOGIC:     READ THE INPUT DAILY SAANSEQ FILE. AT END     *      DC08O25E
+00802 *            IT FLAGS EOF.                                 *      DC08O25E
+00803 *                                                          *      DC08O25E
+00804 ************************************************************      DC08O25E
+00805  1120-READ-IN-SAANSEQ.                                            DC08O25E
+00806                                                                   DC08O25E
+00807      READ  IN-SAANSEQ AT END                                      DC08O25E
+00808            MOVE WS-CON-YES  TO  WS-IND-EOF-SAANSEQ.               DC08O25E
+00809                                                                   DC08O25E
+00810      IF WS-IND-EOF-SAANSEQ-REACHED                                DC08O25E
+00811         NEXT SENTENCE                                             DC08O25E
+00812      ELSE                                                         DC08O25E
+00813         IF WS-IND-STATUS-OK                                       DC08O25E
+00814            ADD 1            TO  WS-SAANSEQ-RECS-READ              DC08O25E
+00815         ELSE                                                      DC08O25E
+00816            MOVE WS-ERR-EMPTY-SAANSEQ                              DC08O25E
+00817                             TO  WS-ERR-MESSAGE4                   DC08O25E
+00818            MOVE WS-IND-FILE-STATUS                                DC08O25E
+00819                             TO  WS-ERR-FILE-STATUS                DC08O25E
+00820            PERFORM 9999-ABORT                                     DC08O25E
+00821         END-IF                                                    DC08O25E
+00822      END-IF.                                                      DC08O25E
+00823                                                                   DC08O25E
+00824  1120-READ-IN-SAANSEQ-EXIT. EXIT.                                 DC08O25E
+00825  EJECT                                                            DC08O25E
+00826 ************************************************************      DC08O25E
+00827 *                                                          *      DC08O25E
+00828 *                     1200-TELSAM-PROCESS                  *      DC08O25E
+00829 *                                                          *      DC08O25E
+00830 * PURPOSE:   SEARCHES THE 'MAPPING' FILE TO FIND THE SAAN  *      DC08O25E
+00831 *            AND SEQ FOR EACH ACCOUNT.  THE RECORDS ARE    *      DC08O25E
+00832 *            ALSO PARSED INTO THE QUERY RESPONSE FILE AND  *      DC08O25E
+00833 *            THE COMMENT FILE IF APPROPRIATE.              *      DC08O25E
+00834 *                                                          *      DC08O25E
+00835 ************************************************************      DC08O25E
+00836                                                                   DC08O25E
+00837  1200-REPAIR-PROCESS.                                             DC08O25E
+00838                                                                   DC08O25E
+00839 *    DISPLAY 'IN-ACCT-NUM ', IN-ACCT-NUM.                         DC08O25E
+00840 *    DISPLAY 'IN-SAANSEQ-ACCT ', IN-SAANSEQ-ACCT.                 DC08O25E
+00841      EVALUATE TRUE                                                DC08O25E
+00842        WHEN IN-ACCT-NUM < IN-SAANSEQ-ACCT                         DC08O25E
+00843             PERFORM 1300-DEFAULT-SAAN-SEQ                         DC08O25E
+00844                THRU 1300-DEFAULT-SAAN-SEQ-EXIT                    DC08O25E
+00845        WHEN IN-ACCT-NUM = IN-SAANSEQ-ACCT                         DC08O25E
+00846             PERFORM 1400-CHECK-MAPPING-DATES                      DC08O25E
+00847                THRU 1400-CHECK-MAPPING-DATES-EXIT                 DC08O25E
+00848             ADD 1 TO WS-SAANSEQ-FOUND                             DC08O25E
+00849        WHEN IN-ACCT-NUM > IN-SAANSEQ-ACCT                         DC08O25E
+00850             PERFORM 1120-READ-IN-SAANSEQ                          DC08O25E
+00851                THRU 1120-READ-IN-SAANSEQ-EXIT                     DC08O25E
+00852      END-EVALUATE.                                                DC08O25E
+00853      IF WS-IND-EOF-SAANSEQ-REACHED                                DC08O25E
+00854         PERFORM 1300-DEFAULT-SAAN-SEQ                             DC08O25E
+00855            THRU 1300-DEFAULT-SAAN-SEQ-EXIT                        DC08O25E
+00856             UNTIL WS-IND-EOF-REPAIR-REACHED                       DC08O25E
+00857      END-IF.                                                      DC08O25E
+00858                                                                   DC08O25E
+00859  1200-REPAIR-PROCESS-EXIT.  EXIT.                                 DC08O25E
+00860  EJECT                                                            DC08O25E
+00861                                                                   DC08O25E
+00862 ************************************************************      DC08O25E
+00863 *                                                          *      DC08O25E
+00864 *                  1300-DEFAULT-SAAN-SEQ.                  *      DC08O25E
+00865 *                                                          *      DC08O25E
+00866 * PURPOSE:   MOVE ZEROES TO THE SAAN AND SEQ FIELDS        *      DC08O25E
+00867 *            WRITE TELSAM RECORD AND RECIRCULATION RECORD  *      DC08O25E
+00868 ************************************************************      DC08O25E
+00869  1300-DEFAULT-SAAN-SEQ.                                           DC08O25E
+00870       INITIALIZE WS-HOLD-SAAN.                                    DC08O25E
+00871       INITIALIZE WS-HOLD-SEQ.                                     DC08O25E
+00872       MOVE IN-SAMPLE-DATE TO WS-HOLD-ICD-MATCH-DT.                DC08O25E
+00873       PERFORM 1600-WRITE-RECIRC-REC                               DC08O25E
+00874          THRU 1600-WRITE-RECIRC-REC-EXIT.                         DC08O25E
+00875       PERFORM 1500-WRITE-TELSAM-REC                               DC08O25E
+00876          THRU 1500-WRITE-TELSAM-REC-EXIT.                         DC08O25E
+00877  1300-DEFAULT-SAAN-SEQ-EXIT.  EXIT.                               DC08O25E
+00878  EJECT                                                            DC08O25E
+00879                                                                   DC08O25E
+00880 ************************************************************      DC08O25E
+00881 *                                                          *      DC08O25E
+00882 *                  1400-CHECK-MAPPING-DATES                *      DC08O25E
+00883 *                                                          *      DC08O25E
+00884 * PURPOSE:   DETERMINE IF SAAN/SEQ IS CORRECT              *      DC08O25E
+00885 *                                                          *      DC08O25E
+00886 ************************************************************      DC08O25E
+00887  1400-CHECK-MAPPING-DATES.                                        DC08O25E
+00888       INITIALIZE WS-HOLD-INDEX.                                   DC08O25E
+00889 *    DISPLAY 'IN-ACCT-NUM ', IN-ACCT-NUM.                         DC08O25E
+00890 *    DISPLAY 'IN-SAANSEQ-ACCT ', IN-SAANSEQ-ACCT.                 DC08O25E
+00891 *     DISPLAY 'SAANSEQ-START ', IN-SAANSEQ-START-DT.              DC08O25E
+00892 *     DISPLAY 'SAANSEQ-END ', IN-SAANSEQ-END-DT.                  DC08O25E
+00893 *     DISPLAY 'SAMPLE-DATE ', IN-SAMPLE-DATE.                     DC08O25E
+00894       EVALUATE TRUE                                               DC08O25E
+00895         WHEN (IN-SAANSEQ-START-DT <= IN-SAMPLE-DATE)              DC08O25E
+00896            AND (IN-SAANSEQ-END-DT >= IN-SAMPLE-DATE)              DC08O25E
+00897           MOVE IN-SAANSEQ-SAAN TO WS-HOLD-SAAN                    DC08O25E
+00898           MOVE IN-SAANSEQ-SEQ TO WS-HOLD-SEQ                      DC08O25E
+00899           MOVE IN-SAMPLE-DATE TO WS-HOLD-ICD-MATCH-DT             DC08O25E
+00900           ADD 1 TO WS-MAP-DATE-MATCHED                            DC08O25E
+00901           PERFORM 1500-WRITE-TELSAM-REC                           DC08O25E
+00902              THRU 1500-WRITE-TELSAM-REC-EXIT                      DC08O25E
+00903         WHEN IN-SAANSEQ-START-DT > IN-SAMPLE-DATE                 DC08O25E
+00904           MOVE IN-SAMPLE-DATE TO WS-HOLD-SAMPLE-DATE              DC08O25E
+00905           MOVE 01 TO WS-HOLD-SAMPLE-DAY                           DC08O25E
+00906           IF WS-HOLD-SAMPLE-MONTH = 12                            DC08O25E
+00907           THEN MOVE 01 TO WS-HOLD-SAMPLE-MONTH                    DC08O25E
+00908                ADD 1 TO WS-HOLD-SAMPLE-YEAR                       DC08O25E
+00909           ELSE ADD 1 TO WS-HOLD-SAMPLE-MONTH                      DC08O25E
+00910           END-IF                                                  DC08O25E
+00911           IF (IN-SAANSEQ-START-DT <= WS-HOLD-SAMPLE-DATE)         DC08O25E
+00912             AND (IN-SAANSEQ-END-DT >= WS-HOLD-SAMPLE-DATE)        DC08O25E
+00913           THEN MOVE IN-SAANSEQ-SAAN TO WS-HOLD-SAAN               DC08O25E
+00914                MOVE IN-SAANSEQ-SEQ TO WS-HOLD-SEQ                 DC08O25E
+00915 *              MOVE IN-SAMPLE-DATE TO WS-HOLD-ICD-MATCH-DT        DC08O25E
+00916                MOVE WS-HOLD-SAMPLE-DATE                           DC08O25E
+00917                 TO WS-HOLD-ICD-MATCH-DT                           DC08O25E
+00918                ADD 1 TO WS-MAP-DATE-MATCHED                       DC08O25E
+00919                PERFORM 1500-WRITE-TELSAM-REC                      DC08O25E
+00920                   THRU 1500-WRITE-TELSAM-REC                      DC08O25E
+00921           ELSE PERFORM 1120-READ-IN-SAANSEQ                       DC08O25E
+00922                   THRU 1120-READ-IN-SAANSEQ                       DC08O25E
+00923                IF IN-SAANSEQ-ACCT = IN-ACCT-NUM                   DC08O25E
+00924                THEN                                               DC08O25E
+00925            DISPLAY 'DUP SAAN/SEQ REC FOUND FOR ', IN-ACCT-NUM     DC08O25E
+00926                ELSE                                               DC08O25E
+00927            DISPLAY 'ACCTNUM FOUND-DATE NO MATCH ', IN-ACCT-NUM    DC08O25E
+00928                END-IF                                             DC08O25E
+00929           END-IF                                                  DC08O25E
+00930         WHEN OTHER                                                DC08O25E
+00931           PERFORM 1120-READ-IN-SAANSEQ                            DC08O25E
+00932              THRU 1120-READ-IN-SAANSEQ                            DC08O25E
+00933                IF IN-SAANSEQ-ACCT = IN-ACCT-NUM                   DC08O25E
+00934                THEN                                               DC08O25E
+00935            DISPLAY 'DUP SAAN/SEQ REC FOUND FOR ', IN-ACCT-NUM     DC08O25E
+00936                ELSE                                               DC08O25E
+00937            DISPLAY 'ACCTNUM FOUND-DATE NO MATCH ', IN-ACCT-NUM    DC08O25E
+00938                END-IF                                             DC08O25E
+00939       END-EVALUATE.                                               DC08O25E
+00940  1400-CHECK-MAPPING-DATES-EXIT.     EXIT.                         DC08O25E
+00941  EJECT                                                            DC08O25E
+00942 ************************************************************      DC08O25E
+00943 *                                                          *      DC08O25E
+00944 *                  1500-WRITE-TELSAM-REC.                  *      DC08O25E
+00945 *                                                          *      DC08O25E
+00946 * PURPOSE:   WRITES THE TELSAM RECORD                      *      DC08O25E
+00947 *                                                          *      DC08O25E
+00948 *                                                          *      DC08O25E
+00949 ************************************************************      DC08O25E
+00950  1500-WRITE-TELSAM-REC.                                           DC08O25E
+00951      ADD 1 TO WS-SEQUENCE-COUNTER.                                DC08O25E
+00952 *    DISPLAY 'THE ABOVE IS FOR RECORD ', WS-SEQUENCE-COUNTER.     DC08O25E
+00953      MOVE WS-SEQUENCE-COUNTER TO WS-HOLD-SURVEY-SEQ-NUM.          DC08O25E
+00954      INITIALIZE OUT-TELSAM-REC.                                   DC08O25E
+00955      MOVE IN-Y2K-WAVE-DATE TO WS-HOLD-OFFL-RSLTS-MO.              DC08O25E
+00956      MOVE WS-HOLD-INDEX TO OUT-TELSAM-INDEX.                      DC08O25E
+00957      MOVE IN-QTYPE-CODE TO TELSAM-QTYPE                           DC08O25E
+00958      MOVE 1 TO TELSAM-SURVEY-VER-ID.                              DC08O25E
+00959      MOVE IN-CASEID TO TELSAM-CASE-ID.                            DC08O25E
+00960      MOVE IN-ROTATE-FLAG TO TELSAM-ROTATE-FLAG.                   DC08O25E
+00961      MOVE IN-TENTH-CMT-CC1 TO TELSAM-CC1-10TH-COMMENT.            DC08O25E
+00962      MOVE IN-TENTH-CMT-CC3 TO TELSAM-CC3-10TH-COMMENT.            DC08O25E
+00963      MOVE IN-ACCT-NUM TO TELSAM-ACCT-NUM.                         DC08O25E
+00964      MOVE IN-SPANISH-FLAG TO TELSAM-SPANISH-FLAG.                 DC08O25E
+00965      MOVE IN-NETWORK-ST   TO TELSAM-NTWK-STATE.                   DC08O25E
+00966      MOVE IN-NETWORK-AREA TO TELSAM-NTWK-AREA-LOC.                DC08O25E
+00967      MOVE IN-NETWORK-TURF TO TELSAM-NTWK-TURF-LOC.                DC08O25E
+00968      MOVE IN-NETWORK-MGR  TO TELSAM-NTWK-MGR-LOC.                 DC08O25E
+00969      MOVE IN-CONSUMER-OFC TO TELSAM-CNSMR-OFFICE-NM.              DC08O25E
+00970      MOVE IN-CONSUMER-ST  TO TELSAM-CNSMR-STATE.                  DC08O25E
+00971      MOVE IN-CC1-FLAG     TO TELSAM-CC1-FLAG.                     DC08O25E
+00972      MOVE IN-CC2-FLAG     TO TELSAM-CC2-FLAG.                     DC08O25E
+00973      MOVE IN-CC3-FLAG     TO TELSAM-CC3-FLAG.                     DC08O25E
+00974      MOVE IN-CCS-FLAG     TO TELSAM-CCS-FLAG.                     DC08O25E
+00975      MOVE IN-TERRITORY-CD TO TELSAM-TERRITORY-CD.                 DC08O25E
+00976      MOVE IN-RADDM-CONSMR TO TELSAM-RADDM-CONSMR.                 DC08O25E
+00977      MOVE IN-RADDM-NETWRK TO TELSAM-RADDM-NETWRK.                 DC08O25E
+00978      MOVE IN-SITE-CD TO TELSAM-SITE-CD.                           DC08O25E
+00979      MOVE IN-LMOS-UNIT-NUM TO TELSAM-LMOS-UNIT-NUM.               DC08O25E
+00980      MOVE IN-GEOCODE TO TELSAM-GEOCODE.                           DC08O25E
+00981      MOVE IN-RESP8 TO TELSAM-RESP8.                               DC08O25E
+00982      MOVE IN-CUID TO TELSAM-CUID.                                 DC08O25E
+00983      MOVE IN-STATE-CD TO TELSAM-STATE-CD.                         DC08O25E
+00984      MOVE IN-SAMPLE-DATE TO TELSAM-SAMPLE-DT.                     DC08O25E
+00985      MOVE IN-JULIAN-DT TO TELSAM-JULIAN-DT.                       DC08O25E
+00986      MOVE IN-CONTACT-TM TO TELSAM-CONTACT-TM.                     DC08O25E
+00987      MOVE IN-MEMO-1 TO TELSAM-MEMO1.                              DC08O25E
+00988      MOVE IN-MEMO-2 TO TELSAM-MEMO2.                              DC08O25E
+00989      MOVE IN-MEMO-3 TO TELSAM-MEMO3.                              DC08O25E
+00990      MOVE IN-MEMO-4 TO TELSAM-MEMO4.                              DC08O25E
+00991      MOVE IN-MEMO-5 TO TELSAM-MEMO5.                              DC08O25E
+00992      MOVE IN-MEMO-6 TO TELSAM-MEMO6.                              DC08O25E
+00993      MOVE IN-MEMO-7 TO TELSAM-MEMO7.                              DC08O25E
+00994      MOVE IN-MEMO-8 TO TELSAM-MEMO8.                              DC08O25E
+00995      MOVE IN-SVC-ORD-TYPE TO TELSAM-SVC-ORD-TYPE.                 DC08O25E
+00996      MOVE IN-NUM-DAYS TO TELSAM-NUM-DAYS.                         DC08O25E
+00997      MOVE IN-PROD-SVC-ORDER TO TELSAM-PROD-SVC-ORDER.             DC08O25E
+00998      MOVE IN-RESP-CD TO TELSAM-RESP-CD.                           DC08O25E
+00999      PERFORM 1550-PROCESS-INTERVIEW-DATE.                         DC08O25E
+01000      WRITE OUT-TELSAM-REC.                                        DC08O25E
+01001      ADD 1 TO WS-TELSAM-RECS-WRITTEN.                             DC08O25E
+01002                                                                   DC08O25E
+01003      PERFORM 2000-CREATE-QR.                                      DC08O25E
+01004                                                                   DC08O25E
+01005      IF IN-COMMENT-CODES NOT EQUAL SPACES                         DC08O25E
+01006      THEN PERFORM 1750-PARSE-COMMENT-CODES                        DC08O25E
+01007      END-IF.                                                      DC08O25E
+01008                                                                   DC08O25E
+01009      PERFORM 1110-READ-IN-REPAIR                                  DC08O25E
+01010         THRU 1110-READ-IN-REPAIR-EXIT.                            DC08O25E
+01011                                                                   DC08O25E
+01012  1500-WRITE-TELSAM-REC-EXIT.     EXIT.                            DC08O25E
+01013  EJECT                                                            DC08O25E
+01014                                                                   DC08O25E
+01015 ************************************************************      DC08O25E
+01016 *                                                          *      DC08O25E
+01017 *                  1600-WRITE-RECIRC-REC                   *      DC08O25E
+01018 *                                                          *      DC08O25E
+01019 * PURPOSE:   WRITE RECIRC RECORD TO RUN IN NEXT MONTHS JOB *      DC08O25E
+01020 *                                                          *      DC08O25E
+01021 ************************************************************      DC08O25E
+01022  1600-WRITE-RECIRC-REC.                                           DC08O25E
+01023       MOVE 'R' TO IN-RECIRC-IND.                                  DC08O25E
+01024       MOVE IN-REPAIR-REC TO OUT-RECIRC-REC.                       DC08O25E
+01025       WRITE OUT-RECIRC-REC.                                       DC08O25E
+01026       ADD 1 TO WS-RECIRC-RECS-WRITTEN.                            DC08O25E
+01027  1600-WRITE-RECIRC-REC-EXIT.         EXIT.                        DC08O25E
+01028                                                                   DC08O25E
+01029  EJECT                                                            DC08O25E
+01030 ************************************************************      DC08O25E
+01031 *                                                          *      DC08O25E
+01032 *                     1550-PROCESS-INTERVIEW-DATE.         *      DC08O25E
+01033 *                                                          *      DC08O25E
+01034 * PURPOSE:   PROCESS INTERVIEW-DATE                        *      DC08O25E
+01035 *                                                          *      DC08O25E
+01036 * LOGIC:     NONE.                                         *      DC08O25E
+01037 *                                                          *      DC08O25E
+01038 * CALLS:     NONE.                                         *      DC08O25E
+01039 *                                                          *      DC08O25E
+01040 * CALLED BY: 0000-MAINLINE.                                *      DC08O25E
+01041 *                                                          *      DC08O25E
+01042 ************************************************************      DC08O25E
+01043                                                                   DC08O25E
+01044  1550-PROCESS-INTERVIEW-DATE.                                     DC08O25E
+01045       MOVE IN-Y2K-WAVE-DATE TO WS-HOLD-Y2K-WAVE-DATE.             DC08O25E
+01046       IF (IN-Y2K-WAVE-MONTH = 12) AND (IN-INT-MM = 01)            DC08O25E
+01047       THEN ADD 1 TO WS-HOLD-Y2K-WAVE-YEAR                         DC08O25E
+01048            MOVE WS-HOLD-Y2K-WAVE-YEAR TO TELSAM-INTERVIEW-YEAR    DC08O25E
+01049       ELSE IF (IN-Y2K-WAVE-MONTH = 01) AND (IN-INT-MM = 12)       DC08O25E
+01050            THEN SUBTRACT 1 FROM WS-HOLD-Y2K-WAVE-YEAR             DC08O25E
+01051                 MOVE WS-HOLD-Y2K-WAVE-YEAR                        DC08O25E
+01052                  TO TELSAM-INTERVIEW-YEAR                         DC08O25E
+01053            ELSE MOVE WS-HOLD-Y2K-WAVE-YEAR                        DC08O25E
+01054                  TO TELSAM-INTERVIEW-YEAR                         DC08O25E
+01055            END-IF                                                 DC08O25E
+01056       END-IF.                                                     DC08O25E
+01057       MOVE IN-INT-MM TO TELSAM-INTERVIEW-MM.                      DC08O25E
+01058       MOVE IN-INT-DD TO TELSAM-INTERVIEW-DD.                      DC08O25E
+01059  EJECT                                                            DC08O25E
+01060                                                                   DC08O25E
+01061                                                                   DC08O25E
+01062 ************************************************************      DC08O25E
+01063 *                                                          *      DC08O25E
+01064 *                  1750-PARSE-CC1-CC3                      *      DC08O25E
+01065 *                                                          *      DC08O25E
+01066 * PURPOSE:   CREATE QUESTION RESPONSE AND COMMENT RECORDS  *      DC08O25E
+01067 *                                                          *      DC08O25E
+01068 ************************************************************      DC08O25E
+01069  1750-PARSE-COMMENT-CODES.                                        DC08O25E
+01070      INITIALIZE WS-COMMENTS.                                      DC08O25E
+01071      MOVE IN-COMMENT-CODES TO WS-COMMENTS.                        DC08O25E
+01072      MOVE 1 TO THE-INDX.                                          DC08O25E
+01073      MOVE 'N' TO WS-IND-CC1-STATUS.                               DC08O25E
+01074      MOVE 'N' TO WS-IND-CC2-STATUS.                               DC08O25E
+01075      MOVE 'N' TO WS-IND-CC3-STATUS.                               DC08O25E
+01076                                                                   DC08O25E
+01077 *5/16 INCREASED TO PERFORM UNTIL 100                              DC08O25E
+01078      PERFORM UNTIL THE-INDX > 100                                 DC08O25E
+01079        EVALUATE TRUE                                              DC08O25E
+01080          WHEN WS-TBL-COMMENTS(THE-INDX) = 1                       DC08O25E
+01081               MOVE 'CC1' TO WS-QR-CC-TYPE                         DC08O25E
+01082               IF WS-IND-CC1-NOT-CREATED                           DC08O25E
+01083               THEN MOVE SPACES TO WS-HOLD-RSPNS-CD                DC08O25E
+01084                    PERFORM 1800-CREATE-QR-CC                      DC08O25E
+01085               END-IF                                              DC08O25E
+01086               PERFORM 1900-CREATE-CC                              DC08O25E
+01087          WHEN WS-TBL-COMMENTS(THE-INDX) = 2                       DC08O25E
+01088               MOVE 'CC2' TO WS-QR-CC-TYPE                         DC08O25E
+01089               IF WS-IND-CC2-NOT-CREATED                           DC08O25E
+01090               THEN MOVE SPACES TO WS-HOLD-RSPNS-CD                DC08O25E
+01091                    PERFORM 1800-CREATE-QR-CC                      DC08O25E
+01092               END-IF                                              DC08O25E
+01093               PERFORM 1900-CREATE-CC                              DC08O25E
+01094          WHEN WS-TBL-COMMENTS(THE-INDX) = 3                       DC08O25E
+01095               MOVE 'CC3' TO WS-QR-CC-TYPE                         DC08O25E
+01096               IF WS-IND-CC3-NOT-CREATED                           DC08O25E
+01097               THEN MOVE SPACES TO WS-HOLD-RSPNS-CD                DC08O25E
+01098                    PERFORM 1800-CREATE-QR-CC                      DC08O25E
+01099               END-IF                                              DC08O25E
+01100               PERFORM 1900-CREATE-CC                              DC08O25E
+01101          WHEN WS-TBL-COMMENTS(THE-INDX) = 4                       DC08O25E
+01102               MOVE 'CC1' TO WS-QR-CC-TYPE                         DC08O25E
+01103               IF WS-IND-CC1-NOT-CREATED                           DC08O25E
+01104               THEN MOVE SPACES TO WS-HOLD-RSPNS-CD                DC08O25E
+01105                    PERFORM 1800-CREATE-QR-CC                      DC08O25E
+01106               END-IF                                              DC08O25E
+01107               PERFORM 1900-CREATE-CC                              DC08O25E
+01108               MOVE 'CC2' TO WS-QR-CC-TYPE                         DC08O25E
+01109               IF WS-IND-CC2-NOT-CREATED                           DC08O25E
+01110               THEN MOVE SPACES TO WS-HOLD-RSPNS-CD                DC08O25E
+01111                    PERFORM 1800-CREATE-QR-CC                      DC08O25E
+01112               END-IF                                              DC08O25E
+01113               PERFORM 1900-CREATE-CC                              DC08O25E
+01114          WHEN WS-TBL-COMMENTS(THE-INDX) = 5                       DC08O25E
+01115               MOVE 'CC1' TO WS-QR-CC-TYPE                         DC08O25E
+01116               IF WS-IND-CC1-NOT-CREATED                           DC08O25E
+01117               THEN MOVE SPACES TO WS-HOLD-RSPNS-CD                DC08O25E
+01118                    PERFORM 1800-CREATE-QR-CC                      DC08O25E
+01119               END-IF                                              DC08O25E
+01120               PERFORM 1900-CREATE-CC                              DC08O25E
+01121               MOVE 'CC3' TO WS-QR-CC-TYPE                         DC08O25E
+01122               IF WS-IND-CC3-NOT-CREATED                           DC08O25E
+01123               THEN MOVE SPACES TO WS-HOLD-RSPNS-CD                DC08O25E
+01124                    PERFORM 1800-CREATE-QR-CC                      DC08O25E
+01125               END-IF                                              DC08O25E
+01126               PERFORM 1900-CREATE-CC                              DC08O25E
+01127          WHEN WS-TBL-COMMENTS(THE-INDX) = 6                       DC08O25E
+01128               MOVE 'CC2' TO WS-QR-CC-TYPE                         DC08O25E
+01129               IF WS-IND-CC2-NOT-CREATED                           DC08O25E
+01130               THEN MOVE SPACES TO WS-HOLD-RSPNS-CD                DC08O25E
+01131                    PERFORM 1800-CREATE-QR-CC                      DC08O25E
+01132               END-IF                                              DC08O25E
+01133               PERFORM 1900-CREATE-CC                              DC08O25E
+01134               MOVE 'CC3' TO WS-QR-CC-TYPE                         DC08O25E
+01135               IF WS-IND-CC3-NOT-CREATED                           DC08O25E
+01136               THEN MOVE SPACES TO WS-HOLD-RSPNS-CD                DC08O25E
+01137                    PERFORM 1800-CREATE-QR-CC                      DC08O25E
+01138               END-IF                                              DC08O25E
+01139               PERFORM 1900-CREATE-CC                              DC08O25E
+01140          WHEN WS-TBL-COMMENTS(THE-INDX) = 7                       DC08O25E
+01141               MOVE 'CC1' TO WS-QR-CC-TYPE                         DC08O25E
+01142               IF WS-IND-CC1-NOT-CREATED                           DC08O25E
+01143               THEN MOVE SPACES TO WS-HOLD-RSPNS-CD                DC08O25E
+01144                    PERFORM 1800-CREATE-QR-CC                      DC08O25E
+01145               END-IF                                              DC08O25E
+01146               PERFORM 1900-CREATE-CC                              DC08O25E
+01147               MOVE 'CC2' TO WS-QR-CC-TYPE                         DC08O25E
+01148               IF WS-IND-CC2-NOT-CREATED                           DC08O25E
+01149               THEN MOVE SPACES TO WS-HOLD-RSPNS-CD                DC08O25E
+01150                    PERFORM 1800-CREATE-QR-CC                      DC08O25E
+01151               END-IF                                              DC08O25E
+01152               PERFORM 1900-CREATE-CC                              DC08O25E
+01153               MOVE 'CC3' TO WS-QR-CC-TYPE                         DC08O25E
+01154               IF WS-IND-CC3-NOT-CREATED                           DC08O25E
+01155               THEN MOVE SPACES TO WS-HOLD-RSPNS-CD                DC08O25E
+01156                    PERFORM 1800-CREATE-QR-CC                      DC08O25E
+01157               END-IF                                              DC08O25E
+01158               PERFORM 1900-CREATE-CC                              DC08O25E
+01159          END-EVALUATE                                             DC08O25E
+01160              ADD 1 TO THE-INDX                                    DC08O25E
+01161      END-PERFORM.                                                 DC08O25E
+01162  EJECT                                                            DC08O25E
+01163                                                                   DC08O25E
+01164 ************************************************************      DC08O25E
+01165 *                                                          *      DC08O25E
+01166 *                  1900-CREATE-CC                          *      DC08O25E
+01167 *                                                          *      DC08O25E
+01168 * PURPOSE:   CREATE QUESTION RESPONSE AND COMMENT RECORDS  *      DC08O25E
+01169 *                                                          *      DC08O25E
+01170 ************************************************************      DC08O25E
+01171  1900-CREATE-CC.                                                  DC08O25E
+01172      INITIALIZE OUT-COMMENT-REC.                                  DC08O25E
+01173      MOVE WS-HOLD-SURVEY-SEQ-NUM                                  DC08O25E
+01174       TO OUT-COMMENT-SURVEY-SEQ-NUM.                              DC08O25E
+01175      MOVE WS-HOLD-ICD-MATCH-DT TO OUT-COMMENT-ICD-MATCH-DT.       DC08O25E
+01176      MOVE WS-HOLD-OFFL-RSLTS-MO                                   DC08O25E
+01177       TO OUT-COMMENT-OFFL-RSLTS-MO.                               DC08O25E
+01178       MOVE WS-HOLD-SAAN TO OUT-COMMENT-CUST-SAAN.                 DC08O25E
+01179       MOVE WS-HOLD-SEQ TO OUT-COMMENT-CUST-SEQ.                   DC08O25E
+01180      MOVE IN-QTYPE-CODE TO OUT-COMMENT-QTYPE-CD.                  DC08O25E
+01181      MOVE 1 TO OUT-COMMENT-SURVEY-VER-ID.                         DC08O25E
+01182      MOVE WS-QR-CC-TYPE TO OUT-COMMENT-QUEST-LABEL.               DC08O25E
+01183      MOVE WS-TBL-CMNT-DESC-CD(THE-INDX) TO OUT-COMMENT-COMMENT-CD.DC08O25E
+01184      WRITE  OUT-COMMENT-REC.                                      DC08O25E
+01185      ADD 1 TO WS-COMMENT-RECS-WRITTEN.                            DC08O25E
+01186                                                                   DC08O25E
+01187  EJECT                                                            DC08O25E
+01188 ************************************************************      DC08O25E
+01189 *                                                          *      DC08O25E
+01190 *                  1800-CREATE-QR-CC                       *      DC08O25E
+01191 *                                                          *      DC08O25E
+01192 * PURPOSE:   CREATE QUESTION RESPONSE AND COMMENT RECORDS  *      DC08O25E
+01193 *                                                          *      DC08O25E
+01194 ************************************************************      DC08O25E
+01195  1800-CREATE-QR-CC.                                               DC08O25E
+01196      INITIALIZE OUT-QRTABLE-REC.                                  DC08O25E
+01197      MOVE WS-HOLD-SURVEY-SEQ-NUM                                  DC08O25E
+01198       TO OUT-QRTABLE-SURVEY-SEQ-NUM.                              DC08O25E
+01199       MOVE WS-HOLD-ICD-MATCH-DT TO OUT-QRTABLE-ICD-MATCH-DT.      DC08O25E
+01200       MOVE WS-HOLD-OFFL-RSLTS-MO TO OUT-QRTABLE-OFFL-RSLTS-MO.    DC08O25E
+01201       MOVE WS-HOLD-SAAN TO OUT-QRTABLE-CUST-SAAN.                 DC08O25E
+01202       MOVE WS-HOLD-SEQ TO OUT-QRTABLE-CUST-SEQ.                   DC08O25E
+01203      MOVE IN-QTYPE-CODE TO OUT-QRTABLE-QTYPE-CD.                  DC08O25E
+01204      MOVE 1 TO OUT-QRTABLE-SURVEY-VER-ID.                         DC08O25E
+01205      MOVE WS-QR-CC-TYPE TO OUT-QRTABLE-QUEST-LABEL.               DC08O25E
+01206      MOVE WS-HOLD-RSPNS-CD TO OUT-QRTABLE-SURVEY-RSPNS-CD.        DC08O25E
+01207      WRITE OUT-QRTABLE-REC.                                       DC08O25E
+01208      ADD 1 TO WS-QRTABLE-RECS-WRITTEN.                            DC08O25E
+01209      EVALUATE WS-QR-CC-TYPE                                       DC08O25E
+01210        WHEN 'CC1' MOVE 'Y' TO WS-IND-CC1-STATUS                   DC08O25E
+01211        WHEN 'CC2' MOVE 'Y' TO WS-IND-CC2-STATUS                   DC08O25E
+01212        WHEN 'CC3' MOVE 'Y' TO WS-IND-CC3-STATUS                   DC08O25E
+01213      END-EVALUATE.                                                DC08O25E
+01214                                                                   DC08O25E
+01215  EJECT                                                            DC08O25E
+01216 ************************************************************      DC08O25E
+01217 *                                                          *      DC08O25E
+01218 *                  1300-END-PROCESSING                     *      DC08O25E
+01219 *                                                          *      DC08O25E
+01220 * PURPOSE:   CLOSE ALL FILES                               *      DC08O25E
+01221 *                                                          *      DC08O25E
+01222 ************************************************************      DC08O25E
+01223  1300-END-PROCESSING.                                             DC08O25E
+01224                                                                   DC08O25E
+01225      MOVE WS-SEQUENCE-COUNTER TO OUT-SEQUENCE-NUM.                DC08O25E
+01226      WRITE OUT-SEQUENCE-REC.                                      DC08O25E
+01227                                                                   DC08O25E
+01228      CLOSE            IN-REPAIR                                   DC08O25E
+01229                       IN-SAANSEQ                                  DC08O25E
+01230                       IN-SEQUENCE                                 DC08O25E
+01231                       IN-CMTCODES.                                DC08O25E
+01232                                                                   DC08O25E
+01233      CLOSE            OUT-SEQUENCE                                DC08O25E
+01234                       OUT-TELSAM                                  DC08O25E
+01235                       OUT-RECIRC                                  DC08O25E
+01236                       OUT-QRTABLE                                 DC08O25E
+01237                       OUT-COMMENT.                                DC08O25E
+01238                                                                   DC08O25E
+01239  1300-END-PROCESSING-EXIT.        EXIT.                           DC08O25E
+01240  EJECT                                                            DC08O25E
+01241 ************************************************************      DC08O25E
+01242 *                                                          *      DC08O25E
+01243 *                  2000-CREATE-QR                          *      DC08O25E
+01244 *                                                          *      DC08O25E
+01245 * PURPOSE:   PROCESSES INPUT AND CREATES THE APPROPRIATE   *      DC08O25E
+01246 *            QUESTION RESPONSE RECORDS.                    *      DC08O25E
+01247 ************************************************************      DC08O25E
+01248  2000-CREATE-QR.                                                  DC08O25E
+01249      IF IN-Q10 NOT EQUAL SPACES                                   DC08O25E
+01250      THEN MOVE 'Q10' TO WS-QR-CC-TYPE                             DC08O25E
+01251           MOVE IN-Q10 TO WS-HOLD-RSPNS-CD                         DC08O25E
+01252           PERFORM 1800-CREATE-QR-CC                               DC08O25E
+01253      END-IF.                                                      DC08O25E
+01254      IF IN-SRA1 NOT EQUAL SPACES                                  DC08O25E
+01255      THEN MOVE 'SRA1' TO WS-QR-CC-TYPE                            DC08O25E
+01256           MOVE IN-SRA1 TO WS-HOLD-RSPNS-CD                        DC08O25E
+01257           PERFORM 1800-CREATE-QR-CC                               DC08O25E
+01258      END-IF.                                                      DC08O25E
+01259      IF IN-SRA2 NOT EQUAL SPACES                                  DC08O25E
+01260      THEN MOVE 'SRA2' TO WS-QR-CC-TYPE                            DC08O25E
+01261           MOVE IN-SRA2 TO WS-HOLD-RSPNS-CD                        DC08O25E
+01262           PERFORM 1800-CREATE-QR-CC                               DC08O25E
+01263      END-IF.                                                      DC08O25E
+01264      IF IN-Q1 NOT EQUAL SPACES                                    DC08O25E
+01265      THEN MOVE 'Q1' TO WS-QR-CC-TYPE                              DC08O25E
+01266           MOVE IN-Q1 TO WS-HOLD-RSPNS-CD                          DC08O25E
+01267           PERFORM 1800-CREATE-QR-CC                               DC08O25E
+01268      END-IF.                                                      DC08O25E
+01269      IF IN-SC2 NOT EQUAL SPACES                                   DC08O25E
+01270      THEN MOVE 'SC2' TO WS-QR-CC-TYPE                             DC08O25E
+01271           MOVE IN-SC2 TO WS-HOLD-RSPNS-CD                         DC08O25E
+01272           PERFORM 1800-CREATE-QR-CC                               DC08O25E
+01273      END-IF.                                                      DC08O25E
+01274      IF IN-SC3 NOT EQUAL SPACES                                   DC08O25E
+01275      THEN MOVE 'SC3' TO WS-QR-CC-TYPE                             DC08O25E
+01276           MOVE IN-SC3 TO WS-HOLD-RSPNS-CD                         DC08O25E
+01277           PERFORM 1800-CREATE-QR-CC                               DC08O25E
+01278      END-IF.                                                      DC08O25E
+01279      IF IN-SR1A NOT EQUAL SPACES                                  DC08O25E
+01280      THEN MOVE 'SR1A' TO WS-QR-CC-TYPE                            DC08O25E
+01281           MOVE IN-SR1A TO WS-HOLD-RSPNS-CD                        DC08O25E
+01282           PERFORM 1800-CREATE-QR-CC                               DC08O25E
+01283      END-IF.                                                      DC08O25E
+01284      IF IN-GB4 NOT EQUAL SPACES                                   DC08O25E
+01285      THEN MOVE 'GB4' TO WS-QR-CC-TYPE                             DC08O25E
+01286           MOVE IN-GB4 TO WS-HOLD-RSPNS-CD                         DC08O25E
+01287           PERFORM 1800-CREATE-QR-CC                               DC08O25E
+01288      END-IF.                                                      DC08O25E
+01289      IF IN-GB5 NOT EQUAL SPACES                                   DC08O25E
+01290      THEN MOVE 'GB5' TO WS-QR-CC-TYPE                             DC08O25E
+01291           MOVE IN-GB5 TO WS-HOLD-RSPNS-CD                         DC08O25E
+01292           PERFORM 1800-CREATE-QR-CC                               DC08O25E
+01293      END-IF.                                                      DC08O25E
+01294      IF IN-SR1 NOT EQUAL SPACES                                   DC08O25E
+01295      THEN MOVE 'SR1' TO WS-QR-CC-TYPE                             DC08O25E
+01296           MOVE IN-SR1 TO WS-HOLD-RSPNS-CD                         DC08O25E
+01297           PERFORM 1800-CREATE-QR-CC                               DC08O25E
+01298      END-IF.                                                      DC08O25E
+01299      IF IN-SR2 NOT EQUAL SPACES                                   DC08O25E
+01300      THEN MOVE 'SR2' TO WS-QR-CC-TYPE                             DC08O25E
+01301           MOVE IN-SR2 TO WS-HOLD-RSPNS-CD                         DC08O25E
+01302           PERFORM 1800-CREATE-QR-CC                               DC08O25E
+01303      END-IF.                                                      DC08O25E
+01304      IF IN-SR4 NOT EQUAL SPACES                                   DC08O25E
+01305      THEN MOVE 'SR4' TO WS-QR-CC-TYPE                             DC08O25E
+01306           MOVE IN-SR4 TO WS-HOLD-RSPNS-CD                         DC08O25E
+01307           PERFORM 1800-CREATE-QR-CC                               DC08O25E
+01308      END-IF.                                                      DC08O25E
+01309      IF IN-L1 NOT EQUAL SPACES                                    DC08O25E
+01310      THEN MOVE 'L1' TO WS-QR-CC-TYPE                              DC08O25E
+01311           MOVE IN-L1 TO WS-HOLD-RSPNS-CD                          DC08O25E
+01312           PERFORM 1800-CREATE-QR-CC                               DC08O25E
+01313      END-IF.                                                      DC08O25E
+01314      IF IN-PR NOT EQUAL SPACES                                    DC08O25E
+01315      THEN MOVE 'PR' TO WS-QR-CC-TYPE                              DC08O25E
+01316           MOVE IN-PR TO WS-HOLD-RSPNS-CD                          DC08O25E
+01317           PERFORM 1800-CREATE-QR-CC                               DC08O25E
+01318      END-IF.                                                      DC08O25E
+01319      IF IN-QR1 NOT EQUAL SPACES                                   DC08O25E
+01320      THEN MOVE 'QR1' TO WS-QR-CC-TYPE                             DC08O25E
+01321           MOVE IN-QR1 TO WS-HOLD-RSPNS-CD                         DC08O25E
+01322           PERFORM 1800-CREATE-QR-CC                               DC08O25E
+01323      END-IF.                                                      DC08O25E
+01324  EJECT                                                            DC08O25E
+01325 ************************************************************      DC08O25E
+01326 *                                                          *      DC08O25E
+01327 *                     9999-ABORT.                          *      DC08O25E
+01328 *                                                          *      DC08O25E
+01329 * PURPOSE:   ABORT THE PROGRAM WITH AN ERROR MESSAGE.      *      DC08O25E
+01330 *                                                          *      DC08O25E
+01331 * LOGIC:     DISPLAY ERROR MESSAGES PREPARED BY THE        *      DC08O25E
+01332 *            CALLING ROUTINE.  THEN STOP THE PROGRAM.      *      DC08O25E
+01333 *                                                          *      DC08O25E
+01334 * CALLS:     0020-DISPLAY-STATS                            *      DC08O25E
+01335 *                                                          *      DC08O25E
+01336 *                                                          *      DC08O25E
+01337 ************************************************************      DC08O25E
+01338                                                                   DC08O25E
+01339  9999-ABORT.                                                      DC08O25E
+01340                                                                   DC08O25E
+01341      PERFORM 0020-DISPLAY-STATS                                   DC08O25E
+01342         THRU 0020-DISPLAY-STATS-EXIT.                             DC08O25E
+01343                                                                   DC08O25E
+01344      DISPLAY WS-ERR-MESSAGE0.                                     DC08O25E
+01345      DISPLAY WS-ERR-MESSAGE1.                                     DC08O25E
+01346      DISPLAY WS-ERR-MESSAGE2.                                     DC08O25E
+01347      DISPLAY WS-ERR-MESSAGE3.                                     DC08O25E
+01348      DISPLAY WS-ERR-MESSAGE4.                                     DC08O25E
+01349      DISPLAY WS-ERR-MESSAGE5.                                     DC08O25E
+01350      DISPLAY WS-ERR-MESSAGE6.                                     DC08O25E
+01351      DISPLAY WS-ERR-MESSAGE7.                                     DC08O25E
+01352      DISPLAY WS-ERR-MESSAGE8.                                     DC08O25E
+01353                                                                   DC08O25E
+01354      CALL ABEND USING ABEND-CODE.                                 DC08O25E
+01355                                                                   DC08O25E
+01356 ******************  END OF PROGRAM DC08O25E  *********************DC08O25E
+

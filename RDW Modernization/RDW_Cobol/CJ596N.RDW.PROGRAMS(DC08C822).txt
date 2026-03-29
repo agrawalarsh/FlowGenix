@@ -1,0 +1,1323 @@
+00001  IDENTIFICATION DIVISION.                                         09/28/07
+00002  PROGRAM-ID. DC08C822.                                            DC08C822
+00003  AUTHOR.        M L HALL.                                            LV108
+00004  INSTALLATION.  BELLSOUTH SERVICES.                               DC08C822
+00005  DATE-WRITTEN.  MAR, 1996.                                        DC08C822
+00006  DATE-COMPILED. DATE-WILL-BE-SUPPLIED-BY-OS.                      DC08C822
+00007  SKIP2                                                            DC08C822
+00008 ***********************N O T I C E******************************* DC08C822
+00009 *   NOT FOR DISCLOSURE OUTSIDE THE BELLSOUTH COMPANIES          * DC08C822
+00010 ***************************************************************** DC08C822
+00011 *                                                               * DC08C822
+00012 *  OBJECTIVES: SPLIT THE SORTED MONTH'S BILLS INTO A BUSINESS   * DC08C822
+00013 *              AND RESIDENTIAL FILES, ADDING THE CPNI AND       * DC08C822
+00014 *              SUPPRESSION INDICATOR TO THE FILES.              * DC08C822
+00015 *                                                               * DC08C822
+00016 *  INPUT:      SORTED DAILY BILLING FILES FOR THE MONTH.        * DC08C822
+00017 *              ACCOUNT EXTRACT FILE                             * DC08C822
+00018 *                                                               * DC08C822
+00019 *  OUTPUT:     RESIDENTIAL BILLING FILE.                        * DC08C822
+00020 *              BUSINESS BILLING FILE.                           * DC08C822
+00021 *                                                               * DC08C822
+00022 *  MAJOR                                                        * DC08C822
+00023 *  FUNCTIONS:  CREATE TWO BILLING FILES (BUSINESS AND           * DC08C822
+00024 *              RESIDENTIAL).                                    * DC08C822
+00025 *                                                               * DC08C822
+00026 *  CALLED                                                       * DC08C822
+00027 *  PROGRAMS:   NONE                                             * DC08C822
+00028 *                                                               * DC08C822
+00029 *+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++* DC08C822
+00030 *                  HISTORY OF PROGRAM                           * DC08C822
+00031 *    DATE    CHANGES                                   USERID   * DC08C822
+00032 *  03/19/96  ORIGINAL CODE                             BFNGXGN  * DC08C822
+00033 *  04/09/96  CORRECT DUMMY RECORD LOGIC / INCL. STATUS BFNGXGN  * DC08C822
+00034 *  12/10/96  REVISE READ LOGIC TO PROCESS ALL RECORDS  PZKQRCQ  * DC08C822
+00035 *                (SOME DUMMY RECORDS WERE NOT BEING WRITTEN)    * DC08C822
+00036 *  01/16/97  ADD LOGIC TO COMPARE BILL-DATE TO CUTOFF  PZKQRCQ  * DC08C822
+00037 *                DATE AND DROP OLD RECIRC RECORDS               * DC08C822
+00038 *  04/10/97  ADD ACCT-TYPE-CD (RESELLER)               PZKQRCQ  * DC08C822
+00039 *  03/17/98  RECOMPILE TO CHANGE DATES TO S9(8)        PZKQRCQ  * DC08C822
+00040 *  09/21/98  UPDATE FOR Y2K                            PZKQRCQ  * DC08C822
+00041 *  06/02/99  INCREASE REC LENGTH FOR INTRALATA 1PLUS   PZKQRCQ  * DC08C822
+00042 *  08/26/99  INCREASE REC LENGTH FOR NEW MPO FIELDS    PZKQRCQ  * DC08C822
+00043 *  10/05/00  ADD NEW FIELDS FOR 725-RECORD             PZKQRCQ  * DC08C822
+00044 *  11/12/02  REPLACE ACCOUNT FILE W/ACCTBILL FILE      PZKQRCQ  * DC08C822
+00045 *  09/26/07  ADDED NEW FIELDS AS PART OF WR-256        MPDWYDR  * DC08C822
+00046 ***************************************************************** DC08C822
+00047  ENVIRONMENT DIVISION.                                            DC08C822
+00048  SKIP2                                                            DC08C822
+00049  CONFIGURATION SECTION.                                           DC08C822
+00050  SKIP2                                                            DC08C822
+00051  SOURCE-COMPUTER. IBM-370.                                        DC08C822
+00052  OBJECT-COMPUTER. IBM-370.                                        DC08C822
+00053  SKIP2                                                            DC08C822
+00054  SPECIAL-NAMES.                                                   DC08C822
+00055      C01 IS TOP-OF-PAGE.                                          DC08C822
+00056                                                                   DC08C822
+00057  INPUT-OUTPUT SECTION.                                            DC08C822
+00058  SKIP2                                                            DC08C822
+00059  EJECT                                                            DC08C822
+00060  FILE-CONTROL.                                                    DC08C822
+00061                                                                   DC08C822
+00062      SELECT I-BILLFILE      ASSIGN TO  BILLFILE                   DC08C822
+00063             FILE STATUS     IS          WS-IND-FILE-STATUS.       DC08C822
+00064                                                                   DC08C822
+00065      SELECT I-ACCTBILL      ASSIGN TO  ACCTBILL                   DC08C822
+00066             FILE STATUS     IS          WS-IND-FILE-STATUS.       DC08C822
+00067                                                                   DC08C822
+00068      SELECT O-BBILLIE       ASSIGN TO  BBILLIE                    DC08C822
+00069             FILE STATUS     IS          WS-IND-FILE-STATUS.       DC08C822
+00070                                                                   DC08C822
+00071      SELECT O-RBILLIE       ASSIGN TO  RBILLIE                    DC08C822
+00072             FILE STATUS     IS          WS-IND-FILE-STATUS.       DC08C822
+00073                                                                   DC08C822
+00074      SELECT O-RECIRC        ASSIGN TO  RECIRC                     DC08C822
+00075             FILE STATUS     IS          WS-IND-FILE-STATUS.       DC08C822
+00076                                                                   DC08C822
+00077  DATA DIVISION.                                                   DC08C822
+00078  SKIP2                                                            DC08C822
+00079  FILE SECTION.                                                    DC08C822
+00080  SKIP2                                                            DC08C822
+00081  FD  I-BILLFILE                                                   DC08C822
+00082      LABEL RECORDS ARE STANDARD                                   DC08C822
+00083      RECORDING MODE F                                             DC08C822
+00084      RECORD CONTAINS 337 CHARACTERS                               DC08C822
+00085      BLOCK CONTAINS 0 CHARACTERS                                  DC08C822
+00086      DATA RECORD IS I-BILLFILE-REC.                               DC08C822
+00087  SKIP1                                                            DC08C822
+00088  01  I-BILLFILE-REC.                                              DC08C822
+00089      COPY DC08C811.                                               DC08C822
+00090  SKIP2                                                            DC08C822
+00091  FD  I-ACCTBILL                                                   DC08C822
+00092      LABEL RECORDS ARE STANDARD                                   DC08C822
+00093      RECORDING MODE F                                             DC08C822
+00094      RECORD CONTAINS  56 CHARACTERS                               DC08C822
+00095      BLOCK CONTAINS 0 CHARACTERS                                  DC08C822
+00096      DATA RECORD IS I-ACCTBILL-REC.                               DC08C822
+00097  SKIP1                                                            DC08C822
+00098  01  I-ACCTBILL-REC.                                              DC08C822
+00099      COPY DC08C021.                                               DC08C822
+00100  SKIP2                                                            DC08C822
+00101  FD  O-RBILLIE                                                    DC08C822
+00102      LABEL RECORDS ARE STANDARD                                   DC08C822
+00103      RECORDING MODE F                                             DC08C822
+00104      RECORD CONTAINS 374 CHARACTERS                               DC08C822
+00105      BLOCK CONTAINS 0 CHARACTERS                                  DC08C822
+00106      DATA RECORD IS O-RBILLIE-REC.                                DC08C822
+00107  SKIP1                                                            DC08C822
+00108  01  O-RBILLIE-REC.                                               DC08C822
+00109      COPY DC08C823.                                               DC08C822
+00110  SKIP2                                                            DC08C822
+00111  FD  O-BBILLIE                                                    DC08C822
+00112      LABEL RECORDS ARE STANDARD                                   DC08C822
+00113      RECORDING MODE F                                             DC08C822
+00114      RECORD CONTAINS 362 CHARACTERS                               DC08C822
+00115      BLOCK CONTAINS 0 CHARACTERS                                  DC08C822
+00116      DATA RECORD IS O-BBILLIE-REC.                                DC08C822
+00117  SKIP1                                                            DC08C822
+00118  01  O-BBILLIE-REC.                                               DC08C822
+00119      COPY DC08C824.                                               DC08C822
+00120  SKIP2                                                            DC08C822
+00121  FD  O-RECIRC                                                     DC08C822
+00122      LABEL RECORDS ARE STANDARD                                   DC08C822
+00123      RECORDING MODE F                                             DC08C822
+00124      RECORD CONTAINS 337 CHARACTERS                               DC08C822
+00125      BLOCK CONTAINS 0 CHARACTERS                                  DC08C822
+00126      DATA RECORD IS O-RECIRC-REC.                                 DC08C822
+00127  SKIP1                                                            DC08C822
+00128  01  O-RECIRC-REC.                                                DC08C822
+00129      COPY DC08C811.                                               DC08C822
+00130  EJECT                                                            DC08C822
+00131  WORKING-STORAGE SECTION.                                         DC08C822
+00132  01  FILLER                                  PIC X(32)            DC08C822
+00133                          VALUE 'WORKING-STORAGE BEGINS HERE'.     DC08C822
+00134  SKIP2                                                            DC08C822
+00135                                                                   DC08C822
+00136  01  COMPILE-DATE-DATA.                                           DC08C822
+00137      05  PROGRAM-LAST-CHANGED-ON     PIC X(20).                   DC08C822
+00138 ************************************************************      DC08C822
+00139 *                  CONSTANTS                                      DC08C822
+00140 ************************************************************      DC08C822
+00141  01  CONSTANTS.                                                   DC08C822
+00142        05  WS-CON-NO                         PIC X  VALUE 'N'.    DC08C822
+00143        05  WS-CON-YES                        PIC X  VALUE 'Y'.    DC08C822
+00144        05  WS-CON-UPDATE                     PIC X  VALUE 'U'.    DC08C822
+00145        05  WS-CON-REMOVE                     PIC X  VALUE 'R'.    DC08C822
+00146        05  WS-CON-INSERT                     PIC X  VALUE 'I'.    DC08C822
+00147  SKIP2                                                            DC08C822
+00148 ************************************************************      DC08C822
+00149 *                  COUNTERS                                       DC08C822
+00150 ************************************************************      DC08C822
+00151  01  COUNTERS.                                                    DC08C822
+00152        05  WS-CTR-READ-BILLFILE              PIC 9(09) COMP-3     DC08C822
+00153                                                     VALUE ZEROS.  DC08C822
+00154        05  WS-CTR-READ-ACCTBILL              PIC 9(09) COMP-3     DC08C822
+00155                                                     VALUE ZEROS.  DC08C822
+00156        05  WS-CTR-WRITE-BBILLIE              PIC 9(09) COMP-3     DC08C822
+00157                                                     VALUE ZEROS.  DC08C822
+00158        05  WS-CTR-WRITE-RBILLIE              PIC 9(09) COMP-3     DC08C822
+00159                                                     VALUE ZEROS.  DC08C822
+00160        05  WS-CTR-WRITE-RECIRC               PIC 9(09) COMP-3     DC08C822
+00161                                                     VALUE ZEROS.  DC08C822
+00162        05  WS-CTR-MATCH-RBILLIE              PIC 9(09) COMP-3     DC08C822
+00163                                                     VALUE ZEROS.  DC08C822
+00164        05  WS-CTR-MATCH-BBILLIE              PIC 9(09) COMP-3     DC08C822
+00165                                                     VALUE ZEROS.  DC08C822
+00166        05  WS-CTR-DUMMY-RBILLIE              PIC 9(09) COMP-3     DC08C822
+00167                                                     VALUE ZEROS.  DC08C822
+00168        05  WS-CTR-DUMMY-BBILLIE              PIC 9(09) COMP-3     DC08C822
+00169                                                     VALUE ZEROS.  DC08C822
+00170        05  WS-CTR-RECORDS-DELETED            PIC 9(09) COMP-3     DC08C822
+00171                                                     VALUE ZEROS.  DC08C822
+00172  EJECT                                                            DC08C822
+00173 ************************************************************      DC08C822
+00174 *                  INDICATORS                                     DC08C822
+00175 ************************************************************      DC08C822
+00176  01  INDICATORS.                                                  DC08C822
+00177                                                                   DC08C822
+00178        05  WS-IND-EOF-BILLFILE               PIC X  VALUE 'N'.    DC08C822
+00179            88  WS-IND-EOF-BILLFILE-NOT-REACH        VALUE 'N'.    DC08C822
+00180            88  WS-IND-EOF-BILLFILE-REACHED          VALUE 'Y'.    DC08C822
+00181                                                                   DC08C822
+00182        05  WS-IND-EOF-ACCTBILL               PIC X  VALUE 'N'.    DC08C822
+00183            88  WS-IND-EOF-ACCTBILL-NOT-REACH        VALUE 'N'.    DC08C822
+00184            88  WS-IND-EOF-ACCTBILL-REACHED          VALUE 'Y'.    DC08C822
+00185                                                                   DC08C822
+00186        05  WS-IND-FILE-STATUS.                                    DC08C822
+00187            10  WS-IND-FILE-STATUS-POS1       PIC X.               DC08C822
+00188                88  WS-IND-STATUS-OK      VALUES ARE '0' THRU '1'. DC08C822
+00189                88  WS-IND-STATUS-BAD     VALUES ARE '2' THRU '9'. DC08C822
+00190            10  WS-IND-FILE-STATUS-POS2       PIC X.               DC08C822
+00191        05  WS-IND-RETURN-CODE                PIC XX  VALUE '00'.  DC08C822
+00192  EJECT                                                            DC08C822
+00193 ************************************************************      DC08C822
+00194 *                  DATES.                                         DC08C822
+00195 ************************************************************      DC08C822
+00196                                                                   DC08C822
+00197      COPY DC08CWD0.                                               DC08C822
+00198                                                                   DC08C822
+00199      05  WS-CUT-OFF-DATE                     PIC 9(8).            DC08C822
+00200      05  FILLER  REDEFINES WS-CUT-OFF-DATE.                       DC08C822
+00201          10  WS-CUT-OFF-YYYY                 PIC 9(4).            DC08C822
+00202          10  WS-CUT-OFF-MM                   PIC 99.              DC08C822
+00203          10  WS-CUT-OFF-DD                   PIC 99.              DC08C822
+00204                                                                   DC08C822
+00205  EJECT                                                            DC08C822
+00206 ************************************************************      DC08C822
+00207 *                  DISPLAY MESSAGES                               DC08C822
+00208 ************************************************************      DC08C822
+00209  01  DISPLAY-MESSAGES.                                            DC08C822
+00210        05  WS-RPT-HEADING-1.                                      DC08C822
+00211            10 WS-RPT-HEADING-1-CC            PIC X  VALUE '1'.    DC08C822
+00212            10 FILLER                         PIC X(24)            DC08C822
+00213                                                     VALUE SPACES. DC08C822
+00214            10 FILLER                         PIC X(26)            DC08C822
+00215               VALUE 'SIW/ICD PROGRAM STATISTICS'.                 DC08C822
+00216        05  WS-RPT-HEADING-2.                                      DC08C822
+00217            10 WS-RPT-HEADING-2-CC            PIC X  VALUE ' '.    DC08C822
+00218            10 FILLER                         PIC X(19)            DC08C822
+00219                                                     VALUE SPACES. DC08C822
+00220            10 FILLER                         PIC X(36)            DC08C822
+00221               VALUE 'BILLING DATA PREP PROGRAM (DC08C822)'.       DC08C822
+00222        05  WS-RPT-HEADING-3.                                      DC08C822
+00223            10 WS-RPT-HEADING-3-CC            PIC X  VALUE ' '.    DC08C822
+00224            10 FILLER                         PIC X(10)            DC08C822
+00225                                              VALUE 'RUN DATE: '.  DC08C822
+00226            10 WS-RPT-HEADING-MONTH           PIC XX.              DC08C822
+00227            10 FILLER                         PIC X  VALUE '/'.    DC08C822
+00228            10 WS-RPT-HEADING-DAY             PIC XX.              DC08C822
+00229            10 FILLER                         PIC X  VALUE '/'.    DC08C822
+00230            10 WS-RPT-HEADING-YEAR            PIC XXXX.            DC08C822
+00231                                                                   DC08C822
+00232        05  WS-RPT-RECS-READ-HEADER.                               DC08C822
+00233            10 FILLER                         PIC X  VALUE ' '.    DC08C822
+00234            10 FILLER                         PIC X(20) VALUE      DC08C822
+00235                       'RECORDS READ       '.                      DC08C822
+00236        05  WS-RPT-READ-BILLFILE.                                  DC08C822
+00237            10 FILLER                         PIC X  VALUE ' '.    DC08C822
+00238            10 FILLER                         PIC X(35) VALUE      DC08C822
+00239                       '   BILLFILE                      '.        DC08C822
+00240            10 FILLER                         PIC X(5)             DC08C822
+00241                                                     VALUE SPACES. DC08C822
+00242            10 WS-RPT-READ-BILLFILE-CNT       PIC ZZZ,ZZZ,ZZ9.     DC08C822
+00243        05  WS-RPT-READ-ACCTBILL.                                  DC08C822
+00244            10 FILLER                         PIC X  VALUE ' '.    DC08C822
+00245            10 FILLER                         PIC X(35) VALUE      DC08C822
+00246                       '   ACCTBILL                      '.        DC08C822
+00247            10 FILLER                         PIC X(5)             DC08C822
+00248                                                     VALUE SPACES. DC08C822
+00249            10 WS-RPT-READ-ACCTBILL-CNT       PIC ZZZ,ZZZ,ZZ9.     DC08C822
+00250        05  WS-RPT-RECS-PROC-HEADER.                               DC08C822
+00251            10 FILLER                         PIC X  VALUE ' '.    DC08C822
+00252            10 FILLER                         PIC X(20) VALUE      DC08C822
+00253                       'RECORDS PROCESSED  '.                      DC08C822
+00254        05  WS-RPT-MATCH-BBILLIE.                                  DC08C822
+00255            10 FILLER                         PIC X  VALUE ' '.    DC08C822
+00256            10 FILLER                         PIC X(35) VALUE      DC08C822
+00257                       '   MATCHING BUSINESS RECORDS     '.        DC08C822
+00258            10 FILLER                         PIC X(5)             DC08C822
+00259                                                     VALUE SPACES. DC08C822
+00260            10 WS-RPT-MATCH-BBILLIE-CNT       PIC ZZZ,ZZZ,ZZ9.     DC08C822
+00261        05  WS-RPT-MATCH-RBILLIE.                                  DC08C822
+00262            10 FILLER                         PIC X  VALUE ' '.    DC08C822
+00263            10 FILLER                         PIC X(35) VALUE      DC08C822
+00264                       '   MATCHING RESIDENTIAL RECORDS  '.        DC08C822
+00265            10 FILLER                         PIC X(5)             DC08C822
+00266                                                     VALUE SPACES. DC08C822
+00267            10 WS-RPT-MATCH-RBILLIE-CNT       PIC ZZZ,ZZZ,ZZ9.     DC08C822
+00268        05  WS-RPT-DUMMY-BBILLIE.                                  DC08C822
+00269            10 FILLER                         PIC X  VALUE ' '.    DC08C822
+00270            10 FILLER                         PIC X(35) VALUE      DC08C822
+00271                       '   DUMMY BUSINESS RECORDS        '.        DC08C822
+00272            10 FILLER                         PIC X(5)             DC08C822
+00273                                                     VALUE SPACES. DC08C822
+00274            10 WS-RPT-DUMMY-BBILLIE-CNT       PIC ZZZ,ZZZ,ZZ9.     DC08C822
+00275        05  WS-RPT-DUMMY-RBILLIE.                                  DC08C822
+00276            10 FILLER                         PIC X  VALUE ' '.    DC08C822
+00277            10 FILLER                         PIC X(35) VALUE      DC08C822
+00278                       '   DUMMY RESIDENTIAL RECORDS     '.        DC08C822
+00279            10 FILLER                         PIC X(5)             DC08C822
+00280                                                     VALUE SPACES. DC08C822
+00281            10 WS-RPT-DUMMY-RBILLIE-CNT       PIC ZZZ,ZZZ,ZZ9.     DC08C822
+00282        05  WS-RPT-RECORDS-DELETED.                                DC08C822
+00283            10 FILLER                         PIC X  VALUE ' '.    DC08C822
+00284            10 FILLER                         PIC X(35) VALUE      DC08C822
+00285                       '   RECIRC RECORDS DELETED        '.        DC08C822
+00286            10 FILLER                         PIC X(5)             DC08C822
+00287                                                     VALUE SPACES. DC08C822
+00288            10 WS-RPT-RECORDS-DELETED-CNT     PIC ZZZ,ZZZ,ZZ9.     DC08C822
+00289        05  WS-RPT-WRITE-HEADER.                                   DC08C822
+00290            10 FILLER                         PIC X  VALUE ' '.    DC08C822
+00291            10 FILLER                         PIC X(20) VALUE      DC08C822
+00292                       'RECORDS WRITTEN    '.                      DC08C822
+00293        05  WS-RPT-WRITE-BBILLIE.                                  DC08C822
+00294            10 FILLER                         PIC X  VALUE ' '.    DC08C822
+00295            10 FILLER                         PIC X(35) VALUE      DC08C822
+00296                       '   BUSINESS INSERTS    (BBILLIE) '.        DC08C822
+00297            10 FILLER                         PIC X(5)             DC08C822
+00298                                                     VALUE SPACES. DC08C822
+00299            10 WS-RPT-WRITE-BBILLIE-CNT       PIC ZZZ,ZZZ,ZZ9.     DC08C822
+00300        05  WS-RPT-WRITE-RBILLIE.                                  DC08C822
+00301            10 FILLER                         PIC X  VALUE ' '.    DC08C822
+00302            10 FILLER                         PIC X(35) VALUE      DC08C822
+00303                       '   RESIDENTIAL INSERTS (RBILLIE) '.        DC08C822
+00304            10 FILLER                         PIC X(5)             DC08C822
+00305                                                     VALUE SPACES. DC08C822
+00306            10 WS-RPT-WRITE-RBILLIE-CNT       PIC ZZZ,ZZZ,ZZ9.     DC08C822
+00307        05  WS-RPT-WRITE-RECIRC.                                   DC08C822
+00308            10 FILLER                         PIC X  VALUE ' '.    DC08C822
+00309            10 FILLER                         PIC X(35) VALUE      DC08C822
+00310                       '   RECIRCULATE FILE    (RECIRC)  '.        DC08C822
+00311            10 FILLER                         PIC X(5)             DC08C822
+00312                                                     VALUE SPACES. DC08C822
+00313            10 WS-RPT-WRITE-RECIRC-CNT        PIC ZZZ,ZZZ,ZZ9.     DC08C822
+00314                                                                   DC08C822
+00315  EJECT                                                            DC08C822
+00316 ************************************************************      DC08C822
+00317 *                  ERROR-MESSAGES                                 DC08C822
+00318 ************************************************************      DC08C822
+00319  01  ERROR-MESSAGES.                                              DC08C822
+00320        05  WS-ERR-READ-ACCTBILL              PIC X(40)            DC08C822
+00321                 VALUE '**  UNABLE TO READ ACCTBILL FILE      **'. DC08C822
+00322        05  WS-ERR-READ-BILLFILE              PIC X(40)            DC08C822
+00323                 VALUE '**  UNABLE TO READ BILLFILE FILE      **'. DC08C822
+00324        05  WS-ERR-WRITE-RBILLIE              PIC X(40)            DC08C822
+00325                 VALUE '**  UNABLE TO WRITE TO RBILLIE FILE   **'. DC08C822
+00326        05  WS-ERR-WRITE-BBILLIE              PIC X(40)            DC08C822
+00327                 VALUE '**  UNABLE TO WRITE TO BBILLIE FILE   **'. DC08C822
+00328        05  WS-ERR-WRITE-RECIRC               PIC X(40)            DC08C822
+00329                 VALUE '**  UNABLE TO WRITE TO RECIRC FILE    **'. DC08C822
+00330  EJECT                                                            DC08C822
+00331 ********************  ABORT COPYBOOK     *******************      DC08C822
+00332      COPY DC08CWS9.                                               DC08C822
+00333  01  FILLER                                  PIC X(32)            DC08C822
+00334                          VALUE 'WORKING-STORAGE ENDS HERE  '.     DC08C822
+00335  EJECT                                                            DC08C822
+00336  PROCEDURE DIVISION.                                              DC08C822
+00337                                                                   DC08C822
+00338 ************************************************************      DC08C822
+00339 *                                                          *      DC08C822
+00340 *                  0000-MAINLINE                           *      DC08C822
+00341 *                                                          *      DC08C822
+00342 * PURPOSE:   CONTROLS THE FLOW OF THE LOGIC.               *      DC08C822
+00343 *                                                          *      DC08C822
+00344 * CALLS:     0010-INITIALIZATION                           *      DC08C822
+00345 *            1200-BILL-RECORD-PROCESS                      *      DC08C822
+00346 *            1300-BILL-END-PROCESS                         *      DC08C822
+00347 *            0020-DISPLAY-STATS                            *      DC08C822
+00348 *                                                          *      DC08C822
+00349 * CALLED BY: NONE                                          *      DC08C822
+00350 *                                                          *      DC08C822
+00351 ************************************************************      DC08C822
+00352                                                                   DC08C822
+00353  0000-MAINLINE.                                                   DC08C822
+00354                                                                   DC08C822
+00355      PERFORM 0010-INITIALIZATION                                  DC08C822
+00356         THRU 0010-INITIALIZATION-EXIT.                            DC08C822
+00357                                                                   DC08C822
+00358      PERFORM 1200-BILL-RECORD-PROCESS                             DC08C822
+00359         THRU 1200-BILL-RECORD-PROCESS-EXIT                        DC08C822
+00360         UNTIL WS-IND-EOF-BILLFILE-REACHED                         DC08C822
+00361            OR WS-IND-EOF-ACCTBILL-REACHED.                        DC08C822
+00362                                                                   DC08C822
+00363      PERFORM 1300-BILL-END-PROCESS                                DC08C822
+00364         THRU 1300-BILL-END-PROCESS-EXIT.                          DC08C822
+00365                                                                   DC08C822
+00366      CLOSE            I-BILLFILE                                  DC08C822
+00367                       I-ACCTBILL                                  DC08C822
+00368                       O-RBILLIE                                   DC08C822
+00369                       O-BBILLIE                                   DC08C822
+00370                       O-RECIRC.                                   DC08C822
+00371                                                                   DC08C822
+00372      PERFORM 0020-DISPLAY-STATS                                   DC08C822
+00373         THRU 0020-DISPLAY-STATS-EXIT.                             DC08C822
+00374                                                                   DC08C822
+00375      MOVE WS-IND-RETURN-CODE TO RETURN-CODE.                      DC08C822
+00376                                                                   DC08C822
+00377      GOBACK.                                                      DC08C822
+00378  EJECT                                                            DC08C822
+00379 ************************************************************      DC08C822
+00380 *                                                          *      DC08C822
+00381 *                     0010-INITIALIZATION                  *      DC08C822
+00382 *                                                          *      DC08C822
+00383 * PURPOSE:   PREPARE FOR PROCESSING.                       *      DC08C822
+00384 *                                                          *      DC08C822
+00385 * LOGIC:     GET RUN DATE, OPEN THE FILES, THEN READ THE   *      DC08C822
+00386 *            FIRST RECORD FROM EACH INPUT FILE.            *      DC08C822
+00387 *                                                          *      DC08C822
+00388 * CALLS:     1110-BILL-READ-BILLFILE                       *      DC08C822
+00389 *            1120-BILL-READ-ACCTBILL                       *      DC08C822
+00390 *                                                          *      DC08C822
+00391 * CALLED BY: 0000-MAINLINE                                 *      DC08C822
+00392 *                                                          *      DC08C822
+00393 ************************************************************      DC08C822
+00394                                                                   DC08C822
+00395  0010-INITIALIZATION.                                             DC08C822
+00396                                                                   DC08C822
+00397      PERFORM DC08CPD0.                                            DC08C822
+00398                                                                   DC08C822
+00399      MOVE DC08CPD0-RUN-DATE-YYYY TO  WS-RPT-HEADING-YEAR.         DC08C822
+00400      MOVE DC08CPD0-RUN-DATE-MM   TO  WS-RPT-HEADING-MONTH.        DC08C822
+00401      MOVE DC08CPD0-RUN-DATE-DD   TO  WS-RPT-HEADING-DAY.          DC08C822
+00402                                                                   DC08C822
+00403 **** THE CUT OFF DATE IS COMPARED TO THE BILLING DATE ON THE      DC08C822
+00404 **** THE RECIRC RECORD. IF THE BILLING DATE IS BEFORE THE CUT     DC08C822
+00405 **** OFF DATE, THE RECORD IS DROPPED.                             DC08C822
+00406      IF DC08CPD0-RUN-DATE-MM LESS 7                               DC08C822
+00407         COMPUTE WS-CUT-OFF-MM   = DC08CPD0-RUN-DATE-MM + 6        DC08C822
+00408         COMPUTE WS-CUT-OFF-YYYY = DC08CPD0-RUN-DATE-YYYY - 1      DC08C822
+00409      ELSE                                                         DC08C822
+00410         COMPUTE WS-CUT-OFF-MM = DC08CPD0-RUN-DATE-MM - 6          DC08C822
+00411         MOVE DC08CPD0-RUN-DATE-YYYY  TO WS-CUT-OFF-YYYY           DC08C822
+00412      END-IF.                                                      DC08C822
+00413      MOVE 01                  TO WS-CUT-OFF-DD.                   DC08C822
+00414                                                                   DC08C822
+00415      DISPLAY WS-RPT-HEADING-1                UPON SYSOUT.         DC08C822
+00416      DISPLAY WS-RPT-HEADING-2                UPON SYSOUT.         DC08C822
+00417      MOVE WHEN-COMPILED TO PROGRAM-LAST-CHANGED-ON.               DC08C822
+00418      DISPLAY '*** LAST COMPILED' PROGRAM-LAST-CHANGED-ON.         DC08C822
+00419      DISPLAY ' '                             UPON SYSOUT.         DC08C822
+00420      DISPLAY WS-RPT-HEADING-3                UPON SYSOUT.         DC08C822
+00421      DISPLAY ' RECIRC FILE CUT-OFF DATE: '                        DC08C822
+00422         WS-CUT-OFF-MM '/' WS-CUT-OFF-DD '/' WS-CUT-OFF-YYYY.      DC08C822
+00423      DISPLAY ' '                             UPON SYSOUT.         DC08C822
+00424                                                                   DC08C822
+00425      OPEN     INPUT   I-BILLFILE                                  DC08C822
+00426                       I-ACCTBILL                                  DC08C822
+00427               OUTPUT  O-RBILLIE                                   DC08C822
+00428                       O-BBILLIE                                   DC08C822
+00429                       O-RECIRC.                                   DC08C822
+00430                                                                   DC08C822
+00431      PERFORM 1110-BILL-READ-BILLFILE                              DC08C822
+00432         THRU 1110-BILL-READ-BILLFILE-EXIT.                        DC08C822
+00433                                                                   DC08C822
+00434      PERFORM 1120-BILL-READ-ACCTBILL                              DC08C822
+00435         THRU 1120-BILL-READ-ACCTBILL-EXIT.                        DC08C822
+00436                                                                   DC08C822
+00437  0010-INITIALIZATION-EXIT.        EXIT.                           DC08C822
+00438                                                                   DC08C822
+00439      COPY DC08CPD0.                                               DC08C822
+00440                                                                   DC08C822
+00441  EJECT                                                            DC08C822
+00442 ************************************************************      DC08C822
+00443 *                                                          *      DC08C822
+00444 *                     0020-DISPLAY-STATS.                  *      DC08C822
+00445 *                                                          *      DC08C822
+00446 * PURPOSE:   DISPLAY THE STATISTICS GATHERED DURING THE    *      DC08C822
+00447 *            RUN.                                          *      DC08C822
+00448 *                                                          *      DC08C822
+00449 * LOGIC:     NONE.                                         *      DC08C822
+00450 *                                                          *      DC08C822
+00451 * CALLS:     NONE.                                         *      DC08C822
+00452 *                                                          *      DC08C822
+00453 * CALLED BY: 0000-MAINLINE.                                *      DC08C822
+00454 *                                                          *      DC08C822
+00455 ************************************************************      DC08C822
+00456                                                                   DC08C822
+00457  0020-DISPLAY-STATS.                                              DC08C822
+00458                                                                   DC08C822
+00459      MOVE  WS-CTR-READ-BILLFILE                                   DC08C822
+00460        TO  WS-RPT-READ-BILLFILE-CNT.                              DC08C822
+00461      MOVE  WS-CTR-READ-ACCTBILL                                   DC08C822
+00462        TO  WS-RPT-READ-ACCTBILL-CNT.                              DC08C822
+00463      MOVE  WS-CTR-MATCH-BBILLIE                                   DC08C822
+00464        TO  WS-RPT-MATCH-BBILLIE-CNT.                              DC08C822
+00465      MOVE  WS-CTR-MATCH-RBILLIE                                   DC08C822
+00466        TO  WS-RPT-MATCH-RBILLIE-CNT.                              DC08C822
+00467      MOVE  WS-CTR-DUMMY-BBILLIE                                   DC08C822
+00468        TO  WS-RPT-DUMMY-BBILLIE-CNT.                              DC08C822
+00469      MOVE  WS-CTR-DUMMY-RBILLIE                                   DC08C822
+00470        TO  WS-RPT-DUMMY-RBILLIE-CNT.                              DC08C822
+00471      MOVE  WS-CTR-RECORDS-DELETED                                 DC08C822
+00472        TO  WS-RPT-RECORDS-DELETED-CNT.                            DC08C822
+00473      MOVE  WS-CTR-WRITE-BBILLIE                                   DC08C822
+00474        TO  WS-RPT-WRITE-BBILLIE-CNT.                              DC08C822
+00475      MOVE  WS-CTR-WRITE-RBILLIE                                   DC08C822
+00476        TO  WS-RPT-WRITE-RBILLIE-CNT.                              DC08C822
+00477      MOVE  WS-CTR-WRITE-RECIRC                                    DC08C822
+00478        TO  WS-RPT-WRITE-RECIRC-CNT.                               DC08C822
+00479                                                                   DC08C822
+00480      DISPLAY WS-RPT-RECS-READ-HEADER         UPON SYSOUT.         DC08C822
+00481      DISPLAY WS-RPT-READ-BILLFILE            UPON SYSOUT.         DC08C822
+00482      DISPLAY WS-RPT-READ-ACCTBILL            UPON SYSOUT.         DC08C822
+00483      DISPLAY ' '                             UPON SYSOUT.         DC08C822
+00484      DISPLAY WS-RPT-RECS-PROC-HEADER         UPON SYSOUT.         DC08C822
+00485      DISPLAY WS-RPT-MATCH-BBILLIE            UPON SYSOUT.         DC08C822
+00486      DISPLAY WS-RPT-DUMMY-BBILLIE            UPON SYSOUT.         DC08C822
+00487      DISPLAY ' '                             UPON SYSOUT.         DC08C822
+00488      DISPLAY WS-RPT-MATCH-RBILLIE            UPON SYSOUT.         DC08C822
+00489      DISPLAY WS-RPT-DUMMY-RBILLIE            UPON SYSOUT.         DC08C822
+00490      DISPLAY ' '                             UPON SYSOUT.         DC08C822
+00491      DISPLAY WS-RPT-RECORDS-DELETED          UPON SYSOUT.         DC08C822
+00492      DISPLAY ' '                             UPON SYSOUT.         DC08C822
+00493      DISPLAY WS-RPT-WRITE-HEADER             UPON SYSOUT.         DC08C822
+00494      DISPLAY WS-RPT-WRITE-BBILLIE            UPON SYSOUT.         DC08C822
+00495      DISPLAY WS-RPT-WRITE-RBILLIE            UPON SYSOUT.         DC08C822
+00496      DISPLAY WS-RPT-WRITE-RECIRC             UPON SYSOUT.         DC08C822
+00497                                                                   DC08C822
+00498  0020-DISPLAY-STATS-EXIT.         EXIT.                           DC08C822
+00499  EJECT                                                            DC08C822
+00500 ************************************************************      DC08C822
+00501 *                                                          *      DC08C822
+00502 *                     1110-BILL-READ-BILLFILE              *      DC08C822
+00503 *                                                          *      DC08C822
+00504 * PURPOSE:   HANDLE READING THE BILLING FILE.              *      DC08C822
+00505 *                                                          *      DC08C822
+00506 * LOGIC:     READ RECORD FROM THE BILL FILE (SORTED BY     *      DC08C822
+00507 *            ACCTNO)  AT END OF FILE, IT FLAGS EOF.        *      DC08C822
+00508 *                                                          *      DC08C822
+00509 * CALLS:     9999-ABORT                                    *      DC08C822
+00510 *                                                          *      DC08C822
+00511 * CALLED BY: 0010-INITIALIZATION                           *      DC08C822
+00512 *            1200-BILL-RECORD-PROCESS                      *      DC08C822
+00513 *                                                          *      DC08C822
+00514 ************************************************************      DC08C822
+00515                                                                   DC08C822
+00516  1110-BILL-READ-BILLFILE.                                         DC08C822
+00517                                                                   DC08C822
+00518      READ I-BILLFILE  AT END                                      DC08C822
+00519            MOVE WS-CON-YES  TO  WS-IND-EOF-BILLFILE.              DC08C822
+00520                                                                   DC08C822
+00521      IF WS-IND-EOF-BILLFILE-REACHED                               DC08C822
+00522         NEXT SENTENCE                                             DC08C822
+00523                                                                   DC08C822
+00524      ELSE                                                         DC08C822
+00525         IF WS-IND-STATUS-OK                                       DC08C822
+00526            ADD 1            TO  WS-CTR-READ-BILLFILE              DC08C822
+00527                                                                   DC08C822
+00528         ELSE                                                      DC08C822
+00529            MOVE WS-ERR-READ-BILLFILE                              DC08C822
+00530                             TO  WS-ERR-MESSAGE4                   DC08C822
+00531            MOVE WS-IND-FILE-STATUS                                DC08C822
+00532                             TO  WS-ERR-FILE-STATUS                DC08C822
+00533            PERFORM 9999-ABORT                                     DC08C822
+00534         END-IF                                                    DC08C822
+00535      END-IF.                                                      DC08C822
+00536                                                                   DC08C822
+00537  1110-BILL-READ-BILLFILE-EXIT.    EXIT.                           DC08C822
+00538  EJECT                                                            DC08C822
+00539 ************************************************************      DC08C822
+00540 *                                                          *      DC08C822
+00541 *                     1120-BILL-READ-ACCTBILL              *      DC08C822
+00542 *                                                          *      DC08C822
+00543 * PURPOSE:   HANDLE READING THE ACCOUNT FILE.              *      DC08C822
+00544 *                                                          *      DC08C822
+00545 * LOGIC:     READ THIS MONTHS ACCT DATA FILE.  AT END OF   *      DC08C822
+00546 *            FILE, IT FLAGS EOF.                           *      DC08C822
+00547 *                                                          *      DC08C822
+00548 * CALLS:     9999-ABORT                                    *      DC08C822
+00549 *                                                          *      DC08C822
+00550 * CALLED BY: 0010-INITIALIZATION                           *      DC08C822
+00551 *            1200-BILL-RECORD-PROCESS                      *      DC08C822
+00552 *                                                          *      DC08C822
+00553 ************************************************************      DC08C822
+00554                                                                   DC08C822
+00555  1120-BILL-READ-ACCTBILL.                                         DC08C822
+00556                                                                   DC08C822
+00557      READ I-ACCTBILL  AT END                                      DC08C822
+00558            MOVE WS-CON-YES  TO  WS-IND-EOF-ACCTBILL.              DC08C822
+00559                                                                   DC08C822
+00560      IF WS-IND-EOF-ACCTBILL-REACHED                               DC08C822
+00561         NEXT SENTENCE                                             DC08C822
+00562                                                                   DC08C822
+00563      ELSE                                                         DC08C822
+00564         IF WS-IND-STATUS-OK                                       DC08C822
+00565                                                                   DC08C822
+00566            ADD 1            TO  WS-CTR-READ-ACCTBILL              DC08C822
+00567                                                                   DC08C822
+00568         ELSE                                                      DC08C822
+00569            MOVE WS-ERR-READ-ACCTBILL                              DC08C822
+00570                             TO  WS-ERR-MESSAGE4                   DC08C822
+00571            MOVE WS-IND-FILE-STATUS                                DC08C822
+00572                             TO  WS-ERR-FILE-STATUS                DC08C822
+00573            PERFORM 9999-ABORT                                     DC08C822
+00574         END-IF                                                    DC08C822
+00575      END-IF.                                                      DC08C822
+00576                                                                   DC08C822
+00577  1120-BILL-READ-ACCTBILL-EXIT.    EXIT.                           DC08C822
+00578  EJECT                                                            DC08C822
+00579 ************************************************************      DC08C822
+00580 *                                                          *      DC08C822
+00581 *                     1200-BILL-RECORD-PROCESS             *      DC08C822
+00582 *                                                          *      DC08C822
+00583 * PURPOSE:   DETERMINE HOW TO PROCESS RECORDS.             *      DC08C822
+00584 *                                                          *      DC08C822
+00585 * LOGIC:     READ ACCTBILL UNTIL IT MATCHES OR IS GREATHER *      DC08C822
+00586 *            THAN THE CURRENT BILL RECORD.  IF NO MATCH    *      DC08C822
+00587 *            THEN MOVE THE BILL TO THE RECIRCULATED FILE   *      DC08C822
+00588 *            FOR PROCESSING NEXT MONTH.  IF MATCHED, MOVE  *      DC08C822
+00589 *            APPROPRIATE FIELDS FROM THE BILL FILE AND THE *      DC08C822
+00590 *            ACCOUNT FILE TO THE OUTPUT FILE, RESIDENTIAL  *      DC08C822
+00591 *            OR BUSINESS, ACCORDING TO RES-BUS INDICATOR.  *      DC08C822
+00592 *                                                          *      DC08C822
+00593 * CALLS:     1210-BILL-NO-CHG-PROCESS                      *      DC08C822
+00594 *            1220-BILL-ADD-PROCESS                         *      DC08C822
+00595 *            1230-BILL-CHANGE-PROCESS                      *      DC08C822
+00596 *            1240-BILL-DELETE-PROCESS                      *      DC08C822
+00597 *            1890-BILL-WRITE-CHGCNTL                       *      DC08C822
+00598 *                                                          *      DC08C822
+00599 * CALLED BY: 0000-MAINLINE.                                *      DC08C822
+00600 *                                                          *      DC08C822
+00601 ************************************************************      DC08C822
+00602  1200-BILL-RECORD-PROCESS.                                        DC08C822
+00603                                                                   DC08C822
+00604      IF BILLING-KEYGRP OF I-BILLFILE-REC = ACCTBILL-KEYGRP        DC08C822
+00605                                                                   DC08C822
+00606            IF ACCTBILL-BUS-CD                                     DC08C822
+00607                                                                   DC08C822
+00608               ADD 1            TO WS-CTR-MATCH-BBILLIE            DC08C822
+00609               PERFORM 1710-BILL-MOVE-BBILLIE                      DC08C822
+00610                  THRU 1710-BILL-MOVE-BBILLIE-EXIT                 DC08C822
+00611               PERFORM 1810-BILL-WRITE-BBILLIE                     DC08C822
+00612                  THRU 1810-BILL-WRITE-BBILLIE-EXIT                DC08C822
+00613                                                                   DC08C822
+00614            ELSE                                                   DC08C822
+00615                                                                   DC08C822
+00616               ADD 1            TO WS-CTR-MATCH-RBILLIE            DC08C822
+00617               PERFORM 1720-BILL-MOVE-RBILLIE                      DC08C822
+00618                  THRU 1720-BILL-MOVE-RBILLIE-EXIT                 DC08C822
+00619               PERFORM 1820-BILL-WRITE-RBILLIE                     DC08C822
+00620                  THRU 1820-BILL-WRITE-RBILLIE-EXIT                DC08C822
+00621                                                                   DC08C822
+00622            END-IF                                                 DC08C822
+00623                                                                   DC08C822
+00624         PERFORM 1110-BILL-READ-BILLFILE                           DC08C822
+00625            THRU 1110-BILL-READ-BILLFILE-EXIT                      DC08C822
+00626                                                                   DC08C822
+00627         IF ACCTBILL-KEYGRP LESS BILLING-KEYGRP OF I-BILLFILE-REC  DC08C822
+00628            OR WS-IND-EOF-BILLFILE-REACHED                         DC08C822
+00629 **** THERE MAY BE MORE THAN ONE BILL PER ACCOUNT. THEREFORE       DC08C822
+00630 **** THE ACCOUNT FILE IS NOT READ UNTIL THE BILL KEY IS GREATER   DC08C822
+00631 **** THAN THE ACCOUNT KEY.                                        DC08C822
+00632            PERFORM 1120-BILL-READ-ACCTBILL                        DC08C822
+00633               THRU 1120-BILL-READ-ACCTBILL-EXIT                   DC08C822
+00634         END-IF                                                    DC08C822
+00635                                                                   DC08C822
+00636      ELSE                                                         DC08C822
+00637                                                                   DC08C822
+00638      IF BILLING-KEYGRP OF I-BILLFILE-REC LESS ACCTBILL-KEYGRP     DC08C822
+00639                                                                   DC08C822
+00640         PERFORM 1830-BILL-WRITE-RECIRC                            DC08C822
+00641            THRU 1830-BILL-WRITE-RECIRC-EXIT                       DC08C822
+00642                                                                   DC08C822
+00643         PERFORM 1110-BILL-READ-BILLFILE                           DC08C822
+00644            THRU 1110-BILL-READ-BILLFILE-EXIT                      DC08C822
+00645                                                                   DC08C822
+00646      ELSE                                                         DC08C822
+00647 **** (BILL KEY IS GREATER THAN ACCOUNT KEY) ****                  DC08C822
+00648         PERFORM 2000-BILL-CREATE-DUMMY                            DC08C822
+00649            THRU 2000-BILL-CREATE-DUMMY-EXIT                       DC08C822
+00650                                                                   DC08C822
+00651         PERFORM 1120-BILL-READ-ACCTBILL                           DC08C822
+00652            THRU 1120-BILL-READ-ACCTBILL-EXIT                      DC08C822
+00653                                                                   DC08C822
+00654      END-IF.                                                      DC08C822
+00655                                                                   DC08C822
+00656  1200-BILL-RECORD-PROCESS-EXIT.   EXIT.                           DC08C822
+00657  EJECT                                                            DC08C822
+00658 ************************************************************      DC08C822
+00659 *                                                          *      DC08C822
+00660 *                1300-BILL-END-PROCESS.                    *      DC08C822
+00661 *                                                          *      DC08C822
+00662 * LOGIC:     ONLY ONE OF THESE CONDITIONS WILL BE TRUE.    *      DC08C822
+00663 *                                                          *      DC08C822
+00664 * CALLED BY: 0000-MAINLINE.                                *      DC08C822
+00665 *                                                          *      DC08C822
+00666 ************************************************************      DC08C822
+00667                                                                   DC08C822
+00668  1300-BILL-END-PROCESS.                                           DC08C822
+00669                                                                   DC08C822
+00670      IF WS-IND-EOF-BILLFILE-NOT-REACH                             DC08C822
+00671                                                                   DC08C822
+00672         PERFORM UNTIL WS-IND-EOF-BILLFILE-REACHED                 DC08C822
+00673                                                                   DC08C822
+00674            PERFORM 1830-BILL-WRITE-RECIRC                         DC08C822
+00675               THRU 1830-BILL-WRITE-RECIRC-EXIT                    DC08C822
+00676                                                                   DC08C822
+00677            PERFORM 1110-BILL-READ-BILLFILE                        DC08C822
+00678               THRU 1110-BILL-READ-BILLFILE-EXIT                   DC08C822
+00679                                                                   DC08C822
+00680         END-PERFORM                                               DC08C822
+00681                                                                   DC08C822
+00682      END-IF.                                                      DC08C822
+00683                                                                   DC08C822
+00684      IF WS-IND-EOF-ACCTBILL-NOT-REACH                             DC08C822
+00685                                                                   DC08C822
+00686         PERFORM UNTIL WS-IND-EOF-ACCTBILL-REACHED                 DC08C822
+00687                                                                   DC08C822
+00688            PERFORM 2000-BILL-CREATE-DUMMY                         DC08C822
+00689               THRU 2000-BILL-CREATE-DUMMY-EXIT                    DC08C822
+00690                                                                   DC08C822
+00691            PERFORM 1120-BILL-READ-ACCTBILL                        DC08C822
+00692               THRU 1120-BILL-READ-ACCTBILL-EXIT                   DC08C822
+00693                                                                   DC08C822
+00694         END-PERFORM                                               DC08C822
+00695                                                                   DC08C822
+00696      END-IF.                                                      DC08C822
+00697                                                                   DC08C822
+00698  1300-BILL-END-PROCESS-EXIT.  EXIT.                               DC08C822
+00699  EJECT                                                            DC08C822
+00700 ************************************************************      DC08C822
+00701 *                                                          *      DC08C822
+00702 *                     1710-BILL-MOVE-BBILLIE.              *      DC08C822
+00703 *                                                          *      DC08C822
+00704 * PURPOSE:   MOVE BUSINESS DATA.                           *      DC08C822
+00705 *                                                          *      DC08C822
+00706 * LOGIC:     MOVES ALL BUSINESS DATA FROM THE BILLING FILE *      DC08C822
+00707 *            AND THE ACCOUNT FILE TO THE OUTPUT RECORD.    *      DC08C822
+00708 *                                                          *      DC08C822
+00709 * CALLS:     NONE.                                         *      DC08C822
+00710 *                                                          *      DC08C822
+00711 * CALLED BY: 1200-BILL-RECORD-PROCESS                      *      DC08C822
+00712 *                                                          *      DC08C822
+00713 ************************************************************      DC08C822
+00714                                                                   DC08C822
+00715  1710-BILL-MOVE-BBILLIE.                                          DC08C822
+00716                                                                   DC08C822
+00717      INITIALIZE  O-BBILLIE-REC.                                   DC08C822
+00718                                                                   DC08C822
+00719      MOVE BILLING-KEYGRP              OF I-BILLFILE-REC           DC08C822
+00720        TO   BBILL-KEYGRP.                                         DC08C822
+00721      MOVE ACCTBILL-EXTRACT-DATE       OF I-ACCTBILL-REC           DC08C822
+00722        TO   BBILL-EXTRACT-DATE.                                   DC08C822
+00723      MOVE ACCTBILL-ACCT-STATUS        OF I-ACCTBILL-REC           DC08C822
+00724        TO   BBILL-ACCT-STATUS.                                    DC08C822
+00725      MOVE BILLING-BILL-DATE           OF I-BILLFILE-REC           DC08C822
+00726        TO   BBILL-BILL-DATE.                                      DC08C822
+00727      MOVE BILLING-DUE-DATE            OF I-BILLFILE-REC           DC08C822
+00728        TO   BBILL-DUE-DATE.                                       DC08C822
+00729      MOVE ACCTBILL-CPNI-RESTRIC-IND   OF I-ACCTBILL-REC           DC08C822
+00730        TO   BBILL-CPNI-RESTRIC-IND.                               DC08C822
+00731      MOVE ACCTBILL-PUB-TYPE-CD        OF I-ACCTBILL-REC           DC08C822
+00732        TO   BBILL-PUB-TYPE-CD.                                    DC08C822
+00733      MOVE ACCTBILL-RAO                OF I-ACCTBILL-REC           DC08C822
+00734        TO   BBILL-RAO.                                            DC08C822
+00735      MOVE ACCTBILL-NXX                OF I-ACCTBILL-REC           DC08C822
+00736        TO   BBILL-ACCT-NXX.                                       DC08C822
+00737      MOVE ACCTBILL-NPA                OF I-ACCTBILL-REC           DC08C822
+00738        TO   BBILL-ACCT-NPA.                                       DC08C822
+00739      MOVE ACCTBILL-NPA-STATE-CD       OF I-ACCTBILL-REC           DC08C822
+00740        TO   BBILL-NPA-STATE-CD.                                   DC08C822
+00741      MOVE ACCTBILL-BUS-UNIT-IND       OF I-ACCTBILL-REC           DC08C822
+00742        TO   BBILL-BUS-UNIT-IND.                                   DC08C822
+00743      MOVE ACCTBILL-ACCT-TYPE-CD       OF I-ACCTBILL-REC           DC08C822
+00744        TO   BBILL-ACCT-TYPE-CD.                                   DC08C822
+00745 *********************WR-256 BEGIN 09/17/07**********************  DC08C822
+00746      MOVE ACCTBILL-QUERY-IND          OF I-ACCTBILL-REC           DC08C822
+00747        TO   BBILL-QUERY-IND.                                      DC08C822
+00748      MOVE ACCTBILL-PDV-IND            OF I-ACCTBILL-REC           DC08C822
+00749        TO   BBILL-PDV-IND.                                        DC08C822
+00750      MOVE ACCTBILL-QUERY-COUNTER      OF I-ACCTBILL-REC           DC08C822
+00751        TO   BBILL-QUERY-COUNTER.                                  DC08C822
+00752 *********************WR-256 END   09/17/07**********************  DC08C822
+00753      MOVE BILLING-LOCAL-SVC           OF I-BILLFILE-REC           DC08C822
+00754        TO   BBILL-LOCAL-SVC.                                      DC08C822
+00755      MOVE BILLING-LOCAL-USAGE         OF I-BILLFILE-REC           DC08C822
+00756        TO   BBILL-LOCAL-USAGE.                                    DC08C822
+00757      MOVE BILLING-TOTAL-BILLED        OF I-BILLFILE-REC           DC08C822
+00758        TO   BBILL-TOTAL-BILLED.                                   DC08C822
+00759      MOVE BILLING-TOTAL-BILLED-PREV-MTH OF I-BILLFILE-REC         DC08C822
+00760        TO   BBILL-TOTAL-BILLED-PREV-MTH.                          DC08C822
+00761      MOVE BILLING-BAL-FROM-PREV-MTH   OF I-BILLFILE-REC           DC08C822
+00762        TO   BBILL-BAL-FROM-PREV-MTH.                              DC08C822
+00763      MOVE BILLING-AMT-PAID-PREV-MTH   OF I-BILLFILE-REC           DC08C822
+00764        TO   BBILL-AMT-PAID-PREV-MTH.                              DC08C822
+00765      MOVE BILLING-BST-ITEMIZED-CALLS  OF I-BILLFILE-REC           DC08C822
+00766 ***** EXTRACT AND RES BILLING FIELDS RENAMED FROM                 DC08C822
+00767 ***** INTRA-LATA-TOLL TO BST-ITEMIZED-CALLS 6-2-99.               DC08C822
+00768 ***** BUS BILL FIELD WAS NOT RENAMED AT THAT TIME.                DC08C822
+00769        TO   BBILL-INTRA-LATA-TOLL.                                DC08C822
+00770      MOVE BILLING-TOTAL-BOC-TAX       OF I-BILLFILE-REC           DC08C822
+00771        TO   BBILL-TOTAL-BOC-TAX.                                  DC08C822
+00772      MOVE BILLING-TOTAL-BOC-DUE       OF I-BILLFILE-REC           DC08C822
+00773        TO   BBILL-TOTAL-BOC-DUE.                                  DC08C822
+00774      MOVE BILLING-CURR-CHARGES        OF I-BILLFILE-REC           DC08C822
+00775        TO   BBILL-CURR-CHARGES.                                   DC08C822
+00776      MOVE BILLING-CALC-CHARGE         OF I-BILLFILE-REC           DC08C822
+00777        TO   BBILL-CALC-CHARGE.                                    DC08C822
+00778      MOVE BILLING-BILL-STATUS-CD      OF I-BILLFILE-REC           DC08C822
+00779        TO   BBILL-BILL-STATUS-CD.                                 DC08C822
+00780      MOVE BILLING-LATE-PAYMENT-CHARGE OF I-BILLFILE-REC           DC08C822
+00781        TO   BBILL-LATE-PAYMENT-CHARGE.                            DC08C822
+00782      MOVE BILLING-AMU-CHARGE          OF I-BILLFILE-REC           DC08C822
+00783        TO   BBILL-AMU-CHARGE.                                     DC08C822
+00784      MOVE BILLING-OCC-REV             OF I-BILLFILE-REC           DC08C822
+00785        TO   BBILL-OCC-REV.                                        DC08C822
+00786      MOVE BILLING-PL-REV              OF I-BILLFILE-REC           DC08C822
+00787        TO   BBILL-PL-REV.                                         DC08C822
+00788      MOVE BILLING-BRIS-TOLL           OF I-BILLFILE-REC           DC08C822
+00789        TO   BBILL-BRIS-TOLL.                                      DC08C822
+00790      MOVE BILLING-WATS-REV            OF I-BILLFILE-REC           DC08C822
+00791        TO   BBILL-WATS-REV.                                       DC08C822
+00792      MOVE BILLING-WATS800-REV         OF I-BILLFILE-REC           DC08C822
+00793        TO   BBILL-WATS800-REV.                                    DC08C822
+00794      MOVE BILLING-DA-REV              OF I-BILLFILE-REC           DC08C822
+00795        TO   BBILL-DA-REV.                                         DC08C822
+00796      MOVE BILLING-DA-NBR-CALLS        OF I-BILLFILE-REC           DC08C822
+00797        TO   BBILL-DA-NBR-CALLS.                                   DC08C822
+00798      MOVE BILLING-DACC-REV            OF I-BILLFILE-REC           DC08C822
+00799        TO   BBILL-DACC-REV.                                       DC08C822
+00800      MOVE BILLING-DACC-NBR-CALLS      OF I-BILLFILE-REC           DC08C822
+00801        TO   BBILL-DACC-NBR-CALLS.                                 DC08C822
+00802 ********* START NEW FIELDS 10/05/00 ************************      DC08C822
+00803      MOVE BILLING-OCP-AMT             OF I-BILLFILE-REC           DC08C822
+00804        TO   BBILL-OCP-AMT.                                        DC08C822
+00805      MOVE BILLING-WATS-AMT            OF I-BILLFILE-REC           DC08C822
+00806        TO   BBILL-WATS-AMT.                                       DC08C822
+00807      MOVE BILLING-LOCAL-DA-NBR-CALLS  OF I-BILLFILE-REC           DC08C822
+00808        TO   BBILL-LOCAL-DA-NBR-CALLS.                             DC08C822
+00809      MOVE BILLING-SP-REV-ACCESS-AMT   OF I-BILLFILE-REC           DC08C822
+00810        TO   BBILL-SP-REV-ACCESS-AMT.                              DC08C822
+00811      MOVE BILLING-DEPOSIT-AMT         OF I-BILLFILE-REC           DC08C822
+00812        TO   BBILL-DEPOSIT-AMT.                                    DC08C822
+00813      MOVE BILLING-LIVE-FIN-DEP-REF-AMT OF I-BILLFILE-REC          DC08C822
+00814        TO   BBILL-LIVE-FIN-DEP-REF-AMT.                           DC08C822
+00815      MOVE BILLING-WAIVE-LPC-AMT       OF I-BILLFILE-REC           DC08C822
+00816        TO   BBILL-WAIVE-LPC-AMT.                                  DC08C822
+00817      MOVE BILLING-CARR-CURR-CHGS-AMT  OF I-BILLFILE-REC           DC08C822
+00818        TO   BBILL-CARR-CURR-CHGS-AMT.                             DC08C822
+00819      MOVE BILLING-TOT-TOLL-ACCT-AMT   OF I-BILLFILE-REC           DC08C822
+00820        TO   BBILL-TOT-TOLL-ACCT-AMT.                              DC08C822
+00821      MOVE BILLING-TOTAL-ADJUSTMENT-AMT OF I-BILLFILE-REC          DC08C822
+00822        TO   BBILL-TOTAL-ADJUSTMENT-AMT.                           DC08C822
+00823      MOVE BILLING-TOT-UNREG-CURR-CHRGS OF I-BILLFILE-REC          DC08C822
+00824        TO   BBILL-TOT-UNREG-CURR-CHRGS.                           DC08C822
+00825      MOVE BILLING-BILL-DAY-CURR-CHRGS OF I-BILLFILE-REC           DC08C822
+00826        TO   BBILL-BILL-DAY-CURR-CHRGS.                            DC08C822
+00827      MOVE BILLING-UNREG-BAL-AMT       OF I-BILLFILE-REC           DC08C822
+00828        TO   BBILL-UNREG-BAL-AMT.                                  DC08C822
+00829      MOVE BILLING-DIR-ADV-AMT         OF I-BILLFILE-REC           DC08C822
+00830        TO   BBILL-DIR-ADV-AMT.                                    DC08C822
+00831      MOVE BILLING-FINAL-BILL-AMT       OF I-BILLFILE-REC          DC08C822
+00832        TO   BBILL-FINAL-BILL-AMT.                                 DC08C822
+00833      MOVE BILLING-BEI-TOT-CURR-CHRGS  OF I-BILLFILE-REC           DC08C822
+00834        TO   BBILL-BEI-TOT-CURR-CHRGS.                             DC08C822
+00835      MOVE BILLING-BMI-TOT-CURR-CHRGS  OF I-BILLFILE-REC           DC08C822
+00836        TO   BBILL-BMI-TOT-CURR-CHRGS.                             DC08C822
+00837      MOVE BILLING-BNET-TOT-CURR-CHRGS OF I-BILLFILE-REC           DC08C822
+00838        TO   BBILL-BNET-TOT-CURR-CHRGS.                            DC08C822
+00839      MOVE BILLING-DCS-TOT-CURR-CHRGS  OF I-BILLFILE-REC           DC08C822
+00840        TO   BBILL-DCS-TOT-CURR-CHRGS.                             DC08C822
+00841      MOVE BILLING-CHARGE-OFF-AMT      OF I-BILLFILE-REC           DC08C822
+00842        TO   BBILL-CHARGE-OFF-AMT.                                 DC08C822
+00843      MOVE BILLING-CURR-900-CHRGS-AMT  OF I-BILLFILE-REC           DC08C822
+00844        TO   BBILL-CURR-900-CHRGS-AMT.                             DC08C822
+00845      MOVE BILLING-INTERNATIONAL-CHRGS OF I-BILLFILE-REC           DC08C822
+00846        TO   BBILL-INTERNATIONAL-CHRGS.                            DC08C822
+00847      MOVE BILLING-LIFELINE-CREDIT-AMT OF I-BILLFILE-REC           DC08C822
+00848        TO   BBILL-LIFELINE-CREDIT-AMT.                            DC08C822
+00849      MOVE BILLING-NONDENYBOC-CURRCHRGS OF I-BILLFILE-REC          DC08C822
+00850        TO   BBILL-NONDENYBOC-CURRCHRGS.                           DC08C822
+00851      MOVE BILLING-NONDENYTOT-CURRCHRGS OF I-BILLFILE-REC          DC08C822
+00852        TO   BBILL-NONDENYTOT-CURRCHRGS.                           DC08C822
+00853      MOVE BILLING-SIXTY-DAY-BAL-AMT   OF I-BILLFILE-REC           DC08C822
+00854        TO   BBILL-SIXTY-DAY-BAL-AMT.                              DC08C822
+00855      MOVE BILLING-CURR-10XXX-CHRGS-AMT OF I-BILLFILE-REC          DC08C822
+00856        TO   BBILL-CURR-10XXX-CHRGS-AMT.                           DC08C822
+00857      MOVE BILLING-WRITEOFF-AMT        OF I-BILLFILE-REC           DC08C822
+00858        TO   BBILL-WRITEOFF-AMT.                                   DC08C822
+00859      MOVE BILLING-BILL-TYPE-CD        OF I-BILLFILE-REC           DC08C822
+00860        TO   BBILL-BILL-TYPE-CD.                                   DC08C822
+00861      MOVE BILLING-BILL-DAY            OF I-BILLFILE-REC           DC08C822
+00862        TO   BBILL-BILL-DAY.                                       DC08C822
+00863      MOVE BILLING-NBR-3RD-PARTY-CALLS OF I-BILLFILE-REC           DC08C822
+00864        TO   BBILL-NBR-3RD-PARTY-CALLS.                            DC08C822
+00865      MOVE BILLING-DTRFD-WIRE-AMT      OF I-BILLFILE-REC           DC08C822
+00866        TO   BBILL-DTRFD-WIRE-AMT.                                 DC08C822
+00867      MOVE BILLING-TRFD-WIRE-AMT       OF I-BILLFILE-REC           DC08C822
+00868        TO   BBILL-TRFD-WIRE-AMT.                                  DC08C822
+00869 *********  END  NEW FIELDS 10/05/00 ************************      DC08C822
+00870      MOVE BILLING-TREATMENT-HIST      OF I-BILLFILE-REC           DC08C822
+00871        TO   BBILL-TREATMENT-HIST.                                 DC08C822
+00872      MOVE BILLING-DISHONORED-CHECK-HIST OF I-BILLFILE-REC         DC08C822
+00873        TO   BBILL-DISHONORED-CHECK-HIST.                          DC08C822
+00874                                                                   DC08C822
+00875  1710-BILL-MOVE-BBILLIE-EXIT.     EXIT.                           DC08C822
+00876  EJECT                                                            DC08C822
+00877 ************************************************************      DC08C822
+00878 *                                                          *      DC08C822
+00879 *                     1720-BILL-MOVE-RBILLIE.              *      DC08C822
+00880 *                                                          *      DC08C822
+00881 * PURPOSE:   MOVE ALL RESIDENTIAL DATA.                    *      DC08C822
+00882 *                                                          *      DC08C822
+00883 * LOGIC:     MOVE ALL RESIDENTIAL DATA FROM THE BILLING    *      DC08C822
+00884 *            FILE AND THE ACCOUNT FILE TO THE OUTPUT RCD.  *      DC08C822
+00885 *                                                          *      DC08C822
+00886 * CALLS:     NONE.                                         *      DC08C822
+00887 *                                                          *      DC08C822
+00888 * CALLED BY: 1200-BILL-RECORD-PROCESS                      *      DC08C822
+00889 *                                                          *      DC08C822
+00890 ************************************************************      DC08C822
+00891                                                                   DC08C822
+00892  1720-BILL-MOVE-RBILLIE.                                          DC08C822
+00893                                                                   DC08C822
+00894      INITIALIZE  O-RBILLIE-REC.                                   DC08C822
+00895                                                                   DC08C822
+00896      MOVE BILLING-KEYGRP              OF I-BILLFILE-REC           DC08C822
+00897        TO   RBILL-KEYGRP.                                         DC08C822
+00898      MOVE ACCTBILL-EXTRACT-DATE       OF I-ACCTBILL-REC           DC08C822
+00899        TO   RBILL-EXTRACT-DATE.                                   DC08C822
+00900      MOVE ACCTBILL-ACCT-STATUS        OF I-ACCTBILL-REC           DC08C822
+00901        TO   RBILL-ACCT-STATUS.                                    DC08C822
+00902      MOVE BILLING-BILL-DATE           OF I-BILLFILE-REC           DC08C822
+00903        TO   RBILL-BILL-DATE.                                      DC08C822
+00904      MOVE BILLING-DUE-DATE            OF I-BILLFILE-REC           DC08C822
+00905        TO   RBILL-DUE-DATE.                                       DC08C822
+00906      MOVE ACCTBILL-SUPPRESSION-CD     OF I-ACCTBILL-REC           DC08C822
+00907        TO   RBILL-SUPPRESSION-CD.                                 DC08C822
+00908      MOVE ACCTBILL-CPNI-RESTRIC-IND   OF I-ACCTBILL-REC           DC08C822
+00909        TO   RBILL-CPNI-RESTRIC-IND.                               DC08C822
+00910      MOVE ACCTBILL-PUB-TYPE-CD        OF I-ACCTBILL-REC           DC08C822
+00911        TO   RBILL-PUB-TYPE-CD.                                    DC08C822
+00912      MOVE ACCTBILL-RAO                OF I-ACCTBILL-REC           DC08C822
+00913        TO   RBILL-RAO.                                            DC08C822
+00914      MOVE ACCTBILL-NPA                OF I-ACCTBILL-REC           DC08C822
+00915        TO   RBILL-ACCT-NPA.                                       DC08C822
+00916      MOVE ACCTBILL-NXX                OF I-ACCTBILL-REC           DC08C822
+00917        TO   RBILL-ACCT-NXX.                                       DC08C822
+00918      MOVE ACCTBILL-NPA-STATE-CD       OF I-ACCTBILL-REC           DC08C822
+00919        TO   RBILL-NPA-STATE-CD.                                   DC08C822
+00920      MOVE ACCTBILL-ACCT-TYPE-CD       OF I-ACCTBILL-REC           DC08C822
+00921        TO   RBILL-ACCT-TYPE-CD.                                   DC08C822
+00922 *********************WR-256 BEGIN 09/17/07**********************  DC08C822
+00923      MOVE ACCTBILL-QUERY-IND          OF I-ACCTBILL-REC           DC08C822
+00924        TO   RBILL-QUERY-IND.                                      DC08C822
+00925      MOVE ACCTBILL-PDV-IND            OF I-ACCTBILL-REC           DC08C822
+00926        TO   RBILL-PDV-IND.                                        DC08C822
+00927      MOVE ACCTBILL-QUERY-COUNTER      OF I-ACCTBILL-REC           DC08C822
+00928        TO   RBILL-QUERY-COUNTER.                                  DC08C822
+00929 *********************WR-256 END   09/17/07**********************  DC08C822
+00930      MOVE BILLING-LOCAL-SVC           OF I-BILLFILE-REC           DC08C822
+00931        TO   RBILL-LOCAL-SVC.                                      DC08C822
+00932      MOVE BILLING-LOCAL-USAGE         OF I-BILLFILE-REC           DC08C822
+00933        TO   RBILL-LOCAL-USAGE.                                    DC08C822
+00934      MOVE BILLING-TOTAL-BILLED        OF I-BILLFILE-REC           DC08C822
+00935        TO   RBILL-TOTAL-BILLED.                                   DC08C822
+00936      MOVE BILLING-TOTAL-BILLED-PREV-MTH OF I-BILLFILE-REC         DC08C822
+00937        TO   RBILL-TOTAL-BILLED-PREV-MTH.                          DC08C822
+00938      MOVE BILLING-BAL-FROM-PREV-MTH   OF I-BILLFILE-REC           DC08C822
+00939        TO   RBILL-BAL-FROM-PREV-MTH.                              DC08C822
+00940      MOVE BILLING-AMT-PAID-PREV-MTH   OF I-BILLFILE-REC           DC08C822
+00941        TO   RBILL-AMT-PAID-PREV-MTH.                              DC08C822
+00942      MOVE BILLING-BST-ITEMIZED-CALLS  OF I-BILLFILE-REC           DC08C822
+00943        TO   RBILL-BST-ITEMIZED-CALLS.                             DC08C822
+00944      MOVE BILLING-BST-INTRALATA-1PLUS OF I-BILLFILE-REC           DC08C822
+00945        TO   RBILL-INTRALATA-1PLUS.                                DC08C822
+00946      MOVE BILLING-TOTAL-BOC-TAX       OF I-BILLFILE-REC           DC08C822
+00947        TO   RBILL-TOTAL-BOC-TAX.                                  DC08C822
+00948      MOVE BILLING-TOTAL-BOC-DUE       OF I-BILLFILE-REC           DC08C822
+00949        TO   RBILL-TOTAL-BOC-DUE.                                  DC08C822
+00950      MOVE BILLING-CURR-CHARGES        OF I-BILLFILE-REC           DC08C822
+00951        TO   RBILL-CURR-CHARGES.                                   DC08C822
+00952      MOVE BILLING-CALC-CHARGE         OF I-BILLFILE-REC           DC08C822
+00953        TO   RBILL-CALC-CHARGE.                                    DC08C822
+00954      MOVE BILLING-BILL-STATUS-CD      OF I-BILLFILE-REC           DC08C822
+00955        TO   RBILL-BILL-STATUS-CD.                                 DC08C822
+00956      MOVE BILLING-LATE-PAYMENT-CHARGE OF I-BILLFILE-REC           DC08C822
+00957        TO   RBILL-LATE-PAYMENT-CHARGE.                            DC08C822
+00958      MOVE BILLING-AMU-CHARGE          OF I-BILLFILE-REC           DC08C822
+00959        TO   RBILL-AMU-CHARGE.                                     DC08C822
+00960      MOVE BILLING-OCC-REV             OF I-BILLFILE-REC           DC08C822
+00961        TO   RBILL-OCC-REV.                                        DC08C822
+00962      MOVE BILLING-PL-REV              OF I-BILLFILE-REC           DC08C822
+00963        TO   RBILL-PL-REV.                                         DC08C822
+00964      MOVE BILLING-BRIS-TOLL           OF I-BILLFILE-REC           DC08C822
+00965        TO   RBILL-BRIS-TOLL.                                      DC08C822
+00966      MOVE BILLING-WATS-REV            OF I-BILLFILE-REC           DC08C822
+00967        TO   RBILL-WATS-REV.                                       DC08C822
+00968      MOVE BILLING-WATS800-REV         OF I-BILLFILE-REC           DC08C822
+00969        TO   RBILL-WATS800-REV.                                    DC08C822
+00970      MOVE BILLING-DA-REV              OF I-BILLFILE-REC           DC08C822
+00971        TO   RBILL-DA-REV.                                         DC08C822
+00972      MOVE BILLING-DA-NBR-CALLS        OF I-BILLFILE-REC           DC08C822
+00973        TO   RBILL-DA-NBR-CALLS.                                   DC08C822
+00974      MOVE BILLING-DACC-REV            OF I-BILLFILE-REC           DC08C822
+00975        TO   RBILL-DACC-REV.                                       DC08C822
+00976      MOVE BILLING-DACC-NBR-CALLS      OF I-BILLFILE-REC           DC08C822
+00977        TO   RBILL-DACC-NBR-CALLS.                                 DC08C822
+00978 ********* START NEW FIELDS 10/05/00 ************************      DC08C822
+00979      MOVE BILLING-OCP-AMT             OF I-BILLFILE-REC           DC08C822
+00980        TO   RBILL-OCP-AMT.                                        DC08C822
+00981      MOVE BILLING-WATS-AMT            OF I-BILLFILE-REC           DC08C822
+00982        TO   RBILL-WATS-AMT.                                       DC08C822
+00983      MOVE BILLING-LOCAL-DA-NBR-CALLS  OF I-BILLFILE-REC           DC08C822
+00984        TO   RBILL-LOCAL-DA-NBR-CALLS.                             DC08C822
+00985      MOVE BILLING-SP-REV-ACCESS-AMT   OF I-BILLFILE-REC           DC08C822
+00986        TO   RBILL-SP-REV-ACCESS-AMT.                              DC08C822
+00987      MOVE BILLING-DEPOSIT-AMT         OF I-BILLFILE-REC           DC08C822
+00988        TO   RBILL-DEPOSIT-AMT.                                    DC08C822
+00989      MOVE BILLING-LIVE-FIN-DEP-REF-AMT OF I-BILLFILE-REC          DC08C822
+00990        TO   RBILL-LIVE-FIN-DEP-REF-AMT.                           DC08C822
+00991      MOVE BILLING-WAIVE-LPC-AMT       OF I-BILLFILE-REC           DC08C822
+00992        TO   RBILL-WAIVE-LPC-AMT.                                  DC08C822
+00993      MOVE BILLING-CARR-CURR-CHGS-AMT  OF I-BILLFILE-REC           DC08C822
+00994        TO   RBILL-CARR-CURR-CHGS-AMT.                             DC08C822
+00995      MOVE BILLING-TOT-TOLL-ACCT-AMT   OF I-BILLFILE-REC           DC08C822
+00996        TO   RBILL-TOT-TOLL-ACCT-AMT.                              DC08C822
+00997      MOVE BILLING-TOTAL-ADJUSTMENT-AMT OF I-BILLFILE-REC          DC08C822
+00998        TO   RBILL-TOTAL-ADJUSTMENT-AMT.                           DC08C822
+00999      MOVE BILLING-TOT-UNREG-CURR-CHRGS OF I-BILLFILE-REC          DC08C822
+01000        TO   RBILL-TOT-UNREG-CURR-CHRGS.                           DC08C822
+01001      MOVE BILLING-BILL-DAY-CURR-CHRGS OF I-BILLFILE-REC           DC08C822
+01002        TO   RBILL-BILL-DAY-CURR-CHRGS.                            DC08C822
+01003      MOVE BILLING-UNREG-BAL-AMT       OF I-BILLFILE-REC           DC08C822
+01004        TO   RBILL-UNREG-BAL-AMT.                                  DC08C822
+01005      MOVE BILLING-DIR-ADV-AMT         OF I-BILLFILE-REC           DC08C822
+01006        TO   RBILL-DIR-ADV-AMT.                                    DC08C822
+01007      MOVE BILLING-FINAL-BILL-AMT       OF I-BILLFILE-REC          DC08C822
+01008        TO   RBILL-FINAL-BILL-AMT.                                 DC08C822
+01009      MOVE BILLING-BEI-TOT-CURR-CHRGS  OF I-BILLFILE-REC           DC08C822
+01010        TO   RBILL-BEI-TOT-CURR-CHRGS.                             DC08C822
+01011      MOVE BILLING-BMI-TOT-CURR-CHRGS  OF I-BILLFILE-REC           DC08C822
+01012        TO   RBILL-BMI-TOT-CURR-CHRGS.                             DC08C822
+01013      MOVE BILLING-BNET-TOT-CURR-CHRGS OF I-BILLFILE-REC           DC08C822
+01014        TO   RBILL-BNET-TOT-CURR-CHRGS.                            DC08C822
+01015      MOVE BILLING-DCS-TOT-CURR-CHRGS  OF I-BILLFILE-REC           DC08C822
+01016        TO   RBILL-DCS-TOT-CURR-CHRGS.                             DC08C822
+01017      MOVE BILLING-CHARGE-OFF-AMT      OF I-BILLFILE-REC           DC08C822
+01018        TO   RBILL-CHARGE-OFF-AMT.                                 DC08C822
+01019      MOVE BILLING-CURR-900-CHRGS-AMT  OF I-BILLFILE-REC           DC08C822
+01020        TO   RBILL-CURR-900-CHRGS-AMT.                             DC08C822
+01021      MOVE BILLING-INTERNATIONAL-CHRGS OF I-BILLFILE-REC           DC08C822
+01022        TO   RBILL-INTERNATIONAL-CHRGS.                            DC08C822
+01023      MOVE BILLING-LIFELINE-CREDIT-AMT OF I-BILLFILE-REC           DC08C822
+01024        TO   RBILL-LIFELINE-CREDIT-AMT.                            DC08C822
+01025      MOVE BILLING-NONDENYBOC-CURRCHRGS OF I-BILLFILE-REC          DC08C822
+01026        TO   RBILL-NONDENYBOC-CURRCHRGS.                           DC08C822
+01027      MOVE BILLING-NONDENYTOT-CURRCHRGS OF I-BILLFILE-REC          DC08C822
+01028        TO   RBILL-NONDENYTOT-CURRCHRGS.                           DC08C822
+01029      MOVE BILLING-SIXTY-DAY-BAL-AMT   OF I-BILLFILE-REC           DC08C822
+01030        TO   RBILL-SIXTY-DAY-BAL-AMT.                              DC08C822
+01031      MOVE BILLING-CURR-10XXX-CHRGS-AMT OF I-BILLFILE-REC          DC08C822
+01032        TO   RBILL-CURR-10XXX-CHRGS-AMT.                           DC08C822
+01033      MOVE BILLING-WRITEOFF-AMT        OF I-BILLFILE-REC           DC08C822
+01034        TO   RBILL-WRITEOFF-AMT.                                   DC08C822
+01035      MOVE BILLING-BILL-TYPE-CD        OF I-BILLFILE-REC           DC08C822
+01036        TO   RBILL-BILL-TYPE-CD.                                   DC08C822
+01037      MOVE BILLING-BILL-DAY            OF I-BILLFILE-REC           DC08C822
+01038        TO   RBILL-BILL-DAY.                                       DC08C822
+01039      MOVE BILLING-NBR-3RD-PARTY-CALLS OF I-BILLFILE-REC           DC08C822
+01040        TO   RBILL-NBR-3RD-PARTY-CALLS.                            DC08C822
+01041      MOVE BILLING-DTRFD-WIRE-AMT      OF I-BILLFILE-REC           DC08C822
+01042        TO   RBILL-DTRFD-WIRE-AMT.                                 DC08C822
+01043      MOVE BILLING-TRFD-WIRE-AMT       OF I-BILLFILE-REC           DC08C822
+01044        TO   RBILL-TRFD-WIRE-AMT.                                  DC08C822
+01045 *********  END  NEW FIELDS 10/05/00 ************************      DC08C822
+01046      MOVE BILLING-TREATMENT-HIST      OF I-BILLFILE-REC           DC08C822
+01047        TO   RBILL-TREATMENT-HIST.                                 DC08C822
+01048      MOVE BILLING-DISHONORED-CHECK-HIST OF I-BILLFILE-REC         DC08C822
+01049        TO   RBILL-DISHONORED-CHECK-HIST.                          DC08C822
+01050 ********* START NEW FIELDS 11/12/02 W02-0101 ***************      DC08C822
+01051      MOVE ACCTBILL-BANKRUPTCY-IND    TO RBILL-BANKRUPTCY-IND.     DC08C822
+01052      MOVE ACCTBILL-CREDIT-CHALLENGED-IND                          DC08C822
+01053                                 TO RBILL-CREDIT-CHALLENGED-IND.   DC08C822
+01054      MOVE ACCTBILL-FRAUD-IND         TO RBILL-FRAUD-IND.          DC08C822
+01055      MOVE ACCTBILL-DENIAL-IND        TO RBILL-DENIAL-IND.         DC08C822
+01056      MOVE ACCTBILL-TOLL-DENIAL-IND   TO RBILL-TOLL-DENIAL-IND.    DC08C822
+01057      MOVE ACCTBILL-HOTLINED-IND      TO RBILL-HOTLINED-IND.       DC08C822
+01058      MOVE ACCTBILL-WARM-HOTLINED-IND TO RBILL-WARM-HOTLINED-IND.  DC08C822
+01059      MOVE ACCTBILL-UNPAID-900-IND    TO RBILL-UNPAID-900-IND.     DC08C822
+01060      MOVE ACCTBILL-URB-REMOVAL-IND   TO RBILL-URB-REMOVAL-IND.    DC08C822
+01061 *********  END  NEW FIELDS 11/12/02 W02-0101 ***************      DC08C822
+01062                                                                   DC08C822
+01063  1720-BILL-MOVE-RBILLIE-EXIT.     EXIT.                           DC08C822
+01064  EJECT                                                            DC08C822
+01065 ************************************************************      DC08C822
+01066 *                                                          *      DC08C822
+01067 *                     1810-BILL-WRITE-BBILLIE.             *      DC08C822
+01068 *                                                          *      DC08C822
+01069 * PURPOSE:   WRITE A RECORD TO THE BUSINESS FILE.          *      DC08C822
+01070 *                                                          *      DC08C822
+01071 * LOGIC:     WRITE THE PREPARED RECORD TO THE BUSINESS     *      DC08C822
+01072 *            FILE.  IF THERE IS AN ERROR, ABORT THE        *      DC08C822
+01073 *            PROGRAM.                                      *      DC08C822
+01074 *                                                          *      DC08C822
+01075 * CALLS:     9999-ABORT                                    *      DC08C822
+01076 *                                                          *      DC08C822
+01077 * CALLED BY: 1200-BILL-RECORD-PROCESS                      *      DC08C822
+01078 *                                                          *      DC08C822
+01079 ************************************************************      DC08C822
+01080                                                                   DC08C822
+01081  1810-BILL-WRITE-BBILLIE.                                         DC08C822
+01082                                                                   DC08C822
+01083      WRITE O-BBILLIE-REC.                                         DC08C822
+01084                                                                   DC08C822
+01085      IF WS-IND-STATUS-OK                                          DC08C822
+01086                                                                   DC08C822
+01087         ADD 1               TO  WS-CTR-WRITE-BBILLIE              DC08C822
+01088                                                                   DC08C822
+01089      ELSE                                                         DC08C822
+01090                                                                   DC08C822
+01091         MOVE WS-ERR-WRITE-BBILLIE                                 DC08C822
+01092                             TO  WS-ERR-MESSAGE4                   DC08C822
+01093         MOVE WS-IND-FILE-STATUS                                   DC08C822
+01094                             TO  WS-ERR-FILE-STATUS                DC08C822
+01095         PERFORM 9999-ABORT                                        DC08C822
+01096                                                                   DC08C822
+01097      END-IF.                                                      DC08C822
+01098                                                                   DC08C822
+01099  1810-BILL-WRITE-BBILLIE-EXIT.    EXIT.                           DC08C822
+01100  EJECT                                                            DC08C822
+01101 ************************************************************      DC08C822
+01102 *                                                          *      DC08C822
+01103 *                     1820-BILL-WRITE-RBILLIE.             *      DC08C822
+01104 *                                                          *      DC08C822
+01105 * PURPOSE:   WRITE A RECORD TO THE RESIDENTIAL FILE.       *      DC08C822
+01106 *                                                          *      DC08C822
+01107 * LOGIC:     WRITE THE PREPARED RECORD TO THE RESIDENTIAL  *      DC08C822
+01108 *            FILE.  IF THERE IS AN ERROR, ABORT THE        *      DC08C822
+01109 *            PROGRAM.                                      *      DC08C822
+01110 *                                                          *      DC08C822
+01111 * CALLS:     9999-ABORT                                    *      DC08C822
+01112 *                                                          *      DC08C822
+01113 * CALLED BY: 1200-BILL-RECORD-PROCESS                      *      DC08C822
+01114 *                                                          *      DC08C822
+01115 ************************************************************      DC08C822
+01116                                                                   DC08C822
+01117  1820-BILL-WRITE-RBILLIE.                                         DC08C822
+01118                                                                   DC08C822
+01119      WRITE O-RBILLIE-REC.                                         DC08C822
+01120                                                                   DC08C822
+01121      IF WS-IND-STATUS-OK                                          DC08C822
+01122                                                                   DC08C822
+01123         ADD 1               TO  WS-CTR-WRITE-RBILLIE              DC08C822
+01124                                                                   DC08C822
+01125      ELSE                                                         DC08C822
+01126                                                                   DC08C822
+01127         MOVE WS-ERR-WRITE-RBILLIE                                 DC08C822
+01128                             TO  WS-ERR-MESSAGE4                   DC08C822
+01129         MOVE WS-IND-FILE-STATUS                                   DC08C822
+01130                             TO  WS-ERR-FILE-STATUS                DC08C822
+01131         PERFORM 9999-ABORT                                        DC08C822
+01132                                                                   DC08C822
+01133      END-IF.                                                      DC08C822
+01134                                                                   DC08C822
+01135  1820-BILL-WRITE-RBILLIE-EXIT.    EXIT.                           DC08C822
+01136  EJECT                                                            DC08C822
+01137 ************************************************************      DC08C822
+01138 *                                                          *      DC08C822
+01139 *                     1830-BILL-WRITE-RECIRC.              *      DC08C822
+01140 *                                                          *      DC08C822
+01141 * PURPOSE:   WRITE A RECORD TO THE RECIRCULATE FILE.       *      DC08C822
+01142 *                                                          *      DC08C822
+01143 * LOGIC:     THE BILLING DATE IS COMPARED TO THE CUTOFF    *      DC08C822
+01144 *            DATE WHICH IS 6 MONTHS BEFORE THE RUN DATE.   *      DC08C822
+01145 *            IF THE BILL DATE IS LESS, IT MEANS THAT       *      DC08C822
+01146 *            THE RECORD HAS BEEN ON THE RECIRC FILE FOR    *      DC08C822
+01147 *            AT LEAST 6 MONTHS, NO ACCOUNT RECORD HAS BEEN *      DC08C822
+01148 *            FOUND FOR IT, AND IT WILL BE DELETED.         *      DC08C822
+01149 *                                                          *      DC08C822
+01150 *            MOVE THE INPUT BILLING FILE TO THE RECIRC     *      DC08C822
+01151 *            FILE AND WRITE THE RECORD.                    *      DC08C822
+01152 *            IF THERE IS AN ERROR, ABORT THE JOB.          *      DC08C822
+01153 *                                                          *      DC08C822
+01154 * CALLS:     9999-ABORT                                    *      DC08C822
+01155 *                                                          *      DC08C822
+01156 * CALLED BY: 1200-BILL-RECORD-PROCESS                      *      DC08C822
+01157 *                                                          *      DC08C822
+01158 ************************************************************      DC08C822
+01159                                                                   DC08C822
+01160  1830-BILL-WRITE-RECIRC.                                          DC08C822
+01161                                                                   DC08C822
+01162      IF BILLING-BILL-DATE OF I-BILLFILE-REC                       DC08C822
+01163         LESS WS-CUT-OFF-DATE                                      DC08C822
+01164            ADD 1                      TO WS-CTR-RECORDS-DELETED   DC08C822
+01165                                                                   DC08C822
+01166      ELSE                                                         DC08C822
+01167         MOVE I-BILLFILE-REC           TO O-RECIRC-REC             DC08C822
+01168         WRITE O-RECIRC-REC                                        DC08C822
+01169                                                                   DC08C822
+01170         IF WS-IND-STATUS-OK                                       DC08C822
+01171                                                                   DC08C822
+01172            ADD 1               TO  WS-CTR-WRITE-RECIRC            DC08C822
+01173                                                                   DC08C822
+01174         ELSE                                                      DC08C822
+01175                                                                   DC08C822
+01176            MOVE WS-ERR-WRITE-RECIRC                               DC08C822
+01177                             TO  WS-ERR-MESSAGE4                   DC08C822
+01178            MOVE WS-IND-FILE-STATUS                                DC08C822
+01179                             TO  WS-ERR-FILE-STATUS                DC08C822
+01180            PERFORM 9999-ABORT                                     DC08C822
+01181                                                                   DC08C822
+01182         END-IF                                                    DC08C822
+01183      END-IF.                                                      DC08C822
+01184                                                                   DC08C822
+01185  1830-BILL-WRITE-RECIRC-EXIT.     EXIT.                           DC08C822
+01186  EJECT                                                            DC08C822
+01187 ************************************************************      DC08C822
+01188 *                                                          *      DC08C822
+01189 *                     2000-BILL-CREATE-DUMMY.              *      DC08C822
+01190 *                                                          *      DC08C822
+01191 * PURPOSE:   CREATE A DUMMY RECORD ON THE CORRECT OUTPUT   *      DC08C822
+01192 *            FILE.                                         *      DC08C822
+01193 *                                                          *      DC08C822
+01194 * LOGIC:     MOVE THE ACCOUNT NUMBER AND THE CONNECT DATE  *      DC08C822
+01195 *            TO THE APPROPRIATE RECORD AND THEN WRITE THE  *      DC08C822
+01196 *            RECORD BY CALLING A SUBROUTINE.               *      DC08C822
+01197 *                                                          *      DC08C822
+01198 * CALLS:     1810-BILL-WRITE-BBILLIE                       *      DC08C822
+01199 *            1820-BILL-WRITE-RBILLIE                       *      DC08C822
+01200 *            9999-ABORT                                    *      DC08C822
+01201 *                                                          *      DC08C822
+01202 * CALLED BY: 1200-BILL-RECORD-PROCESS                      *      DC08C822
+01203 *                                                          *      DC08C822
+01204 ************************************************************      DC08C822
+01205                                                                   DC08C822
+01206  2000-BILL-CREATE-DUMMY.                                          DC08C822
+01207                                                                   DC08C822
+01208      IF ACCTBILL-BUS-CD                                           DC08C822
+01209                                                                   DC08C822
+01210         ADD 1                         TO WS-CTR-DUMMY-BBILLIE     DC08C822
+01211         INITIALIZE O-BBILLIE-REC                                  DC08C822
+01212         MOVE ACCTBILL-KEYGRP          OF I-ACCTBILL-REC           DC08C822
+01213           TO   BBILL-KEYGRP                                       DC08C822
+01214         MOVE ACCTBILL-EXTRACT-DATE    OF I-ACCTBILL-REC           DC08C822
+01215           TO   BBILL-EXTRACT-DATE                                 DC08C822
+01216         MOVE ACCTBILL-ACCT-STATUS     OF I-ACCTBILL-REC           DC08C822
+01217           TO   BBILL-ACCT-STATUS                                  DC08C822
+01218         MOVE ACCTBILL-CPNI-RESTRIC-IND OF I-ACCTBILL-REC          DC08C822
+01219           TO   BBILL-CPNI-RESTRIC-IND                             DC08C822
+01220         MOVE ACCTBILL-PUB-TYPE-CD     OF I-ACCTBILL-REC           DC08C822
+01221           TO   BBILL-PUB-TYPE-CD                                  DC08C822
+01222         MOVE ACCTBILL-RAO             OF I-ACCTBILL-REC           DC08C822
+01223           TO   BBILL-RAO                                          DC08C822
+01224         MOVE ACCTBILL-NPA             OF I-ACCTBILL-REC           DC08C822
+01225           TO   BBILL-ACCT-NPA                                     DC08C822
+01226         MOVE ACCTBILL-NXX             OF I-ACCTBILL-REC           DC08C822
+01227           TO   BBILL-ACCT-NXX                                     DC08C822
+01228         MOVE ACCTBILL-NPA-STATE-CD    OF I-ACCTBILL-REC           DC08C822
+01229           TO   BBILL-NPA-STATE-CD                                 DC08C822
+01230         MOVE ACCTBILL-BUS-UNIT-IND    OF I-ACCTBILL-REC           DC08C822
+01231           TO   BBILL-BUS-UNIT-IND                                 DC08C822
+01232         MOVE ACCTBILL-ACCT-TYPE-CD    OF I-ACCTBILL-REC           DC08C822
+01233           TO   BBILL-ACCT-TYPE-CD                                 DC08C822
+01234         MOVE '?'                                                  DC08C822
+01235           TO   BBILL-BILL-STATUS-CD                               DC08C822
+01236 *********************WR-256 BEGIN 09/17/07**********************  DC08C822
+01237      MOVE ACCTBILL-QUERY-IND          OF I-ACCTBILL-REC           DC08C822
+01238        TO   BBILL-QUERY-IND                                       DC08C822
+01239      MOVE ACCTBILL-PDV-IND            OF I-ACCTBILL-REC           DC08C822
+01240        TO   BBILL-PDV-IND                                         DC08C822
+01241      MOVE ACCTBILL-QUERY-COUNTER      OF I-ACCTBILL-REC           DC08C822
+01242        TO   BBILL-QUERY-COUNTER                                   DC08C822
+01243 *********************WR-256 END   09/17/07**********************  DC08C822
+01244         PERFORM 1810-BILL-WRITE-BBILLIE                           DC08C822
+01245            THRU 1810-BILL-WRITE-BBILLIE-EXIT                      DC08C822
+01246                                                                   DC08C822
+01247      ELSE                                                         DC08C822
+01248                                                                   DC08C822
+01249         ADD 1                         TO WS-CTR-DUMMY-RBILLIE     DC08C822
+01250         INITIALIZE O-RBILLIE-REC                                  DC08C822
+01251         MOVE ACCTBILL-KEYGRP          OF I-ACCTBILL-REC           DC08C822
+01252           TO   RBILL-KEYGRP                                       DC08C822
+01253         MOVE ACCTBILL-EXTRACT-DATE    OF I-ACCTBILL-REC           DC08C822
+01254           TO   RBILL-EXTRACT-DATE                                 DC08C822
+01255         MOVE ACCTBILL-ACCT-STATUS     OF I-ACCTBILL-REC           DC08C822
+01256           TO   RBILL-ACCT-STATUS                                  DC08C822
+01257         MOVE ACCTBILL-SUPPRESSION-CD  OF I-ACCTBILL-REC           DC08C822
+01258           TO   RBILL-SUPPRESSION-CD                               DC08C822
+01259         MOVE ACCTBILL-CPNI-RESTRIC-IND OF I-ACCTBILL-REC          DC08C822
+01260           TO   RBILL-CPNI-RESTRIC-IND                             DC08C822
+01261         MOVE ACCTBILL-PUB-TYPE-CD     OF I-ACCTBILL-REC           DC08C822
+01262           TO   RBILL-PUB-TYPE-CD                                  DC08C822
+01263         MOVE ACCTBILL-RAO             OF I-ACCTBILL-REC           DC08C822
+01264           TO   RBILL-RAO                                          DC08C822
+01265         MOVE ACCTBILL-NPA             OF I-ACCTBILL-REC           DC08C822
+01266           TO   RBILL-ACCT-NPA                                     DC08C822
+01267         MOVE ACCTBILL-NXX             OF I-ACCTBILL-REC           DC08C822
+01268           TO   RBILL-ACCT-NXX                                     DC08C822
+01269         MOVE ACCTBILL-NPA-STATE-CD    OF I-ACCTBILL-REC           DC08C822
+01270           TO   RBILL-NPA-STATE-CD                                 DC08C822
+01271         MOVE ACCTBILL-ACCT-TYPE-CD    OF I-ACCTBILL-REC           DC08C822
+01272           TO   RBILL-ACCT-TYPE-CD                                 DC08C822
+01273         MOVE '?'                                                  DC08C822
+01274           TO   RBILL-BILL-STATUS-CD                               DC08C822
+01275 *********************WR-256 BEGIN 09/17/07**********************  DC08C822
+01276      MOVE ACCTBILL-QUERY-IND          OF I-ACCTBILL-REC           DC08C822
+01277        TO   RBILL-QUERY-IND                                       DC08C822
+01278      MOVE ACCTBILL-PDV-IND            OF I-ACCTBILL-REC           DC08C822
+01279        TO   RBILL-PDV-IND                                         DC08C822
+01280      MOVE ACCTBILL-QUERY-COUNTER      OF I-ACCTBILL-REC           DC08C822
+01281        TO   RBILL-QUERY-COUNTER                                   DC08C822
+01282 *********************WR-256 END   09/17/07**********************  DC08C822
+01283 ********* START NEW FIELDS 11/12/02 W02-0101 ***************      DC08C822
+01284      MOVE ACCTBILL-BANKRUPTCY-IND    TO RBILL-BANKRUPTCY-IND      DC08C822
+01285      MOVE ACCTBILL-CREDIT-CHALLENGED-IND                          DC08C822
+01286                                 TO RBILL-CREDIT-CHALLENGED-IND    DC08C822
+01287      MOVE ACCTBILL-FRAUD-IND         TO RBILL-FRAUD-IND           DC08C822
+01288      MOVE ACCTBILL-DENIAL-IND        TO RBILL-DENIAL-IND          DC08C822
+01289      MOVE ACCTBILL-TOLL-DENIAL-IND   TO RBILL-TOLL-DENIAL-IND     DC08C822
+01290      MOVE ACCTBILL-HOTLINED-IND      TO RBILL-HOTLINED-IND        DC08C822
+01291      MOVE ACCTBILL-WARM-HOTLINED-IND TO RBILL-WARM-HOTLINED-IND   DC08C822
+01292      MOVE ACCTBILL-UNPAID-900-IND    TO RBILL-UNPAID-900-IND      DC08C822
+01293      MOVE ACCTBILL-URB-REMOVAL-IND   TO RBILL-URB-REMOVAL-IND     DC08C822
+01294 *********  END  NEW FIELDS 11/12/02 W02-0101 ***************      DC08C822
+01295         PERFORM 1820-BILL-WRITE-RBILLIE                           DC08C822
+01296            THRU 1820-BILL-WRITE-RBILLIE-EXIT                      DC08C822
+01297                                                                   DC08C822
+01298      END-IF.                                                      DC08C822
+01299                                                                   DC08C822
+01300  2000-BILL-CREATE-DUMMY-EXIT.     EXIT.                           DC08C822
+01301  EJECT                                                            DC08C822
+01302 ************************************************************      DC08C822
+01303 *                                                          *      DC08C822
+01304 *                     9999-ABORT.                          *      DC08C822
+01305 *                                                          *      DC08C822
+01306 * PURPOSE:   ABORT THE PROGRAM WITH AN ERROR MESSAGE.      *      DC08C822
+01307 *                                                          *      DC08C822
+01308 * LOGIC:     DISPLAY ERROR MESSAGES PREPARED BY THE        *      DC08C822
+01309 *            CALLING ROUTINE.  THEN STOP THE PROGRAM.      *      DC08C822
+01310 *                                                          *      DC08C822
+01311 * CALLS:     NONE.                                         *      DC08C822
+01312 *                                                          *      DC08C822
+01313 * CALLED BY: 1110-BILL-READ-BILLFILE                       *      DC08C822
+01314 *            1120-BILL-READ-ACCTBILL                       *      DC08C822
+01315 *            1810-BILL-WRITE-BBILLIE                       *      DC08C822
+01316 *            1820-BILL-WRITE-RBILLIE                       *      DC08C822
+01317 *                                                          *      DC08C822
+01318 ************************************************************      DC08C822
+01319                                                                   DC08C822
+01320  9999-ABORT.                                                      DC08C822
+01321                                                                   DC08C822
+01322      COPY DC08CPD9.                                               DC08C822
+01323 **************  END   OF PROGRAM DC08C822    ******************** DC08C822

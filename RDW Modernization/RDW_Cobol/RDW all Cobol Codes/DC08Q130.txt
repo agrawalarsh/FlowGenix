@@ -1,0 +1,1370 @@
+                                                                        04/21/09
+                                                                        DC08Q130
+                                                                           LV044
+00001  IDENTIFICATION DIVISION.                                         04/21/09
+00002  PROGRAM-ID.    DC08Q130.                                         DC08Q130
+00003  AUTHOR.        ALAN WEAVER.                                         LV044
+00004  INSTALLATION.  AT&T.                                             DC08Q130
+00005  DATE-WRITTEN.  JUL 2008.                                         DC08Q130
+00006  DATE-COMPILED.                                                   DC08Q130
+00007                                                                   DC08Q130
+00008 ********************* N O T I C E ********************************DC08Q130
+00009 *     NOT FOR DISCLOSURE OUTSIDE THE AT&T COMPANIES              *DC08Q130
+00010 *     EXCEPT UNDER WRITTEN AGREEMENT                             *DC08Q130
+00011 ******************************************************************DC08Q130
+00012 *     I C O R E  P R O C E S S I N G                             *DC08Q130
+00013 ******************************************************************DC08Q130
+00014 * OBJECTIVES:  THIS PROGRAM READS BDT DATA FROM THE CABS &       *DC08Q130
+00015 *              TAPESTRY FILES.  IT CREATES LOAD READY OUTPUT     *DC08Q130
+00016 *              FILES TO BE TRANSMITTED TO ST.LOUIS MAINFRAME.    *DC08Q130
+00017 * INPUT:       BDT DATA (CABS OR TAPESTRY BDT FILE)              *DC08Q130
+00018 *              CYCLE CONTROL FILE(0 GENERATION)                  *DC08Q130
+00019 *              TAPESTRY CYCLE NUMBER FILE(0 GENERATION)          *DC08Q130
+00020 *              CYCLE MASTER FILE(0 GENERATION)                   *DC08Q130
+00021 * OUTPUT:      ACCESS BILL FILE                                  *DC08Q130
+00022 *              ACCESS NAME & ADDRESS FILE                        *DC08Q130
+00023 *              ACCESS GROUP IDENTIFIER FILE                      *DC08Q130
+00024 *              ACCBILL DUMMY TRAILER FILE                        *DC08Q130
+00025 *              ACCBNA DUMMY TRAILER FILE                         *DC08Q130
+00026 *              GRPIDENT DUMMY TRAILER FILE                       *DC08Q130
+00027 *              CYCLE CONTROL FILE(+1 GENERATION)                 *DC08Q130
+00028 ******************************************************************DC08Q130
+00029 * CHANGES:                                                       *DC08Q130
+00030 * 07/2008 ARW  INITIAL VERSION                                   *DC08Q130
+00031 * 08/2008 KD   CHANGES TO POPULATE ACCBILL-JULIAN-BILL-DT AND    *DC08Q130
+00032 *              ACCBNA-JULIAN-BILL-DT WITH THE BILL DATE INSTEAD  *DC08Q130
+00033 *              OF CYCLE DATE.                                    *DC08Q130
+00034 * 09/2008 MP   CHANGES TO USE THE CYCLE DATE FOUND ON THE CRIS   *DC08Q130
+00035 *              AND CABS CYCLE MASTER FILES.                      *DC08Q130
+00036 * 03/2009 MW   CODE AROUND ERRORS ENCOUNTERED WHEN SN01ADT DATE  *DC08Q130
+00037 *              SUBROUTINE IS CALLED IN NON-LEAP YEARS TO VALIDATE*DC08Q130
+00038 *              CRIS BILL PERIOD 02/29 & FORCE IT TO 03/01.       *DC08Q130
+00039 * 04/2009 KA   CHANGES TO SEND THE LOAD FILE AND ITS TRAILER FILE*DC08Q130
+00040 *              TO THE SOURCE AT THE SINGLE EXECUTION OF PROC     *DC08Q130
+00041 *              DC08Q13C                                          *DC08Q130
+00042 ******************************************************************DC08Q130
+00043                                                                   DC08Q130
+00044  ENVIRONMENT DIVISION.                                            DC08Q130
+00045  CONFIGURATION SECTION.                                           DC08Q130
+00046  OBJECT-COMPUTER. IBM-370.                                        DC08Q130
+00047  INPUT-OUTPUT SECTION.                                            DC08Q130
+00048  FILE-CONTROL.                                                    DC08Q130
+00049      SELECT I-BDT-FILE                ASSIGN TO  INFILE1.         DC08Q130
+00050      SELECT I-CYCLE-FILE              ASSIGN TO  INFILE2.         DC08Q130
+00051      SELECT I-CYC-NUM-FILE            ASSIGN TO  INFILE3.         DC08Q130
+00052      SELECT I-CYCLE-MASTER            ASSIGN TO  INFILE4.         DC08Q130
+00053      SELECT O-ACCBILL-FILE            ASSIGN TO  OUTBILL.         DC08Q130
+00054      SELECT O-ACCBNA-FILE             ASSIGN TO  OUTBNA.          DC08Q130
+00055      SELECT O-GRPIDENT-FILE           ASSIGN TO  OUTGROUP.        DC08Q130
+00056      SELECT O-ACCBILL-DUMMY-TRL-FILE  ASSIGN TO  OUTDMYBI.        DC08Q130
+00057      SELECT O-ACCBNA-DUMMY-TRL-FILE   ASSIGN TO  OUTDMYBN.        DC08Q130
+00058      SELECT O-GRPIDENT-DUMMY-TRL-FILE ASSIGN TO  OUTDMYGR.        DC08Q130
+00059      SELECT O-CYCLE-FILE              ASSIGN TO  OUTCYCL.         DC08Q130
+00060      SELECT O-IC-CD-PARM              ASSIGN TO  ICCD.            DC08Q130
+00061                                                                   DC08Q130
+00062  EJECT                                                            DC08Q130
+00063  DATA DIVISION.                                                   DC08Q130
+00064  FILE SECTION.                                                    DC08Q130
+00065                                                                   DC08Q130
+00066 ***************                                                   DC08Q130
+00067 * INPUT FILES *                                                   DC08Q130
+00068 ***************                                                   DC08Q130
+00069                                                                   DC08Q130
+00070 *BDT                                                              DC08Q130
+00071  FD  I-BDT-FILE                                                   DC08Q130
+00072      LABEL RECORDS ARE STANDARD                                   DC08Q130
+00073      RECORDING MODE F                                             DC08Q130
+00074      DATA RECORD IS I-BDT-REC.                                    DC08Q130
+00075                                                                   DC08Q130
+00076  01  I-BDT-REC.                                                   DC08Q130
+00077      05  I-BDT-REC-05             PIC X(225).                     DC08Q130
+00078                                                                   DC08Q130
+00079  01  BDT-HDR-TRL.                                                 DC08Q130
+00080      05  REC-TYPE-OSPREFIX        PIC X(3).                       DC08Q130
+00081      05  FILLER                   PIC X(13).                      DC08Q130
+00082      05  BILLING-SOURCE           PIC X(3).                       DC08Q130
+00083      05  FILLER                   PIC X(31).                      DC08Q130
+00084      05  THIS-BP1-IRN000-YMD.                                     DC08Q130
+00085          10  THIS-BP1-CC-IRN000   PIC  X(2).                      DC08Q130
+00086          10  THIS-BP1-YY-IRN000   PIC  X(2).                      DC08Q130
+00087          10  THIS-BP1-MM-IRN000   PIC  X(2).                      DC08Q130
+00088          10  THIS-BP1-DD-IRN000   PIC  X(2).                      DC08Q130
+00089      05  FILLER                   PIC X(24).                      DC08Q130
+00090      05  CURR-DATE-IRN000-YMD     PIC X(8).                       DC08Q130
+00091      05  FILLER                   PIC X(20).                      DC08Q130
+00092      05  CYCLE-NUM-IRN000         PIC 9(4).                       DC08Q130
+00093      05  FILLER                   PIC X(111).                     DC08Q130
+00094                                                                   DC08Q130
+00095  01  BDT-RECORD.                                                  DC08Q130
+00096      05  REC-TYPE                 PIC X(6).                       DC08Q130
+00097      05  SUFFIX                   PIC X(2).                       DC08Q130
+00098      05  SUFFIX-REC-IND           PIC X(1).                       DC08Q130
+00099      05  ACNA                     PIC X(5).                       DC08Q130
+00100      05  BILL-DATE                PIC X(8).                       DC08Q130
+00101      05  BILLING-NUM              PIC X(10).                      DC08Q130
+00102      05  CUST-CD                  PIC X(3).                       DC08Q130
+00103      05  FILLER                   PIC X(190).                     DC08Q130
+00104                                                                   DC08Q130
+00105  01  BDT-100101.                                                  DC08Q130
+00106      COPY MP07PBH.                                                DC08Q130
+00107                                                                   DC08Q130
+00108  01  BDT-10050501.                                                DC08Q130
+00109      COPY MP07PBG.                                                DC08Q130
+00110                                                                   DC08Q130
+00111  01  BDT-100510.                                                  DC08Q130
+00112      COPY MP07PQK.                                                DC08Q130
+00113                                                                   DC08Q130
+00114  01  BDT-100512.                                                  DC08Q130
+00115      COPY MP07PQD.                                                DC08Q130
+00116                                                                   DC08Q130
+00117  01  BDT-100513.                                                  DC08Q130
+00118      COPY MP07PQE.                                                DC08Q130
+00119                                                                   DC08Q130
+00120  01  BDT-10051301.                                                DC08Q130
+00121      COPY MP07PQE1.                                               DC08Q130
+00122                                                                   DC08Q130
+00123  01  BDT-400505.                                                  DC08Q130
+00124      COPY MP07PRA.                                                DC08Q130
+00125                                                                   DC08Q130
+00126  EJECT                                                            DC08Q130
+00127 *CYCLE CONTROL FILE                                               DC08Q130
+00128  FD  I-CYCLE-FILE                                                 DC08Q130
+00129      LABEL RECORDS ARE STANDARD                                   DC08Q130
+00130      RECORDING MODE F                                             DC08Q130
+00131      DATA RECORD IS I-CYCLE-REC.                                  DC08Q130
+00132                                                                   DC08Q130
+00133  01  I-CYCLE-REC.                                                 DC08Q130
+00134      05  I-PREV-CYCLE-NUM         PIC 9(04).                      DC08Q130
+00135                                                                   DC08Q130
+00136 *CYCLE NUMBER FILE                                                DC08Q130
+00137  FD  I-CYC-NUM-FILE                                               DC08Q130
+00138      LABEL RECORDS ARE STANDARD                                   DC08Q130
+00139      RECORDING MODE F                                             DC08Q130
+00140      DATA RECORD IS I-CYC-NUM-REC.                                DC08Q130
+00141                                                                   DC08Q130
+00142  01  I-CYC-NUM-REC.                                               DC08Q130
+00143      05  I-CYC-NUM                PIC 9(04).                      DC08Q130
+00144      05  FILLER                   PIC X(01).                      DC08Q130
+00145      05  I-CYC-TYPE               PIC X(01).                      DC08Q130
+00146                                                                   DC08Q130
+00147 *CYCLE MASTER FILE                                                DC08Q130
+00148  FD  I-CYCLE-MASTER                                               DC08Q130
+00149      LABEL RECORDS ARE STANDARD                                   DC08Q130
+00150      RECORDING F                                                  DC08Q130
+00151      BLOCK CONTAINS 0 CHARACTERS.                                 DC08Q130
+00152  01  IN-CYCLE-MASTER.                                             DC08Q130
+00153      05  FILLER                   PIC X(2).                       DC08Q130
+00154      05  CYCLE-MASTER-CYCLE       PIC X(4).                       DC08Q130
+00155      05  FILLER                   PIC X(65).                      DC08Q130
+00156      05  CYCLE-MASTER-MM          PIC X(2).                       DC08Q130
+00157      05  FILLER                   PIC X(1).                       DC08Q130
+00158      05  CYCLE-MASTER-DD          PIC X(2).                       DC08Q130
+00159      05  FILLER                   PIC X(1).                       DC08Q130
+00160      05  CYCLE-MASTER-YY          PIC X(2).                       DC08Q130
+00161      05  FILLER                   PIC X(1).                       DC08Q130
+00162  EJECT                                                            DC08Q130
+00163 ****************                                                  DC08Q130
+00164 * OUTPUT FILES *                                                  DC08Q130
+00165 ****************                                                  DC08Q130
+00166                                                                   DC08Q130
+00167 *ACCESS BILL LOAD READY FILE                                      DC08Q130
+00168  FD  O-ACCBILL-FILE                                               DC08Q130
+00169      RECORDING MODE F                                             DC08Q130
+00170      RECORD CONTAINS 302 CHARACTERS                               DC08Q130
+00171      BLOCK CONTAINS 0 RECORDS                                     DC08Q130
+00172      LABEL RECORDS ARE STANDARD                                   DC08Q130
+00173      DATA RECORD IS O-ACCBILL-RECORD.                             DC08Q130
+00174                                                                   DC08Q130
+00175  01  O-ACCBILL-RECORD.                                            DC08Q130
+00176      COPY DC08Q130.                                               DC08Q130
+00177                                                                   DC08Q130
+00178 *ACCESS NAME & ADDRESS LOAD READY FILE                            DC08Q130
+00179  FD  O-ACCBNA-FILE                                                DC08Q130
+00180      RECORDING MODE F                                             DC08Q130
+00181      RECORD CONTAINS 297 CHARACTERS                               DC08Q130
+00182      BLOCK CONTAINS 0 RECORDS                                     DC08Q130
+00183      LABEL RECORDS ARE STANDARD                                   DC08Q130
+00184      DATA RECORD IS O-ACCBNA-RECORD.                              DC08Q130
+00185                                                                   DC08Q130
+00186  01  O-ACCBNA-RECORD.                                             DC08Q130
+00187      COPY DC08Q131.                                               DC08Q130
+00188                                                                   DC08Q130
+00189 *ACCOUNT GROUP IDENTIFIER LOAD READY FILE                         DC08Q130
+00190  FD  O-GRPIDENT-FILE                                              DC08Q130
+00191      RECORDING MODE F                                             DC08Q130
+00192      RECORD CONTAINS 80 CHARACTERS                                DC08Q130
+00193      BLOCK CONTAINS 0 RECORDS                                     DC08Q130
+00194      LABEL RECORDS ARE STANDARD                                   DC08Q130
+00195      DATA RECORD IS O-GRPIDENT-RECORD.                            DC08Q130
+00196                                                                   DC08Q130
+00197  01  O-GRPIDENT-RECORD.                                           DC08Q130
+00198      COPY DC08Q132.                                               DC08Q130
+00199                                                                   DC08Q130
+00200 *ACCESS BILL DUMMY TRAILER FILE                                   DC08Q130
+00201  FD  O-ACCBILL-DUMMY-TRL-FILE                                     DC08Q130
+00202      RECORDING MODE F                                             DC08Q130
+00203      RECORD CONTAINS 29 CHARACTERS                                DC08Q130
+00204      BLOCK CONTAINS 0 RECORDS                                     DC08Q130
+00205      LABEL RECORDS ARE STANDARD                                   DC08Q130
+00206      DATA RECORD IS O-ACCBILL-DUMMY-TRL-RECORD.                   DC08Q130
+00207                                                                   DC08Q130
+00208  01  O-ACCBILL-DUMMY-TRL-RECORD.                                  DC08Q130
+00209      COPY DC08Q133 REPLACING =='XXXX'== BY ==BIL-==.              DC08Q130
+00210                                                                   DC08Q130
+00211 *ACCESS NAME & ADDRESS DUMMY TRAILER FILE                         DC08Q130
+00212  FD  O-ACCBNA-DUMMY-TRL-FILE                                      DC08Q130
+00213      RECORDING MODE F                                             DC08Q130
+00214      RECORD CONTAINS 29 CHARACTERS                                DC08Q130
+00215      BLOCK CONTAINS 0 RECORDS                                     DC08Q130
+00216      LABEL RECORDS ARE STANDARD                                   DC08Q130
+00217      DATA RECORD IS O-ACCBNA-DUMMY-TRL-RECORD.                    DC08Q130
+00218                                                                   DC08Q130
+00219  01  O-ACCBNA-DUMMY-TRL-RECORD.                                   DC08Q130
+00220      COPY DC08Q133 REPLACING =='XXXX'== BY ==BNA-==.              DC08Q130
+00221                                                                   DC08Q130
+00222 *ACCOUNT GROUP IDENTIFIER DUMMY TRAILER FILE                      DC08Q130
+00223  FD  O-GRPIDENT-DUMMY-TRL-FILE                                    DC08Q130
+00224      RECORDING MODE F                                             DC08Q130
+00225      RECORD CONTAINS 29 CHARACTERS                                DC08Q130
+00226      BLOCK CONTAINS 0 RECORDS                                     DC08Q130
+00227      LABEL RECORDS ARE STANDARD                                   DC08Q130
+00228      DATA RECORD IS O-GRPIDENT-DUMMY-TRL-RECORD.                  DC08Q130
+00229                                                                   DC08Q130
+00230  01  O-GRPIDENT-DUMMY-TRL-RECORD.                                 DC08Q130
+00231      COPY DC08Q133 REPLACING =='XXXX'== BY ==GRP-==.              DC08Q130
+00232                                                                   DC08Q130
+00233 *CYCLE CONTROL FILE                                               DC08Q130
+00234  FD  O-CYCLE-FILE                                                 DC08Q130
+00235      LABEL RECORDS ARE STANDARD                                   DC08Q130
+00236      RECORDING MODE F                                             DC08Q130
+00237      DATA RECORD IS O-CYCLE-REC.                                  DC08Q130
+00238                                                                   DC08Q130
+00239  01  O-CYCLE-REC.                                                 DC08Q130
+00240      05  O-CYCLE-NUM              PIC X(04).                      DC08Q130
+00241                                                                   DC08Q130
+00242  FD  O-IC-CD-PARM                                                 DC08Q130
+00243      LABEL RECORDS ARE STANDARD                                   DC08Q130
+00244      RECORDING MODE F                                             DC08Q130
+00245      BLOCK CONTAINS 0 CHARACTERS                                  DC08Q130
+00246      DATA RECORD IS OUT-IC-CD-REC.                                DC08Q130
+00247                                                                   DC08Q130
+00248  01  OUT-IC-CD-REC       PIC X(80).                               DC08Q130
+00249                                                                   DC08Q130
+00250  EJECT                                                            DC08Q130
+00251  WORKING-STORAGE SECTION.                                         DC08Q130
+00252                                                                   DC08Q130
+00253  01  FILLER                              PIC X(27) VALUE          DC08Q130
+00254             'WORKING STORAGE STARTS HERE'.                        DC08Q130
+00255                                                                   DC08Q130
+00256 **************************************************************    DC08Q130
+00257 ***                   INDICATORS                           ***    DC08Q130
+00258 **************************************************************    DC08Q130
+00259                                                                   DC08Q130
+00260  01  WS010-BDT-EOF-IND                   PIC X(1)  VALUE 'N'.     DC08Q130
+00261      88  WS010-BDT-EOF                             VALUE 'Y'.     DC08Q130
+00262  01  WS010-CYCLE-FILE-EOF-IND            PIC X(1)  VALUE 'N'.     DC08Q130
+00263      88  WS010-CYCLE-FILE-EOF                      VALUE 'Y'.     DC08Q130
+00264  01  WS010-CYC-NUM-FILE-EOF-IND          PIC X(1)  VALUE 'N'.     DC08Q130
+00265      88  WS010-CYC-NUM-FILE-EOF                    VALUE 'Y'.     DC08Q130
+00266  01  WS010-LAG-CYCLE-IND                 PIC X(1)  VALUE 'N'.     DC08Q130
+00267      88  WS010-LAG-CYCLE                           VALUE 'Y'.     DC08Q130
+00268  01  WS010-HDR-WRITTEN-IND               PIC X(1)  VALUE 'N'.     DC08Q130
+00269      88  WS010-HDR-WRITTEN                         VALUE 'Y'.     DC08Q130
+00270  01  WS010-FIRST-100101-IND              PIC X(1)  VALUE 'Y'.     DC08Q130
+00271      88  WS010-FIRST-100101-REC                    VALUE 'Y'.     DC08Q130
+00272  01  WS010-CYCLE-MASTER-EOF-IND          PIC X(1)  VALUE 'N'.     DC08Q130
+00273      88  WS010-CYCLE-MASTER-EOF                    VALUE 'Y'.     DC08Q130
+00274                                                                   DC08Q130
+00275 **************************************************************    DC08Q130
+00276 ***                      CONSTANTS                         ***    DC08Q130
+00277 **************************************************************    DC08Q130
+00278                                                                   DC08Q130
+00279  01  WS015-ONE                    PIC 9(9)  VALUE 000000001.      DC08Q130
+00280  01  WS015-YES                    PIC X(1)  VALUE 'Y'.            DC08Q130
+00281  01  WS015-NO                     PIC X(1)  VALUE 'N'.            DC08Q130
+00282                                                                   DC08Q130
+00283 **************************************************************    DC08Q130
+00284 ***                       COUNTERS                         ***    DC08Q130
+00285 **************************************************************    DC08Q130
+00286                                                                   DC08Q130
+00287  01  WS-BDT-HDR-RECS-PROCESSED       PIC 9(9)  VALUE 0 COMP.      DC08Q130
+00288  01  WS-BDT-100101-RECS-PROCESSED    PIC 9(9)  VALUE 0 COMP.      DC08Q130
+00289  01  WS-BDT-10050501-RECS-PROCESSED  PIC 9(9)  VALUE 0 COMP.      DC08Q130
+00290  01  WS-BDT-100510-RECS-PROCESSED    PIC 9(9)  VALUE 0 COMP.      DC08Q130
+00291  01  WS-BDT-100512-RECS-PROCESSED    PIC 9(9)  VALUE 0 COMP.      DC08Q130
+00292  01  WS-BDT-100513-RECS-PROCESSED    PIC 9(9)  VALUE 0 COMP.      DC08Q130
+00293  01  WS-BDT-10051301-RECS-PROCESSED  PIC 9(9)  VALUE 0 COMP.      DC08Q130
+00294  01  WS-BDT-400505-RECS-PROCESSED    PIC 9(9)  VALUE 0 COMP.      DC08Q130
+00295  01  WS-ACCESS-BILL-REC-COUNT        PIC 9(9)  VALUE 0 COMP.      DC08Q130
+00296  01  WS-NAME-ADDR-REC-COUNT          PIC 9(9)  VALUE 0 COMP.      DC08Q130
+00297  01  WS-GRP-IDENT-REC-COUNT          PIC 9(9)  VALUE 0 COMP.      DC08Q130
+00298  01  WS-ACCESS-BILL-TRLR-COUNT       PIC 9(9)  VALUE 0 COMP.      DC08Q130
+00299  01  WS-NAME-ADDR-TRLR-COUNT         PIC 9(9)  VALUE 0 COMP.      DC08Q130
+00300  01  WS-GRP-IDENT-TRLR-COUNT         PIC 9(9)  VALUE 0 COMP.      DC08Q130
+00301                                                                   DC08Q130
+00302 **************************************************************    DC08Q130
+00303 ***                    STORAGE AREAS                       ***    DC08Q130
+00304 **************************************************************    DC08Q130
+00305                                                                   DC08Q130
+00306  01  WS030-STORAGE.                                               DC08Q130
+00307      05  WS030-CURR                    PIC  9(9).                 DC08Q130
+00308      05  HOLD-BP1-IRN000-YMD           PIC  X(08).                DC08Q130
+00309      05  WS-BILLING-SYSTEM-CD          PIC  X(02).                DC08Q130
+00310  01  WS030-HOLD-CYCLE-NUM                PIC X(4).                DC08Q130
+00311  01  WS030-HOLD-CYCLE-TYPE               PIC X(1)  VALUE 'P'.     DC08Q130
+00312      88  MISSING-CYCLE-IS-LAG                      VALUE 'L'.     DC08Q130
+00313      88  MISSING-CYCLE-IS-BILL                     VALUE 'P'.     DC08Q130
+00314                                                                   DC08Q130
+00315  01  WS050-CYCLE-TABLE.                                           DC08Q130
+00316      05  WS050-CYCLE-ENTRY  OCCURS 30 TIMES                       DC08Q130
+00317                             ASCENDING KEY IS WS050-CYCLE-NUM      DC08Q130
+00318                             INDEXED BY CYCLE-NDX.                 DC08Q130
+00319          10  WS050-CYCLE-NUM          PIC 9(4).                   DC08Q130
+00320          10  WS050-CYCLE-TYPE         PIC X(1).                   DC08Q130
+00321                                                                   DC08Q130
+00322  01  WS-CYCLE-DT                      PIC 9(07) COMP.             DC08Q130
+00323 **************************************************************    DC08Q130
+00324 ***            OUTPUT CONNECT:DIRECT PARM INFO             ***    DC08Q130
+00325 **************************************************************    DC08Q130
+00326  01  WS-CD-PARM1.                                                 DC08Q130
+00327      05 FILLER                           PIC X(23)                DC08Q130
+00328         VALUE ' SIGNON                '.                          DC08Q130
+00329      05 FILLER                           PIC X(57) VALUE SPACES.  DC08Q130
+00330                                                                   DC08Q130
+00331  01  WS-CD-PARM2-IC.                                              DC08Q130
+00332      05 FILLER                           PIC X(23)                DC08Q130
+00333         VALUE ' SUBMIT PROC=DC08Q13C  '.                          DC08Q130
+00334      05 FILLER                           PIC X(31) VALUE SPACES.  DC08Q130
+00335      05 FILLER                           PIC X(01) VALUE '-'.     DC08Q130
+00336      05 FILLER                           PIC X(25) VALUE SPACES.  DC08Q130
+00337                                                                   DC08Q130
+00338  01  WS-CD-PARM3.                                                 DC08Q130
+00339      05 FILLER                           PIC X(23)                DC08Q130
+00340         VALUE '        HOLD=NO        '.                          DC08Q130
+00341      05 FILLER                           PIC X(31) VALUE SPACES.  DC08Q130
+00342      05 FILLER                           PIC X(01) VALUE '-'.     DC08Q130
+00343      05 FILLER                           PIC X(25) VALUE SPACES.  DC08Q130
+00344                                                                   DC08Q130
+00345  01  WS-CD-PARM4.                                                 DC08Q130
+00346      05 FILLER                           PIC X(23)                DC08Q130
+00347         VALUE '        CASE=YES       '.                          DC08Q130
+00348      05 FILLER                           PIC X(31) VALUE SPACES.  DC08Q130
+00349      05 FILLER                           PIC X(01) VALUE '-'.     DC08Q130
+00350      05 FILLER                           PIC X(25) VALUE SPACES.  DC08Q130
+00351                                                                   DC08Q130
+00352  01  WS-CD-PARM5.                                                 DC08Q130
+00353      05  FILLER                           PIC X(20)               DC08Q130
+00354          VALUE '        &FRMDSN=DC08'.                            DC08Q130
+00355      05  CD-PARM5-SITE                    PIC X(1) VALUE SPACES.  DC08Q130
+00356      05  FILLER                           PIC X(1) VALUE '.'.     DC08Q130
+00357      05  CD-PARM5-DSN                     PIC X(32) VALUE SPACES. DC08Q130
+00358      05  FILLER                           PIC X(1) VALUE '-'.     DC08Q130
+00359      05  FILLER                           PIC X(25) VALUE SPACES. DC08Q130
+00360 *******************17APR2009************************************* DC08Q130
+00361                                                                   DC08Q130
+00362  01  WS-TR-PARM5.                                                 DC08Q130
+00363      05  FILLER                           PIC X(21)               DC08Q130
+00364          VALUE '        &FRMDSN1=DC08'.                           DC08Q130
+00365      05  TR-PARM5-SITE                    PIC X(1) VALUE SPACES.  DC08Q130
+00366      05  FILLER                           PIC X(1) VALUE '.'.     DC08Q130
+00367      05  TR-PARM5-DSN                     PIC X(31) VALUE SPACES. DC08Q130
+00368      05  FILLER                           PIC X(1) VALUE '-'.     DC08Q130
+00369      05  FILLER                           PIC X(25) VALUE SPACES. DC08Q130
+00370                                                                   DC08Q130
+00371  01  WS-CD-PARM-IC.                                               DC08Q130
+00372      05  FILLER                           PIC X(22)               DC08Q130
+00373          VALUE '        &TODSN=DWPC.PF'.                          DC08Q130
+00374      05  CD-PARM-IC-DSNODE                PIC X(3) VALUE SPACES.  DC08Q130
+00375      05  FILLER                           PIC X(2) VALUE '.B'.    DC08Q130
+00376      05  CD-PARM-IC-SITE                  PIC X(1) VALUE SPACES.  DC08Q130
+00377      05  FILLER                           PIC X(1) VALUE '.'.     DC08Q130
+00378      05  CD-PARM-IC-FILENAME              PIC X(7) VALUE SPACES.  DC08Q130
+00379      05  FILLER                           PIC X(1) VALUE '.'.     DC08Q130
+00380      05  CD-PARM-IC-LASTNODE              PIC X(10) VALUE SPACES. DC08Q130
+00381      05  FILLER                           PIC X(07) VALUE SPACES. DC08Q130
+00382      05  FILLER                           PIC X(01) VALUE '-'.    DC08Q130
+00383      05  FILLER                           PIC X(25) VALUE SPACES. DC08Q130
+00384                                                                   DC08Q130
+00385 *******************17APR2009************************************* DC08Q130
+00386  01  WS-TR-PARM-IC.                                               DC08Q130
+00387      05  FILLER                           PIC X(23)               DC08Q130
+00388          VALUE '        &TODSN1=DWPC.PF'.                         DC08Q130
+00389      05  TR-PARM-IC-DSNODE                PIC X(3) VALUE SPACES.  DC08Q130
+00390      05  FILLER                           PIC X(2) VALUE '.B'.    DC08Q130
+00391      05  TR-PARM-IC-SITE                  PIC X(1) VALUE SPACES.  DC08Q130
+00392      05  FILLER                           PIC X(1) VALUE '.'.     DC08Q130
+00393      05  TR-PARM-IC-FILENAME              PIC X(7) VALUE SPACES.  DC08Q130
+00394      05  FILLER                           PIC X(1) VALUE '.'.     DC08Q130
+00395      05  TR-PARM-IC-LASTNODE              PIC X(10) VALUE SPACES. DC08Q130
+00396      05  FILLER                           PIC X(32) VALUE SPACES. DC08Q130
+00397                                                                   DC08Q130
+00398  01  WS-CD-PARMLAST.                                              DC08Q130
+00399      05 FILLER                           PIC X(23)                DC08Q130
+00400         VALUE ' SIGNOFF               '.                          DC08Q130
+00401      05 FILLER                           PIC X(57) VALUE SPACES.  DC08Q130
+00402                                                                   DC08Q130
+00403  EJECT                                                            DC08Q130
+00404 **************************************************************    DC08Q130
+00405 ***                  PROCESSING DATA                       ***    DC08Q130
+00406 **************************************************************    DC08Q130
+00407                                                                   DC08Q130
+00408  01  SN01APD                    PIC X(8)  VALUE 'SN01APD '.       DC08Q130
+00409  01  SN01APD-AREA.                                                DC08Q130
+00410      COPY SN01APD.                                                DC08Q130
+00411  01  SN01ADT                    PIC X(8)  VALUE 'SN01ADT '.       DC08Q130
+00412  01  SN01ADT-AREA.                                                DC08Q130
+00413      COPY SN01ADT.                                                DC08Q130
+00414                                                                   DC08Q130
+00415  01  WS-CYCLE-MASTER-DATE.                                        DC08Q130
+00416      05  WS-CYCLE-MASTER-CC  PIC X(2)  VALUE '20'.                DC08Q130
+00417      05  WS-CYCLE-MASTER-YYMMDD.                                  DC08Q130
+00418          10  WS-CYCLE-MASTER-YY PIC X(2)  VALUE SPACES.           DC08Q130
+00419          10  WS-CYCLE-MASTER-MM PIC X(2)  VALUE SPACES.           DC08Q130
+00420          10  WS-CYCLE-MASTER-DD PIC X(2)  VALUE SPACES.           DC08Q130
+00421 *******ABEND*******                                               DC08Q130
+00422  01  CALL-ABEND-FIELDS.                                           DC08Q130
+00423      05 SN01AAB             PIC X(8) VALUE 'SN01AAB '.            DC08Q130
+00424      05 ABEND-CODE-901      PIC S9(9) COMP SYNC VALUE +901.       DC08Q130
+00425      05 ABEND-CODE-902      PIC S9(9) COMP SYNC VALUE +902.       DC08Q130
+00426      05 ABEND-CODE-903      PIC S9(9) COMP SYNC VALUE +903.       DC08Q130
+00427      05 ABEND-CODE-904      PIC S9(9) COMP SYNC VALUE +904.       DC08Q130
+00428      05 ABEND-CODE-905      PIC S9(9) COMP SYNC VALUE +905.       DC08Q130
+00429      05 ABEND-CODE-906      PIC S9(9) COMP SYNC VALUE +906.       DC08Q130
+00430      05 ABEND-CODE-907      PIC S9(9) COMP SYNC VALUE +907.       DC08Q130
+00431      05 ABEND-CODE-908      PIC S9(9) COMP SYNC VALUE +908.       DC08Q130
+00432      05 ABEND-CODE-909      PIC S9(9) COMP SYNC VALUE +909.       DC08Q130
+00433      05 ABEND-CODE-910      PIC S9(9) COMP SYNC VALUE +910.       DC08Q130
+00434      05 ABEND-CODE-911      PIC S9(9) COMP SYNC VALUE +911.       DC08Q130
+00435      05 ABEND-CODE-912      PIC S9(9) COMP SYNC VALUE +912.       DC08Q130
+00436  EJECT                                                            DC08Q130
+00437  PROCEDURE DIVISION.                                              DC08Q130
+00438                                                                   DC08Q130
+00439 ******************************************************************DC08Q130
+00440 ***                0000-CREATE-ACAD-FILES                      ***DC08Q130
+00441 ******************************************************************DC08Q130
+00442  0000-MAINLINE.                                                   DC08Q130
+00443      DISPLAY 'PROGRAM DC08Q130 - INITIAL VERSION'                 DC08Q130
+00444                                                                   DC08Q130
+00445      PERFORM 1000-HOUSEKEEPING                                    DC08Q130
+00446                                                                   DC08Q130
+00447      PERFORM 4000-PRODUCE-FILES                                   DC08Q130
+00448          UNTIL WS010-BDT-EOF                                      DC08Q130
+00449                                                                   DC08Q130
+00450      IF WS010-FIRST-100101-REC                                    DC08Q130
+00451         CONTINUE                                                  DC08Q130
+00452      ELSE                                                         DC08Q130
+00453         PERFORM 4210-WRITE-BILL-BNA-GRP-RECS                      DC08Q130
+00454      END-IF                                                       DC08Q130
+00455                                                                   DC08Q130
+00456      PERFORM 8100-CREATE-IC-CD-PARM                               DC08Q130
+00457                                                                   DC08Q130
+00458      PERFORM 8999-CREATE-ICORE-TRL-RECS                           DC08Q130
+00459                                                                   DC08Q130
+00460      PERFORM 9000-CLOSE-PROCESSING                                DC08Q130
+00461                                                                   DC08Q130
+00462      GOBACK.                                                      DC08Q130
+00463                                                                   DC08Q130
+00464 ******************************************************************DC08Q130
+00465 ***                1000-HOUSEKEEPING                           ***DC08Q130
+00466 ******************************************************************DC08Q130
+00467  1000-HOUSEKEEPING.                                               DC08Q130
+00468      OPEN INPUT  I-BDT-FILE                                       DC08Q130
+00469                  I-CYCLE-FILE                                     DC08Q130
+00470                  I-CYCLE-MASTER                                   DC08Q130
+00471           OUTPUT O-ACCBILL-FILE                                   DC08Q130
+00472                  O-ACCBNA-FILE                                    DC08Q130
+00473                  O-GRPIDENT-FILE                                  DC08Q130
+00474                  O-ACCBILL-DUMMY-TRL-FILE                         DC08Q130
+00475                  O-ACCBNA-DUMMY-TRL-FILE                          DC08Q130
+00476                  O-GRPIDENT-DUMMY-TRL-FILE                        DC08Q130
+00477                  O-CYCLE-FILE                                     DC08Q130
+00478                  O-IC-CD-PARM                                     DC08Q130
+00479                                                                   DC08Q130
+00480      CALL SN01APD USING SN01APD-AREA                              DC08Q130
+00481      CANCEL SN01APD                                               DC08Q130
+00482      MOVE PD-EXT-CALENDAR-DATE  TO  WS030-CURR                    DC08Q130
+00483                                                                   DC08Q130
+00484      PERFORM 1300-READ-CYCLE-REC                                  DC08Q130
+00485      IF WS010-CYCLE-FILE-EOF                                      DC08Q130
+00486         DISPLAY '!-------------------------------!'               DC08Q130
+00487         DISPLAY '! PROGRAM DC08Q130:             !'               DC08Q130
+00488         DISPLAY '! NO RECORDS ON INPUT CYCLE     !'               DC08Q130
+00489         DISPLAY '! CONTROL FILE                  !'               DC08Q130
+00490         DISPLAY '! THIS MESSAGE RESULTS IN A USER!'               DC08Q130
+00491         DISPLAY '! ABEND 901                     !'               DC08Q130
+00492         DISPLAY '!-------------------------------!'               DC08Q130
+00493         CALL SN01AAB USING ABEND-CODE-901                         DC08Q130
+00494      END-IF                                                       DC08Q130
+00495      PERFORM 2000-GET-NEXT-BDT                                    DC08Q130
+00496      IF WS010-BDT-EOF                                             DC08Q130
+00497         DISPLAY '!-------------------------------!'               DC08Q130
+00498         DISPLAY '! PROGRAM DC08Q130:             !'               DC08Q130
+00499         DISPLAY '! NO RECORDS ON INPUT BDT FILE  !'               DC08Q130
+00500         DISPLAY '! THIS MESSAGE RESULTS IN A USER!'               DC08Q130
+00501         DISPLAY '! ABEND 903                     !'               DC08Q130
+00502         DISPLAY '!-------------------------------!'               DC08Q130
+00503         CALL SN01AAB USING ABEND-CODE-903                         DC08Q130
+00504      ELSE                                                         DC08Q130
+00505         IF REC-TYPE-OSPREFIX = '000'                              DC08Q130
+00506            CONTINUE                                               DC08Q130
+00507         ELSE                                                      DC08Q130
+00508            DISPLAY '!-------------------------------!'            DC08Q130
+00509            DISPLAY '! PROGRAM DC08Q130:             !'            DC08Q130
+00510            DISPLAY '! 1ST RECORD ON BDT FILE        !'            DC08Q130
+00511            DISPLAY '! IS NOT A HDR RECORD           !'            DC08Q130
+00512            DISPLAY '! THIS MESSAGE RESULTS IN A USER!'            DC08Q130
+00513            DISPLAY '! ABEND 904                     !'            DC08Q130
+00514            DISPLAY '!-------------------------------!'            DC08Q130
+00515            CALL SN01AAB USING ABEND-CODE-904                      DC08Q130
+00516         END-IF                                                    DC08Q130
+00517      END-IF                                                       DC08Q130
+00518                                                                   DC08Q130
+00519      INITIALIZE O-ACCBILL-RECORD                                  DC08Q130
+00520                 O-ACCBNA-RECORD                                   DC08Q130
+00521                 O-GRPIDENT-RECORD                                 DC08Q130
+00522                 O-ACCBILL-DUMMY-TRL-RECORD                        DC08Q130
+00523                 O-ACCBNA-DUMMY-TRL-RECORD                         DC08Q130
+00524                 O-GRPIDENT-DUMMY-TRL-RECORD.                      DC08Q130
+00525                                                                   DC08Q130
+00526 ******************************************************************DC08Q130
+00527 ***                   1300-READ-CYCLE-REC                      ***DC08Q130
+00528 ******************************************************************DC08Q130
+00529  1300-READ-CYCLE-REC.                                             DC08Q130
+00530      READ I-CYCLE-FILE                                            DC08Q130
+00531         AT END                                                    DC08Q130
+00532            MOVE 'Y' TO WS010-CYCLE-FILE-EOF-IND.                  DC08Q130
+00533                                                                   DC08Q130
+00534 ******************************************************************DC08Q130
+00535 ***                   1900-DISPLAY-SUCCESS                     ***DC08Q130
+00536 ******************************************************************DC08Q130
+00537  1900-DISPLAY-SUCCESS.                                            DC08Q130
+00538      DISPLAY '!-----------------------------!'                    DC08Q130
+00539      DISPLAY '! BDT FILE HEADER AND CYCLE   !'                    DC08Q130
+00540      DISPLAY '! CONTROL FILE RECORDS        !'                    DC08Q130
+00541      DISPLAY '! SUCCESSFULLY PROCESSED.     !'                    DC08Q130
+00542      DISPLAY '! PROGRAM DC08Q130 PROCESSING !'                    DC08Q130
+00543      DISPLAY '! STATISTICS FOLLOW:          !'                    DC08Q130
+00544      DISPLAY '!-----------------------------!'                    DC08Q130
+00545      DISPLAY '      CONTROL CYCLE   : ' I-PREV-CYCLE-NUM          DC08Q130
+00546      IF MISSING-CYCLE-IS-LAG                                      DC08Q130
+00547         DISPLAY '          LAG CYCLE   : ' WS030-HOLD-CYCLE-NUM   DC08Q130
+00548      END-IF                                                       DC08Q130
+00549      DISPLAY '     CRIS IBS CYCLE   : ' CYCLE-NUM-IRN000          DC08Q130
+00550      DISPLAY '   HDR BILL BPERIOD   : ' THIS-BP1-IRN000-YMD.      DC08Q130
+00551                                                                   DC08Q130
+00552 ******************************************************************DC08Q130
+00553 ***                   1902-DISPLAY-902                         ***DC08Q130
+00554 ******************************************************************DC08Q130
+00555  1902-DISPLAY-902.                                                DC08Q130
+00556      DISPLAY '!-------------------------------!'                  DC08Q130
+00557      DISPLAY '! PROGRAM DC08Q130:             !'                  DC08Q130
+00558      DISPLAY '! NO RECORDS ON CYCLE NUMBER    !'                  DC08Q130
+00559      DISPLAY '! FILE (TO IDENTIFY LAG)        !'                  DC08Q130
+00560      DISPLAY '! THIS MESSAGE RESULTS IN A USER!'                  DC08Q130
+00561      DISPLAY '! ABEND 902                     !'                  DC08Q130
+00562      DISPLAY '!-------------------------------!'.                 DC08Q130
+00563                                                                   DC08Q130
+00564 ******************************************************************DC08Q130
+00565 ***                   1906-DISPLAY-906                         ***DC08Q130
+00566 ******************************************************************DC08Q130
+00567  1906-DISPLAY-906.                                                DC08Q130
+00568      DISPLAY '!-----------------------------!'                    DC08Q130
+00569      DISPLAY '! PROGRAM DC08Q130:           !'                    DC08Q130
+00570      DISPLAY '! INPUT CYCLE FROM CRIS IBS   !'                    DC08Q130
+00571      DISPLAY '! DAILY FILE IS               !'                    DC08Q130
+00572      DISPLAY '! NOT 1 GREATER THAN HEADER   !'                    DC08Q130
+00573      DISPLAY '! FROM IBS CYCLE CONTROL      !'                    DC08Q130
+00574      DISPLAY '! FILE.  THIS CONDITION       !'                    DC08Q130
+00575      DISPLAY '! RESULTS IN USER ABEND CODE  !'                    DC08Q130
+00576      DISPLAY '! 906.                        !'                    DC08Q130
+00577      DISPLAY '! ADDITIONAL INFO FOLLOWS     !'                    DC08Q130
+00578      DISPLAY '!-----------------------------!'                    DC08Q130
+00579      DISPLAY '      CONTROL CYCLE   : ' I-PREV-CYCLE-NUM          DC08Q130
+00580      DISPLAY '     CRIS IBS CYCLE   : ' CYCLE-NUM-IRN000          DC08Q130
+00581      DISPLAY '   HDR BILL BPERIOD   : ' THIS-BP1-IRN000-YMD.      DC08Q130
+00582                                                                   DC08Q130
+00583 ******************************************************************DC08Q130
+00584 ***                   2000-GET-NEXT-BDT                        ***DC08Q130
+00585 ******************************************************************DC08Q130
+00586  2000-GET-NEXT-BDT.                                               DC08Q130
+00587      READ I-BDT-FILE                                              DC08Q130
+00588         AT END                                                    DC08Q130
+00589            MOVE 'Y' TO WS010-BDT-EOF-IND                          DC08Q130
+00590      END-READ.                                                    DC08Q130
+00591                                                                   DC08Q130
+00592 ******************************************************************DC08Q130
+00593 ***                   4000-PRODUCE-FILES                       ***DC08Q130
+00594 ******************************************************************DC08Q130
+00595  4000-PRODUCE-FILES.                                              DC08Q130
+00596      EVALUATE TRUE                                                DC08Q130
+00597         WHEN ACNA = 'ATX' AND                                     DC08Q130
+00598              BILLING-NUM(7:4) = '9999' AND                        DC08Q130
+00599              CUST-CD = '999'                                      DC08Q130
+00600                 CONTINUE                                          DC08Q130
+00601         WHEN REC-TYPE-OSPREFIX = '000' AND                        DC08Q130
+00602              BILLING-SOURCE = '591'                               DC08Q130
+00603                 PERFORM 4100-PROCESS-CABS-HDR                     DC08Q130
+00604         WHEN REC-TYPE-OSPREFIX = '000' AND                        DC08Q130
+00605              BILLING-SOURCE = 'TAP'                               DC08Q130
+00606                 PERFORM 4150-PROCESS-TAPESTRY-HDR                 DC08Q130
+00607         WHEN REC-TYPE = '100101'                                  DC08Q130
+00608                 PERFORM 4200-PROCESS-100101                       DC08Q130
+00609         WHEN REC-TYPE = '100505' AND SUFFIX = '01'                DC08Q130
+00610                 PERFORM 4300-PROCESS-10050501                     DC08Q130
+00611         WHEN REC-TYPE = '100510' AND SUFFIX = '00'                DC08Q130
+00612                 PERFORM 8100-PROCESS-100510                       DC08Q130
+00613         WHEN REC-TYPE = '100512' AND SUFFIX = '00'                DC08Q130
+00614                 PERFORM 4500-PROCESS-100512                       DC08Q130
+00615         WHEN REC-TYPE = '100513' AND SUFFIX = '00'                DC08Q130
+00616                 PERFORM 4600-PROCESS-100513                       DC08Q130
+00617         WHEN REC-TYPE = '100513' AND SUFFIX = '01'                DC08Q130
+00618                 PERFORM 4700-PROCESS-10051301                     DC08Q130
+00619         WHEN REC-TYPE = '400505' AND SUFFIX = '00'                DC08Q130
+00620                 PERFORM 6000-PROCESS-400505                       DC08Q130
+00621      END-EVALUATE                                                 DC08Q130
+00622                                                                   DC08Q130
+00623      PERFORM 2000-GET-NEXT-BDT.                                   DC08Q130
+00624                                                                   DC08Q130
+00625 ******************************************************************DC08Q130
+00626 ***                   4100-PROCESS-CABS-HDR                    ***DC08Q130
+00627 ******************************************************************DC08Q130
+00628  4100-PROCESS-CABS-HDR.                                           DC08Q130
+00629      IF CYCLE-NUM-IRN000 = I-PREV-CYCLE-NUM + 1 OR                DC08Q130
+00630         I-PREV-CYCLE-NUM = ZERO                                   DC08Q130
+00631         MOVE CYCLE-NUM-IRN000  TO O-CYCLE-NUM                     DC08Q130
+00632         DISPLAY '!-----------------------------!'                 DC08Q130
+00633         DISPLAY '! BDT FILE HEADER AND CYCLE   !'                 DC08Q130
+00634         DISPLAY '! CONTROL FILE RECORDS        !'                 DC08Q130
+00635         DISPLAY '! SUCCESSFULLY PROCESSED.     !'                 DC08Q130
+00636         DISPLAY '! PROGRAM DC08Q130 PROCESSING !'                 DC08Q130
+00637         DISPLAY '! STATISTICS FOLLOW:          !'                 DC08Q130
+00638         DISPLAY '!-----------------------------!'                 DC08Q130
+00639         DISPLAY '      CONTROL CYCLE   : ' I-PREV-CYCLE-NUM       DC08Q130
+00640         DISPLAY '     CABS BDT CYCLE   : ' CYCLE-NUM-IRN000       DC08Q130
+00641         DISPLAY '   HDR BILL BPERIOD   : ' THIS-BP1-IRN000-YMD    DC08Q130
+00642         WRITE O-CYCLE-REC                                         DC08Q130
+00643                                                                   DC08Q130
+00644         PERFORM 4180-CREATE-ICORE-HDR-RECS                        DC08Q130
+00645      ELSE                                                         DC08Q130
+00646         DISPLAY '!-----------------------------!'                 DC08Q130
+00647         DISPLAY '! PROGRAM DC08Q130:           !'                 DC08Q130
+00648         DISPLAY '! INPUT CYCLE FROM CABS BDT   !'                 DC08Q130
+00649         DISPLAY '! DAILY FILE IS               !'                 DC08Q130
+00650         DISPLAY '! NOT 1 GREATER THAN HEADER   !'                 DC08Q130
+00651         DISPLAY '! FROM CABS CYCLE CONTROL     !'                 DC08Q130
+00652         DISPLAY '! FILE.  THIS CONDITION       !'                 DC08Q130
+00653         DISPLAY '! RESULTS IN USER ABEND CODE  !'                 DC08Q130
+00654         DISPLAY '! 906.                        !'                 DC08Q130
+00655         DISPLAY '! ADDITIONAL INFO FOLLOWS     !'                 DC08Q130
+00656         DISPLAY '!-----------------------------!'                 DC08Q130
+00657         DISPLAY '      CONTROL CYCLE   : ' I-PREV-CYCLE-NUM       DC08Q130
+00658         DISPLAY '     CABS BDT CYCLE   : ' CYCLE-NUM-IRN000       DC08Q130
+00659         DISPLAY '   HDR BILL BPERIOD   : ' THIS-BP1-IRN000-YMD    DC08Q130
+00660         CALL SN01AAB USING ABEND-CODE-906                         DC08Q130
+00661      END-IF                                                       DC08Q130
+00662                                                                   DC08Q130
+00663      MOVE THIS-BP1-IRN000-YMD TO HOLD-BP1-IRN000-YMD.             DC08Q130
+00664                                                                   DC08Q130
+00665 ******************************************************************DC08Q130
+00666 ***                   4150-PROCESS-TAPESTRY-HDR                ***DC08Q130
+00667 ******************************************************************DC08Q130
+00668  4150-PROCESS-TAPESTRY-HDR.                                       DC08Q130
+00669      EVALUATE TRUE                                                DC08Q130
+00670        WHEN CYCLE-NUM-IRN000 = I-PREV-CYCLE-NUM + 1               DC08Q130
+00671        WHEN I-PREV-CYCLE-NUM = ZERO                               DC08Q130
+00672           MOVE CYCLE-NUM-IRN000 TO O-CYCLE-NUM                    DC08Q130
+00673           PERFORM 1900-DISPLAY-SUCCESS                            DC08Q130
+00674           WRITE O-CYCLE-REC                                       DC08Q130
+00675           PERFORM 4180-CREATE-ICORE-HDR-RECS                      DC08Q130
+00676                                                                   DC08Q130
+00677        WHEN CYCLE-NUM-IRN000 > I-PREV-CYCLE-NUM + 1               DC08Q130
+00678           PERFORM 4151-LOAD-SEARCH-CYCLE                          DC08Q130
+00679           IF MISSING-CYCLE-IS-LAG                                 DC08Q130
+00680              MOVE CYCLE-NUM-IRN000 TO O-CYCLE-NUM                 DC08Q130
+00681              PERFORM 1900-DISPLAY-SUCCESS                         DC08Q130
+00682              WRITE O-CYCLE-REC                                    DC08Q130
+00683              PERFORM 4180-CREATE-ICORE-HDR-RECS                   DC08Q130
+00684           ELSE                                                    DC08Q130
+00685              PERFORM 1906-DISPLAY-906                             DC08Q130
+00686              CALL SN01AAB USING ABEND-CODE-906                    DC08Q130
+00687           END-IF                                                  DC08Q130
+00688                                                                   DC08Q130
+00689        WHEN OTHER                                                 DC08Q130
+00690           PERFORM 1906-DISPLAY-906                                DC08Q130
+00691           CALL SN01AAB USING ABEND-CODE-906                       DC08Q130
+00692      END-EVALUATE                                                 DC08Q130
+00693                                                                   DC08Q130
+00694      MOVE THIS-BP1-IRN000-YMD TO HOLD-BP1-IRN000-YMD.             DC08Q130
+00695                                                                   DC08Q130
+00696 ******************************************************************DC08Q130
+00697 ***                   4151-LOAD-SEARCH-CYCLE                   ***DC08Q130
+00698 ******************************************************************DC08Q130
+00699  4151-LOAD-SEARCH-CYCLE.                                          DC08Q130
+00700      OPEN INPUT  I-CYC-NUM-FILE                                   DC08Q130
+00701                                                                   DC08Q130
+00702 * LOAD CYCLE TABLE ***********************************************DC08Q130
+00703      MOVE HIGH-VALUES TO WS050-CYCLE-TABLE                        DC08Q130
+00704      SET CYCLE-NDX TO 1                                           DC08Q130
+00705      PERFORM 4152-READ-CYC-NUM-REC                                DC08Q130
+00706                                                                   DC08Q130
+00707      IF WS010-CYC-NUM-FILE-EOF                                    DC08Q130
+00708         PERFORM 1902-DISPLAY-902                                  DC08Q130
+00709         CALL SN01AAB USING ABEND-CODE-902                         DC08Q130
+00710      END-IF                                                       DC08Q130
+00711                                                                   DC08Q130
+00712      PERFORM 4153-LOAD-CYCLE-TABLE                                DC08Q130
+00713          UNTIL WS010-CYC-NUM-FILE-EOF                             DC08Q130
+00714                                                                   DC08Q130
+00715 * SEARCH CYCLE TABLE *********************************************DC08Q130
+00716      SET CYCLE-NDX TO 1                                           DC08Q130
+00717                                                                   DC08Q130
+00718      SEARCH WS050-CYCLE-ENTRY                                     DC08Q130
+00719         WHEN WS050-CYCLE-NUM (CYCLE-NDX) = CYCLE-NUM-IRN000 - 1   DC08Q130
+00720              MOVE WS050-CYCLE-NUM (CYCLE-NDX)                     DC08Q130
+00721                               TO WS030-HOLD-CYCLE-NUM             DC08Q130
+00722              MOVE WS050-CYCLE-TYPE (CYCLE-NDX)                    DC08Q130
+00723                               TO WS030-HOLD-CYCLE-TYPE            DC08Q130
+00724      END-SEARCH                                                   DC08Q130
+00725                                                                   DC08Q130
+00726      CLOSE I-CYC-NUM-FILE.                                        DC08Q130
+00727                                                                   DC08Q130
+00728 ******************************************************************DC08Q130
+00729 ***                   4152-READ-CYC-NUM-REC                    ***DC08Q130
+00730 ******************************************************************DC08Q130
+00731  4152-READ-CYC-NUM-REC.                                           DC08Q130
+00732      READ I-CYC-NUM-FILE                                          DC08Q130
+00733         AT END                                                    DC08Q130
+00734            MOVE 'Y' TO WS010-CYC-NUM-FILE-EOF-IND.                DC08Q130
+00735                                                                   DC08Q130
+00736 ******************************************************************DC08Q130
+00737 ***                   4153-LOAD-CYCLE-TABLE                    ***DC08Q130
+00738 ******************************************************************DC08Q130
+00739  4153-LOAD-CYCLE-TABLE.                                           DC08Q130
+00740      MOVE I-CYC-NUM              TO  WS050-CYCLE-NUM (CYCLE-NDX)  DC08Q130
+00741      MOVE I-CYC-TYPE             TO  WS050-CYCLE-TYPE (CYCLE-NDX) DC08Q130
+00742                                                                   DC08Q130
+00743      SET CYCLE-NDX UP BY 1                                        DC08Q130
+00744      PERFORM 4152-READ-CYC-NUM-REC.                               DC08Q130
+00745                                                                   DC08Q130
+00746 ******************************************************************DC08Q130
+00747 ***                4180-CREATE-ICORE-HDR-RECS                  ***DC08Q130
+00748 ******************************************************************DC08Q130
+00749  4180-CREATE-ICORE-HDR-RECS.                                      DC08Q130
+00750      ADD 1            TO WS-BDT-HDR-RECS-PROCESSED                DC08Q130
+00751      INITIALIZE ACCBILL-HDR-REC                                   DC08Q130
+00752      INITIALIZE ACCBNA-HDR-REC                                    DC08Q130
+00753      INITIALIZE GRPIDENT-HDR-REC                                  DC08Q130
+00754                                                                   DC08Q130
+00755      MOVE '0'     TO  ACCBILL-HDR-REC-TYPE                        DC08Q130
+00756                       ACCBNA-HDR-REC-TYPE                         DC08Q130
+00757                       GRPIDENT-HDR-REC-TYPE                       DC08Q130
+00758      PERFORM 4190-READ-CYCLE-MASTER.                              DC08Q130
+00759                                                                   DC08Q130
+00760      IF WS010-CYCLE-MASTER-EOF                                    DC08Q130
+00761          DISPLAY '!*******************************!'              DC08Q130
+00762          DISPLAY '! NO RECORDS ON CYCLE           !'              DC08Q130
+00763          DISPLAY '! MASTER FILE.  THIS RESULTS IN !'              DC08Q130
+00764          DISPLAY '! USER ABEND 911                !'              DC08Q130
+00765          DISPLAY '!*******************************!'              DC08Q130
+00766          CALL SN01AAB USING ABEND-CODE-911                        DC08Q130
+00767      ELSE                                                         DC08Q130
+00768          PERFORM UNTIL WS010-CYCLE-MASTER-EOF OR                  DC08Q130
+00769                       CYCLE-NUM-IRN000 = CYCLE-MASTER-CYCLE       DC08Q130
+00770              PERFORM 4190-READ-CYCLE-MASTER                       DC08Q130
+00771          END-PERFORM                                              DC08Q130
+00772          IF WS010-CYCLE-MASTER-EOF                                DC08Q130
+00773              DISPLAY '!**************************!'               DC08Q130
+00774              DISPLAY '! CURRENT CYCLE NOT FOUND  !'               DC08Q130
+00775              DISPLAY '! ON CYCLE MASTER FILE.    !'               DC08Q130
+00776              DISPLAY '! THIS RESULTS IN USER     !'               DC08Q130
+00777              DISPLAY '! ABEND 912                !'               DC08Q130
+00778              DISPLAY '!**************************!'               DC08Q130
+00779              CALL SN01AAB USING ABEND-CODE-912                    DC08Q130
+00780          ELSE                                                     DC08Q130
+00781              MOVE CYCLE-MASTER-YY TO WS-CYCLE-MASTER-YY           DC08Q130
+00782              MOVE CYCLE-MASTER-MM TO WS-CYCLE-MASTER-MM           DC08Q130
+00783              MOVE CYCLE-MASTER-DD TO WS-CYCLE-MASTER-DD           DC08Q130
+00784              DISPLAY ' CYCLE MASTER DATE : ' WS-CYCLE-MASTER-DATE DC08Q130
+00785          END-IF                                                   DC08Q130
+00786      END-IF.                                                      DC08Q130
+00787      MOVE SPACES  TO  SN01ADT-AREA                                DC08Q130
+00788      MOVE 640     TO  DT-AREA-LENGTH                              DC08Q130
+00789      MOVE 1       TO  DT-FUNCTION                                 DC08Q130
+00790      MOVE WS-CYCLE-MASTER-DATE TO DT-P-LONG-GREG                  DC08Q130
+00791      MOVE 'Y'     TO  DT-YEAR-FIRST                               DC08Q130
+00792                                                                   DC08Q130
+00793      CALL SN01ADT USING SN01ADT-AREA                              DC08Q130
+00794      DISPLAY 'SN01ADT RETURN CODE1 = ' RETURN-CODE                DC08Q130
+00795                                                                   DC08Q130
+00796      IF RETURN-CODE = 0                                           DC08Q130
+00797         CONTINUE                                                  DC08Q130
+00798      ELSE                                                         DC08Q130
+00799         IF WS-CYCLE-MASTER-MM = '02' AND                          DC08Q130
+00800            WS-CYCLE-MASTER-DD = '29'                              DC08Q130
+00801            MOVE '03' TO WS-CYCLE-MASTER-MM                        DC08Q130
+00802            MOVE '01' TO WS-CYCLE-MASTER-DD                        DC08Q130
+00803            DISPLAY ' CYCLE MASTER DATE CHANGED DUE TO 02/29'      DC08Q130
+00804            DISPLAY ' NEW MASTER DATE   : ' WS-CYCLE-MASTER-DATE   DC08Q130
+00805            MOVE SPACES TO SN01ADT-AREA                            DC08Q130
+00806            MOVE 640    TO DT-AREA-LENGTH                          DC08Q130
+00807            MOVE 1      TO DT-FUNCTION                             DC08Q130
+00808            MOVE WS-CYCLE-MASTER-DATE TO DT-P-LONG-GREG            DC08Q130
+00809            MOVE 'Y'    TO DT-YEAR-FIRST                           DC08Q130
+00810                                                                   DC08Q130
+00811            CALL SN01ADT USING SN01ADT-AREA                        DC08Q130
+00812            DISPLAY 'SN01ADT RETURN CODE1B = ' RETURN-CODE         DC08Q130
+00813                                                                   DC08Q130
+00814         END-IF                                                    DC08Q130
+00815      END-IF                                                       DC08Q130
+00816                                                                   DC08Q130
+00817      MOVE DT-O-LONG-JUL  TO     ACCBILL-HDR-CYCLE-DT              DC08Q130
+00818                                 ACCBNA-HDR-CYCLE-DT               DC08Q130
+00819                                 GRPIDENT-HDR-CYCLE-DT             DC08Q130
+00820                                 WS-CYCLE-DT                       DC08Q130
+00821                                                                   DC08Q130
+00822      MOVE 'B'            TO     ACCBILL-HDR-REGION-ID             DC08Q130
+00823                                 ACCBNA-HDR-REGION-ID              DC08Q130
+00824                                 GRPIDENT-HDR-REGION-ID            DC08Q130
+00825                                                                   DC08Q130
+00826      MOVE PD-SITE-CODE   TO     ACCBILL-HDR-DIVISION-CD           DC08Q130
+00827                                 ACCBNA-HDR-DIVISION-CD            DC08Q130
+00828                                 GRPIDENT-HDR-DIVISION-CD          DC08Q130
+00829                                                                   DC08Q130
+00830      MOVE 'TBTB005'      TO     ACCBILL-HDR-TABLE-ID              DC08Q130
+00831      MOVE 'TBTC004'      TO     ACCBNA-HDR-TABLE-ID               DC08Q130
+00832      MOVE 'TBTB310'      TO     GRPIDENT-HDR-TABLE-ID             DC08Q130
+00833                                                                   DC08Q130
+00834      MOVE DT-O-LONG-JUL  TO     ACCBILL-HDR-CYCLE-DT-CHAR         DC08Q130
+00835                                 ACCBNA-HDR-CYCLE-DT-CHAR          DC08Q130
+00836                                 GRPIDENT-HDR-CYCLE-DT-CHAR        DC08Q130
+00837                                                                   DC08Q130
+00838      IF BILLING-SOURCE = 'TAP'                                    DC08Q130
+00839         MOVE '14'        TO     WS-BILLING-SYSTEM-CD              DC08Q130
+00840      ELSE                                                         DC08Q130
+00841         MOVE '11'        TO     WS-BILLING-SYSTEM-CD              DC08Q130
+00842      END-IF                                                       DC08Q130
+00843                                                                   DC08Q130
+00844      MOVE WS-BILLING-SYSTEM-CD  TO ACCBILL-HDR-BILL-SYSTEM-CD     DC08Q130
+00845                                    ACCBNA-HDR-BILL-SYSTEM-CD      DC08Q130
+00846                                    GRPIDENT-HDR-BILL-SYSTEM-CD    DC08Q130
+00847                                                                   DC08Q130
+00848      PERFORM 8000-WRITE-ACCESS-BILL                               DC08Q130
+00849      PERFORM 8020-WRITE-NAME-ADDR                                 DC08Q130
+00850      PERFORM 8040-WRITE-GRP-IDENT.                                DC08Q130
+00851                                                                   DC08Q130
+00852 ******************************************************************DC08Q130
+00853 ***                   4190-READ-CYCLE-MASTER                   ***DC08Q130
+00854 ******************************************************************DC08Q130
+00855  4190-READ-CYCLE-MASTER.                                          DC08Q130
+00856      READ I-CYCLE-MASTER                                          DC08Q130
+00857          AT END                                                   DC08Q130
+00858       MOVE 'Y' TO WS010-CYCLE-MASTER-EOF-IND.                     DC08Q130
+00859 ******************************************************************DC08Q130
+00860 ***                   4200-PROCESS-100101                      ***DC08Q130
+00861 ******************************************************************DC08Q130
+00862  4200-PROCESS-100101.                                             DC08Q130
+00863      IF WS010-FIRST-100101-REC                                    DC08Q130
+00864         MOVE 'N' TO WS010-FIRST-100101-IND                        DC08Q130
+00865      ELSE                                                         DC08Q130
+00866         PERFORM 4210-WRITE-BILL-BNA-GRP-RECS                      DC08Q130
+00867      END-IF                                                       DC08Q130
+00868                                                                   DC08Q130
+00869      ADD 1            TO WS-BDT-100101-RECS-PROCESSED             DC08Q130
+00870                                                                   DC08Q130
+00871      INITIALIZE ACCBILL-DET-REC                                   DC08Q130
+00872      INITIALIZE ACCBNA-DET-REC                                    DC08Q130
+00873      INITIALIZE GRPIDENT-DET-REC                                  DC08Q130
+00874                                                                   DC08Q130
+00875      MOVE '1'                   TO ACCBILL-DET-REC-TYPE           DC08Q130
+00876                                    ACCBNA-DET-REC-TYPE            DC08Q130
+00877                                    GRPIDENT-DET-REC-TYPE          DC08Q130
+00878                                                                   DC08Q130
+00879      MOVE BILLING-NUM-BPHEDR    TO ACCBILL-ACCT-NBR               DC08Q130
+00880                                    ACCBNA-ACCT-NBR                DC08Q130
+00881                                    GRPIDENT-ACCT-ID               DC08Q130
+00882                                                                   DC08Q130
+00883      MOVE BILL-NPA-BPHEDR       TO GRPIDENT-BTN-NPA               DC08Q130
+00884                                                                   DC08Q130
+00885      MOVE BILL-NXX-BPHEDR       TO GRPIDENT-BTN-NXX               DC08Q130
+00886                                                                   DC08Q130
+00887      MOVE BILL-LINE-NUM-BPHEDR  TO GRPIDENT-BTN-LINE              DC08Q130
+00888                                                                   DC08Q130
+00889      MOVE CUST-CODE-BPHEDR      TO ACCBILL-ACCT-CUST-NBR          DC08Q130
+00890                                    ACCBNA-ACCT-CUST-NBR           DC08Q130
+00891                                    GRPIDENT-ACCT-ID(11:3)         DC08Q130
+00892                                    GRPIDENT-BTN-CUST-NBR          DC08Q130
+00893                                                                   DC08Q130
+00894      MOVE SPACES                TO  SN01ADT-AREA                  DC08Q130
+00895      MOVE 640                   TO  DT-AREA-LENGTH                DC08Q130
+00896      MOVE 1                     TO  DT-FUNCTION                   DC08Q130
+00897      MOVE BILL-DATE-W-CC-BPHEDR TO  DT-PRIMARY-DATE               DC08Q130
+00898      MOVE 'Y'                   TO  DT-YEAR-FIRST                 DC08Q130
+00899      CALL SN01ADT USING SN01ADT-AREA                              DC08Q130
+00900 *    DISPLAY 'SN01ADT RETURN CODE2 = ' RETURN-CODE                DC08Q130
+00901                                                                   DC08Q130
+00902      IF RETURN-CODE = 0                                           DC08Q130
+00903         CONTINUE                                                  DC08Q130
+00904      ELSE                                                         DC08Q130
+00905         IF BILL-DATE-W-CC-BPHEDR(5:2) = '02' AND                  DC08Q130
+00906            BILL-DATE-W-CC-BPHEDR(7:2) = '29'                      DC08Q130
+00907            MOVE '03' TO BILL-DATE-W-CC-BPHEDR(5:2)                DC08Q130
+00908            MOVE '01' TO BILL-DATE-W-CC-BPHEDR(7:2)                DC08Q130
+00909            DISPLAY ' BILL DATE CHANGED DUE TO 02/29'              DC08Q130
+00910            DISPLAY ' NEW DATE : ' BILL-DATE-W-CC-BPHEDR           DC08Q130
+00911            MOVE SPACES TO SN01ADT-AREA                            DC08Q130
+00912            MOVE 640    TO DT-AREA-LENGTH                          DC08Q130
+00913            MOVE 1      TO DT-FUNCTION                             DC08Q130
+00914            MOVE BILL-DATE-W-CC-BPHEDR TO DT-P-LONG-GREG           DC08Q130
+00915            MOVE 'Y'    TO DT-YEAR-FIRST                           DC08Q130
+00916                                                                   DC08Q130
+00917            CALL SN01ADT USING SN01ADT-AREA                        DC08Q130
+00918            DISPLAY 'SN01ADT RETURN CODE2B = ' RETURN-CODE         DC08Q130
+00919                                                                   DC08Q130
+00920         END-IF                                                    DC08Q130
+00921      END-IF                                                       DC08Q130
+00922                                                                   DC08Q130
+00923      MOVE DT-O-LONG-JUL         TO ACCBILL-JULIAN-BILL-DT         DC08Q130
+00924                                    ACCBNA-JULIAN-BILL-DT          DC08Q130
+00925                                                                   DC08Q130
+00926      MOVE BILL-DATE-W-CC-BPHEDR TO ACCBILL-BILL-DATE              DC08Q130
+00927                                    ACCBNA-BILL-DATE               DC08Q130
+00928                                                                   DC08Q130
+00929      MOVE BILL-DATE-W-CC-BPHEDR(1:6) TO ACCBILL-DATA-DT-YYYYMM    DC08Q130
+00930                                         ACCBNA-DATA-DT-YYYYMM     DC08Q130
+00931                                                                   DC08Q130
+00932      MOVE PD-SITE-CODE          TO ACCBILL-DIV-CODE               DC08Q130
+00933                                    ACCBNA-DIV-CODE                DC08Q130
+00934                                    GRPIDENT-DIV-CODE              DC08Q130
+00935                                                                   DC08Q130
+00936      MOVE WS-BILLING-SYSTEM-CD  TO ACCBILL-BILL-SYS-CODE          DC08Q130
+00937                                    ACCBNA-BILL-SYS-CODE           DC08Q130
+00938                                    GRPIDENT-BILL-SYS-CODE         DC08Q130
+00939                                                                   DC08Q130
+00940      IF WS-BILLING-SYSTEM-CD = '14'                               DC08Q130
+00941 *--- IBS                                                          DC08Q130
+00942         MOVE SPACES             TO ACCBILL-ACNA                   DC08Q130
+00943                                    ACCBNA-ACNA                    DC08Q130
+00944                                    GRPIDENT-ACNA                  DC08Q130
+00945                                                                   DC08Q130
+00946         MOVE CUST-IDENT-BPHEDR  TO ACCBILL-OCN                    DC08Q130
+00947                                    ACCBNA-OCN                     DC08Q130
+00948                                    GRPIDENT-OCN                   DC08Q130
+00949                                                                   DC08Q130
+00950         MOVE '4'                TO ACCBILL-CUST-TYPE              DC08Q130
+00951                                    ACCBNA-CUST-TYPE               DC08Q130
+00952                                    GRPIDENT-CUST-TYPE             DC08Q130
+00953      ELSE                                                         DC08Q130
+00954 *--- CABS                                                         DC08Q130
+00955         MOVE CUST-IDENT-BPHEDR  TO ACCBILL-ACNA                   DC08Q130
+00956                                    ACCBNA-ACNA                    DC08Q130
+00957                                    GRPIDENT-ACNA                  DC08Q130
+00958                                                                   DC08Q130
+00959         MOVE SPACES             TO ACCBILL-OCN                    DC08Q130
+00960                                    ACCBNA-OCN                     DC08Q130
+00961                                    GRPIDENT-OCN                   DC08Q130
+00962                                                                   DC08Q130
+00963         MOVE CUSTOMER-TYPE-BPHEDR TO ACCBILL-CUST-TYPE            DC08Q130
+00964                                    ACCBNA-CUST-TYPE               DC08Q130
+00965                                    GRPIDENT-CUST-TYPE             DC08Q130
+00966      END-IF                                                       DC08Q130
+00967                                                                   DC08Q130
+00968      MOVE BILL-TYPE-BPHEDR      TO ACCBILL-BILL-TYPE              DC08Q130
+00969                                                                   DC08Q130
+00970      IF CUSTOMER-TYPE-BPHEDR = '2' OR                             DC08Q130
+00971         CUSTOMER-TYPE-BPHEDR = '3'                                DC08Q130
+00972         MOVE 'N'                TO GRPIDENT-WHSL-IND              DC08Q130
+00973      ELSE                                                         DC08Q130
+00974         MOVE 'Y'                TO GRPIDENT-WHSL-IND              DC08Q130
+00975      END-IF.                                                      DC08Q130
+00976                                                                   DC08Q130
+00977 ******************************************************************DC08Q130
+00978 ***              4210-WRITE-BILL-BNA-GRP-RECS                  ***DC08Q130
+00979 ******************************************************************DC08Q130
+00980  4210-WRITE-BILL-BNA-GRP-RECS.                                    DC08Q130
+00981      PERFORM 8000-WRITE-ACCESS-BILL                               DC08Q130
+00982      PERFORM 8020-WRITE-NAME-ADDR                                 DC08Q130
+00983      PERFORM 8040-WRITE-GRP-IDENT.                                DC08Q130
+00984                                                                   DC08Q130
+00985 ******************************************************************DC08Q130
+00986 ***                   4300-PROCESS-10050501                    ***DC08Q130
+00987 ******************************************************************DC08Q130
+00988  4300-PROCESS-10050501.                                           DC08Q130
+00989      ADD 1            TO WS-BDT-10050501-RECS-PROCESSED           DC08Q130
+00990                                                                   DC08Q130
+00991      MOVE NAME-ADD1-BFCHED2          TO  ACCBNA-ADDR-1            DC08Q130
+00992                                          ACCBNA-CUST-NAME         DC08Q130
+00993      MOVE NAME-ADD2-BFCHED2          TO  ACCBNA-ADDR-2            DC08Q130
+00994                                          ACCBNA-CUST-NAME(33:32)  DC08Q130
+00995      MOVE NAME-ADD3-BFCHED2          TO  ACCBNA-ADDR-3            DC08Q130
+00996                                          ACCBNA-CUST-NAME(65:32)  DC08Q130
+00997      MOVE NAME-ADD4-BFCHED2          TO  ACCBNA-ADDR-4            DC08Q130
+00998      MOVE NAME-ADD5-BFCHED2          TO  ACCBNA-ADDR-5.           DC08Q130
+00999                                                                   DC08Q130
+01000 ******************************************************************DC08Q130
+01001 ***                   8100-PROCESS-100510                      ***DC08Q130
+01002 ******************************************************************DC08Q130
+01003  8100-PROCESS-100510.                                             DC08Q130
+01004      ADD 1            TO WS-BDT-100510-RECS-PROCESSED             DC08Q130
+01005                                                                   DC08Q130
+01006      MOVE TOTAL-ADJ-APPLIED-BALDUE   TO  ACCBILL-ADJ-TOTAL        DC08Q130
+01007      MOVE INTER-ADJ-APPLIED-BALDUE   TO  ACCBILL-ADJ-INTER        DC08Q130
+01008      MOVE INTRA-ADJ-APPLIED-BALDUE   TO  ACCBILL-ADJ-INTRA        DC08Q130
+01009      MOVE UNSPEC-ADJ-APPLIED-BALDUE  TO  ACCBILL-ADJ-NONJUR       DC08Q130
+01010      MOVE LOCAL-ADJ-APPLIED-BALDUE   TO  ACCBILL-ADJ-LOCAL        DC08Q130
+01011      MOVE AMT-LAST-BILL-BALDUE       TO  ACCBILL-PREV-BILL-AMT    DC08Q130
+01012      MOVE PAY-APPLIED-BALDUE         TO  ACCBILL-PYMT-APPLIED     DC08Q130
+01013      MOVE TOTAL-BAL-DUE-BALDUE       TO  ACCBILL-TOT-BAL-DUE.     DC08Q130
+01014                                                                   DC08Q130
+01015 ******************************************************************DC08Q130
+01016 ***                   4500-PROCESS-100512                      ***DC08Q130
+01017 ******************************************************************DC08Q130
+01018  4500-PROCESS-100512.                                             DC08Q130
+01019      ADD 1            TO WS-BDT-100512-RECS-PROCESSED             DC08Q130
+01020                                                                   DC08Q130
+01021      MOVE LATE-PAY-CHGS-DTLCC1       TO  ACCBILL-LPC-TOTAL        DC08Q130
+01022      MOVE LATE-PAY-CHGS-INTER-DTLCC1 TO  ACCBILL-LPC-INTER        DC08Q130
+01023      MOVE LATE-PAY-CHGS-INTRA-DTLCC1 TO  ACCBILL-LPC-INTRA        DC08Q130
+01024      MOVE LPC-NON-DISTINCT-DTLCC1    TO  ACCBILL-LPC-NONJUR       DC08Q130
+01025                                                                   DC08Q130
+01026      MOVE TOTAL-ACCESS-CHGS-DTLCC1   TO  ACCBILL-ACC-TOTAL        DC08Q130
+01027      MOVE INTER-ACCESS-CHGS-DTLCC1   TO  ACCBILL-ACC-INTER        DC08Q130
+01028      MOVE INTRA-ACCESS-CHGS-DTLCC1   TO  ACCBILL-ACC-INTRA        DC08Q130
+01029      MOVE LOCAL-ACCESS-CHGS-DTLCC1   TO  ACCBILL-ACC-LOCAL        DC08Q130
+01030                                                                   DC08Q130
+01031      MOVE FROM-DATE-W-CC-DTLCC1      TO  ACCBILL-MNTH-CHRG-FR-DATEDC08Q130
+01032      MOVE THRU-DATE-W-CC-DTLCC1      TO  ACCBILL-MNTH-CHRG-TO-DATEDC08Q130
+01033      MOVE DUE-BY-DATE-W-CC-DTLCC1    TO  ACCBILL-PYMT-DUE-DATE.   DC08Q130
+01034                                                                   DC08Q130
+01035 ******************************************************************DC08Q130
+01036 ***                   4600-PROCESS-100513                      ***DC08Q130
+01037 ******************************************************************DC08Q130
+01038  4600-PROCESS-100513.                                             DC08Q130
+01039      ADD 1            TO WS-BDT-100513-RECS-PROCESSED             DC08Q130
+01040                                                                   DC08Q130
+01041      MOVE TOTAL-OCC-CHGS-DTLCC2      TO  ACCBILL-OCC-TOTAL        DC08Q130
+01042      MOVE INTER-OCC-CHGS-DTLCC2      TO  ACCBILL-OCC-INTER        DC08Q130
+01043      MOVE INTRA-OCC-CHGS-DTLCC2      TO  ACCBILL-OCC-INTRA        DC08Q130
+01044      MOVE UNSPC-OCC-CHGS-DTLCC2      TO  ACCBILL-OCC-NONJUR       DC08Q130
+01045      MOVE TOTAL-USE-CHGS-DTLCC2      TO  ACCBILL-USAGE-TOTAL      DC08Q130
+01046      MOVE INTER-USE-CHGS-DTLCC2      TO  ACCBILL-USAGE-INTER      DC08Q130
+01047      MOVE INTRA-USE-CHGS-DTLCC2      TO  ACCBILL-USAGE-INTRA      DC08Q130
+01048      MOVE TOTAL-TAXES-DTLCC2         TO  ACCBILL-TAXES-TOTAL      DC08Q130
+01049      MOVE TOTAL-CUR-CHGS-DTLCC2      TO  ACCBILL-CURCHG-TOTAL     DC08Q130
+01050      MOVE TOTAL-AMT-DUE-DTLCC2       TO  ACCBILL-TOT-DUE-AMT      DC08Q130
+01051      MOVE TOTAL-SURCHARGES-DTLCC2    TO  ACCBILL-SURCHG-TOTAL.    DC08Q130
+01052                                                                   DC08Q130
+01053 ******************************************************************DC08Q130
+01054 ***                   4700-PROCESS-10051301                    ***DC08Q130
+01055 ******************************************************************DC08Q130
+01056  4700-PROCESS-10051301.                                           DC08Q130
+01057      ADD 1            TO WS-BDT-10051301-RECS-PROCESSED           DC08Q130
+01058                                                                   DC08Q130
+01059      MOVE LOCAL-OCC-CHGS-DTLCC2-1    TO  ACCBILL-OCC-LOCAL        DC08Q130
+01060      MOVE LOCAL-USE-CHGS-DTLCC2-1    TO  ACCBILL-USAGE-LOCAL.     DC08Q130
+01061                                                                   DC08Q130
+01062 ******************************************************************DC08Q130
+01063 ***                   6000-PROCESS-400505                      ***DC08Q130
+01064 ******************************************************************DC08Q130
+01065  6000-PROCESS-400505.                                             DC08Q130
+01066      ADD 1            TO WS-BDT-400505-RECS-PROCESSED             DC08Q130
+01067                                                                   DC08Q130
+01068      MOVE TAX-CODE-FED-CSRID         TO  ACCBILL-FED-TAX-EXMPT    DC08Q130
+01069      MOVE TAX-CODE-STATE-CSRID       TO  ACCBILL-ST-TAX-EXMPT     DC08Q130
+01070      MOVE TAX-CODE-CNTY-CSRID        TO  ACCBILL-CNTY-TAX-EXMPT   DC08Q130
+01071      MOVE TAX-CODE-CITY-CSRID        TO  ACCBILL-CITY-TAX-EXMPT.  DC08Q130
+01072                                                                   DC08Q130
+01073 ******************************************************************DC08Q130
+01074 ***                8000-WRITE-ACCESS-BILL                      ***DC08Q130
+01075 ******************************************************************DC08Q130
+01076  8000-WRITE-ACCESS-BILL.                                          DC08Q130
+01077      WRITE O-ACCBILL-RECORD                                       DC08Q130
+01078                                                                   DC08Q130
+01079      ADD 1            TO WS-ACCESS-BILL-REC-COUNT.                DC08Q130
+01080                                                                   DC08Q130
+01081 ******************************************************************DC08Q130
+01082 ***                8020-WRITE-NAME-ADDR                        ***DC08Q130
+01083 ******************************************************************DC08Q130
+01084  8020-WRITE-NAME-ADDR.                                            DC08Q130
+01085      WRITE O-ACCBNA-RECORD                                        DC08Q130
+01086                                                                   DC08Q130
+01087      ADD 1            TO WS-NAME-ADDR-REC-COUNT.                  DC08Q130
+01088                                                                   DC08Q130
+01089 ******************************************************************DC08Q130
+01090 ***                8040-WRITE-GRP-IDENT                        ***DC08Q130
+01091 ******************************************************************DC08Q130
+01092  8040-WRITE-GRP-IDENT.                                            DC08Q130
+01093      WRITE O-GRPIDENT-RECORD                                      DC08Q130
+01094                                                                   DC08Q130
+01095      ADD 1            TO WS-GRP-IDENT-REC-COUNT.                  DC08Q130
+01096                                                                   DC08Q130
+01097 ******************************************************************DC08Q130
+01098 ***                8100-CREATE-IC-CD-PARM                      ***DC08Q130
+01099 ******************************************************************DC08Q130
+01100  8100-CREATE-IC-CD-PARM.                                          DC08Q130
+01101      MOVE WS-CD-PARM1          TO OUT-IC-CD-REC                   DC08Q130
+01102      WRITE OUT-IC-CD-REC                                          DC08Q130
+01103                                                                   DC08Q130
+01104      MOVE WS-CD-PARM2-IC       TO OUT-IC-CD-REC                   DC08Q130
+01105      WRITE OUT-IC-CD-REC                                          DC08Q130
+01106                                                                   DC08Q130
+01107      MOVE WS-CD-PARM3          TO OUT-IC-CD-REC                   DC08Q130
+01108      WRITE OUT-IC-CD-REC                                          DC08Q130
+01109                                                                   DC08Q130
+01110      MOVE WS-CD-PARM4          TO OUT-IC-CD-REC                   DC08Q130
+01111      WRITE OUT-IC-CD-REC                                          DC08Q130
+01112 *********************FOR ACCBILL FILE**************************** DC08Q130
+01113                                                                   DC08Q130
+01114      IF WS-BILLING-SYSTEM-CD = '14'                               DC08Q130
+01115          MOVE 'PFQ24.TBTB005.ACCBILL(0)        '                  DC08Q130
+01116                                TO CD-PARM5-DSN                    DC08Q130
+01117          MOVE 'Q24'            TO CD-PARM-IC-DSNODE               DC08Q130
+01118      ELSE                                                         DC08Q130
+01119          MOVE 'PFQ13.TBTB005.ACCBILL(0)        '                  DC08Q130
+01120                                TO CD-PARM5-DSN                    DC08Q130
+01121          MOVE 'Q13'            TO CD-PARM-IC-DSNODE               DC08Q130
+01122      END-IF                                                       DC08Q130
+01123      MOVE PD-SITE-CODE         TO CD-PARM5-SITE                   DC08Q130
+01124      MOVE WS-CD-PARM5          TO OUT-IC-CD-REC                   DC08Q130
+01125      WRITE OUT-IC-CD-REC                                          DC08Q130
+01126                                                                   DC08Q130
+01127      MOVE PD-SITE-CODE         TO CD-PARM-IC-SITE                 DC08Q130
+01128      MOVE 'TBTB005'            TO CD-PARM-IC-FILENAME             DC08Q130
+01129      MOVE 'LOAD01(+1)'         TO CD-PARM-IC-LASTNODE             DC08Q130
+01130      MOVE WS-CD-PARM-IC        TO OUT-IC-CD-REC                   DC08Q130
+01131      WRITE OUT-IC-CD-REC                                          DC08Q130
+01132 *********20APR2009************************************************DC08Q130
+01133      IF WS-BILLING-SYSTEM-CD = '14'                               DC08Q130
+01134          MOVE 'PFQ24.TBTB005.TRLR(0)           '                  DC08Q130
+01135                                TO TR-PARM5-DSN                    DC08Q130
+01136          MOVE 'Q24'            TO TR-PARM-IC-DSNODE               DC08Q130
+01137      ELSE                                                         DC08Q130
+01138          MOVE 'PFQ13.TBTB005.TRLR(0)           '                  DC08Q130
+01139                                TO TR-PARM5-DSN                    DC08Q130
+01140          MOVE 'Q13'            TO TR-PARM-IC-DSNODE               DC08Q130
+01141      END-IF                                                       DC08Q130
+01142      MOVE PD-SITE-CODE         TO TR-PARM5-SITE                   DC08Q130
+01143      MOVE WS-TR-PARM5          TO OUT-IC-CD-REC                   DC08Q130
+01144      WRITE OUT-IC-CD-REC                                          DC08Q130
+01145                                                                   DC08Q130
+01146      MOVE PD-SITE-CODE         TO TR-PARM-IC-SITE                 DC08Q130
+01147      MOVE 'TBTB005'            TO TR-PARM-IC-FILENAME             DC08Q130
+01148      MOVE 'TRLR01(+1)'         TO TR-PARM-IC-LASTNODE             DC08Q130
+01149      MOVE WS-TR-PARM-IC        TO OUT-IC-CD-REC                   DC08Q130
+01150      WRITE OUT-IC-CD-REC                                          DC08Q130
+01151                                                                   DC08Q130
+01152 *********************FOR BNA FILE*********************************DC08Q130
+01153      MOVE SPACES               TO OUT-IC-CD-REC                   DC08Q130
+01154      WRITE OUT-IC-CD-REC                                          DC08Q130
+01155                                                                   DC08Q130
+01156      MOVE WS-CD-PARM2-IC       TO OUT-IC-CD-REC                   DC08Q130
+01157      WRITE OUT-IC-CD-REC                                          DC08Q130
+01158                                                                   DC08Q130
+01159      MOVE WS-CD-PARM3          TO OUT-IC-CD-REC                   DC08Q130
+01160      WRITE OUT-IC-CD-REC                                          DC08Q130
+01161                                                                   DC08Q130
+01162      MOVE WS-CD-PARM4          TO OUT-IC-CD-REC                   DC08Q130
+01163      WRITE OUT-IC-CD-REC                                          DC08Q130
+01164                                                                   DC08Q130
+01165      IF WS-BILLING-SYSTEM-CD = '14'                               DC08Q130
+01166          MOVE 'PFQ24.TBTC004.BNA(0)            '                  DC08Q130
+01167                                TO CD-PARM5-DSN                    DC08Q130
+01168          MOVE 'Q24'            TO CD-PARM-IC-DSNODE               DC08Q130
+01169      ELSE                                                         DC08Q130
+01170          MOVE 'PFQ13.TBTC004.BNA(0)            '                  DC08Q130
+01171                                TO CD-PARM5-DSN                    DC08Q130
+01172          MOVE 'Q13'            TO CD-PARM-IC-DSNODE               DC08Q130
+01173      END-IF                                                       DC08Q130
+01174      MOVE PD-SITE-CODE         TO CD-PARM5-SITE                   DC08Q130
+01175      MOVE WS-CD-PARM5          TO OUT-IC-CD-REC                   DC08Q130
+01176      WRITE OUT-IC-CD-REC                                          DC08Q130
+01177                                                                   DC08Q130
+01178      MOVE PD-SITE-CODE         TO CD-PARM-IC-SITE                 DC08Q130
+01179      MOVE 'TBTC004'            TO CD-PARM-IC-FILENAME             DC08Q130
+01180      MOVE 'LOAD01(+1)'         TO CD-PARM-IC-LASTNODE             DC08Q130
+01181      MOVE WS-CD-PARM-IC        TO OUT-IC-CD-REC                   DC08Q130
+01182      WRITE OUT-IC-CD-REC                                          DC08Q130
+01183 *********20APR2009************************************************DC08Q130
+01184      IF WS-BILLING-SYSTEM-CD = '14'                               DC08Q130
+01185          MOVE 'PFQ24.TBTC004.TRLR(0)           '                  DC08Q130
+01186                                TO TR-PARM5-DSN                    DC08Q130
+01187          MOVE 'Q24'            TO TR-PARM-IC-DSNODE               DC08Q130
+01188      ELSE                                                         DC08Q130
+01189          MOVE 'PFQ13.TBTC004.TRLR(0)           '                  DC08Q130
+01190                                TO TR-PARM5-DSN                    DC08Q130
+01191          MOVE 'Q13'            TO TR-PARM-IC-DSNODE               DC08Q130
+01192      END-IF                                                       DC08Q130
+01193      MOVE PD-SITE-CODE         TO TR-PARM5-SITE                   DC08Q130
+01194      MOVE WS-TR-PARM5          TO OUT-IC-CD-REC                   DC08Q130
+01195      WRITE OUT-IC-CD-REC                                          DC08Q130
+01196                                                                   DC08Q130
+01197      MOVE PD-SITE-CODE         TO TR-PARM-IC-SITE                 DC08Q130
+01198      MOVE 'TBTC004'            TO TR-PARM-IC-FILENAME             DC08Q130
+01199      MOVE 'TRLR01(+1)'         TO TR-PARM-IC-LASTNODE             DC08Q130
+01200      MOVE WS-TR-PARM-IC        TO OUT-IC-CD-REC                   DC08Q130
+01201      WRITE OUT-IC-CD-REC                                          DC08Q130
+01202                                                                   DC08Q130
+01203 *********************FOR GRPIDENT FILE*************************** DC08Q130
+01204      MOVE SPACES               TO OUT-IC-CD-REC                   DC08Q130
+01205      WRITE OUT-IC-CD-REC                                          DC08Q130
+01206                                                                   DC08Q130
+01207      MOVE WS-CD-PARM2-IC       TO OUT-IC-CD-REC                   DC08Q130
+01208      WRITE OUT-IC-CD-REC                                          DC08Q130
+01209                                                                   DC08Q130
+01210      MOVE WS-CD-PARM3          TO OUT-IC-CD-REC                   DC08Q130
+01211      WRITE OUT-IC-CD-REC                                          DC08Q130
+01212                                                                   DC08Q130
+01213      MOVE WS-CD-PARM4          TO OUT-IC-CD-REC                   DC08Q130
+01214      WRITE OUT-IC-CD-REC                                          DC08Q130
+01215                                                                   DC08Q130
+01216      IF WS-BILLING-SYSTEM-CD = '14'                               DC08Q130
+01217          MOVE 'PFQ24.TBTB310.GRPIDENT(0)       '                  DC08Q130
+01218                                TO CD-PARM5-DSN                    DC08Q130
+01219          MOVE 'Q24'            TO CD-PARM-IC-DSNODE               DC08Q130
+01220      ELSE                                                         DC08Q130
+01221          MOVE 'PFQ13.TBTB310.GRPIDENT(0)       '                  DC08Q130
+01222                                TO CD-PARM5-DSN                    DC08Q130
+01223          MOVE 'Q13'            TO CD-PARM-IC-DSNODE               DC08Q130
+01224      END-IF                                                       DC08Q130
+01225      MOVE PD-SITE-CODE         TO CD-PARM5-SITE                   DC08Q130
+01226      MOVE WS-CD-PARM5          TO OUT-IC-CD-REC                   DC08Q130
+01227      WRITE OUT-IC-CD-REC                                          DC08Q130
+01228                                                                   DC08Q130
+01229      MOVE PD-SITE-CODE         TO CD-PARM-IC-SITE                 DC08Q130
+01230      MOVE 'TBTB310'            TO CD-PARM-IC-FILENAME             DC08Q130
+01231      MOVE 'LOAD01(+1)'         TO CD-PARM-IC-LASTNODE             DC08Q130
+01232      MOVE WS-CD-PARM-IC        TO OUT-IC-CD-REC                   DC08Q130
+01233      WRITE OUT-IC-CD-REC                                          DC08Q130
+01234                                                                   DC08Q130
+01235 *********20APR2009************************************************DC08Q130
+01236      IF WS-BILLING-SYSTEM-CD = '14'                               DC08Q130
+01237          MOVE 'PFQ24.TBTB310.TRLR(0)           '                  DC08Q130
+01238                                TO TR-PARM5-DSN                    DC08Q130
+01239          MOVE 'Q24'            TO TR-PARM-IC-DSNODE               DC08Q130
+01240      ELSE                                                         DC08Q130
+01241          MOVE 'PFQ13.TBTB310.TRLR(0)           '                  DC08Q130
+01242                                TO TR-PARM5-DSN                    DC08Q130
+01243          MOVE 'Q13'            TO TR-PARM-IC-DSNODE               DC08Q130
+01244      END-IF                                                       DC08Q130
+01245      MOVE PD-SITE-CODE         TO TR-PARM5-SITE                   DC08Q130
+01246      MOVE WS-TR-PARM5          TO OUT-IC-CD-REC                   DC08Q130
+01247      WRITE OUT-IC-CD-REC                                          DC08Q130
+01248                                                                   DC08Q130
+01249      MOVE PD-SITE-CODE         TO TR-PARM-IC-SITE                 DC08Q130
+01250      MOVE 'TBTB310'            TO TR-PARM-IC-FILENAME             DC08Q130
+01251      MOVE 'TRLR01(+1)'         TO TR-PARM-IC-LASTNODE             DC08Q130
+01252      MOVE WS-TR-PARM-IC        TO OUT-IC-CD-REC                   DC08Q130
+01253      WRITE OUT-IC-CD-REC                                          DC08Q130
+01254                                                                   DC08Q130
+01255      MOVE WS-CD-PARMLAST       TO OUT-IC-CD-REC                   DC08Q130
+01256      WRITE OUT-IC-CD-REC.                                         DC08Q130
+01257                                                                   DC08Q130
+01258 ******************************************************************DC08Q130
+01259 ***             8999-CREATE-ICORE-TRL-RECS                     ***DC08Q130
+01260 ******************************************************************DC08Q130
+01261  8999-CREATE-ICORE-TRL-RECS.                                      DC08Q130
+01262      INITIALIZE ACCBILL-TRL-REC                                   DC08Q130
+01263      INITIALIZE ACCBNA-TRL-REC                                    DC08Q130
+01264      INITIALIZE GRPIDENT-TRL-REC                                  DC08Q130
+01265                                                                   DC08Q130
+01266      MOVE '9'     TO  ACCBILL-TRL-REC-TYPE                        DC08Q130
+01267                       ACCBNA-TRL-REC-TYPE                         DC08Q130
+01268                       GRPIDENT-TRL-REC-TYPE                       DC08Q130
+01269                                                                   DC08Q130
+01270      MOVE WS-CYCLE-DT     TO     ACCBILL-TRL-CYCLE-DT             DC08Q130
+01271                                  ACCBNA-TRL-CYCLE-DT              DC08Q130
+01272                                  GRPIDENT-TRL-CYCLE-DT            DC08Q130
+01273                                                                   DC08Q130
+01274      MOVE 'B'             TO     ACCBILL-TRL-REGION-ID            DC08Q130
+01275                                  ACCBNA-TRL-REGION-ID             DC08Q130
+01276                                  GRPIDENT-TRL-REGION-ID           DC08Q130
+01277                                                                   DC08Q130
+01278      MOVE PD-SITE-CODE    TO     ACCBILL-TRL-DIVISION-CD          DC08Q130
+01279                                  ACCBNA-TRL-DIVISION-CD           DC08Q130
+01280                                  GRPIDENT-TRL-DIVISION-CD         DC08Q130
+01281                                                                   DC08Q130
+01282      MOVE 'TBTB005'       TO     ACCBILL-TRL-TABLE-ID             DC08Q130
+01283      MOVE 'TBTC004'       TO     ACCBNA-TRL-TABLE-ID              DC08Q130
+01284      MOVE 'TBTB310'       TO     GRPIDENT-TRL-TABLE-ID.           DC08Q130
+01285                                                                   DC08Q130
+01286 ******************************************************************DC08Q130
+01287 ***                9000-CLOSE-PROCESSING                       ***DC08Q130
+01288 ******************************************************************DC08Q130
+01289  9000-CLOSE-PROCESSING.                                           DC08Q130
+01290      MOVE WS-ACCESS-BILL-REC-COUNT   TO  WS-ACCESS-BILL-TRLR-COUNTDC08Q130
+01291      SUBTRACT 1 FROM WS-ACCESS-BILL-TRLR-COUNT                    DC08Q130
+01292      MOVE WS-ACCESS-BILL-TRLR-COUNT  TO  ACCBILL-TRL-REC-COUNT    DC08Q130
+01293      PERFORM 8000-WRITE-ACCESS-BILL                               DC08Q130
+01294                                                                   DC08Q130
+01295      MOVE WS-NAME-ADDR-REC-COUNT     TO  WS-NAME-ADDR-TRLR-COUNT  DC08Q130
+01296      SUBTRACT 1 FROM WS-NAME-ADDR-TRLR-COUNT                      DC08Q130
+01297      MOVE WS-NAME-ADDR-TRLR-COUNT    TO  ACCBNA-TRL-REC-COUNT     DC08Q130
+01298      PERFORM 8020-WRITE-NAME-ADDR                                 DC08Q130
+01299                                                                   DC08Q130
+01300      MOVE WS-GRP-IDENT-REC-COUNT     TO  WS-GRP-IDENT-TRLR-COUNT  DC08Q130
+01301      SUBTRACT 1 FROM WS-GRP-IDENT-TRLR-COUNT                      DC08Q130
+01302      MOVE WS-GRP-IDENT-TRLR-COUNT    TO  GRPIDENT-TRL-REC-COUNT   DC08Q130
+01303      PERFORM 8040-WRITE-GRP-IDENT                                 DC08Q130
+01304                                                                   DC08Q130
+01305      MOVE 'TBTB005'                  TO  BIL-DUMMY-TABLE-ID       DC08Q130
+01306      MOVE 'FILE COMPLETE'            TO  BIL-DUMMY-TRL-MSG        DC08Q130
+01307      WRITE O-ACCBILL-DUMMY-TRL-RECORD                             DC08Q130
+01308                                                                   DC08Q130
+01309      MOVE 'TBTC004'                  TO  BNA-DUMMY-TABLE-ID       DC08Q130
+01310      MOVE 'FILE COMPLETE'            TO  BNA-DUMMY-TRL-MSG        DC08Q130
+01311      WRITE O-ACCBNA-DUMMY-TRL-RECORD                              DC08Q130
+01312                                                                   DC08Q130
+01313      MOVE 'TBTB310'                  TO  GRP-DUMMY-TABLE-ID       DC08Q130
+01314      MOVE 'FILE COMPLETE'            TO  GRP-DUMMY-TRL-MSG        DC08Q130
+01315      WRITE O-GRPIDENT-DUMMY-TRL-RECORD                            DC08Q130
+01316                                                                   DC08Q130
+01317      CLOSE I-BDT-FILE                                             DC08Q130
+01318            I-CYCLE-FILE                                           DC08Q130
+01319            I-CYCLE-MASTER                                         DC08Q130
+01320            O-ACCBILL-FILE                                         DC08Q130
+01321            O-ACCBNA-FILE                                          DC08Q130
+01322            O-GRPIDENT-FILE                                        DC08Q130
+01323            O-ACCBILL-DUMMY-TRL-FILE                               DC08Q130
+01324            O-ACCBNA-DUMMY-TRL-FILE                                DC08Q130
+01325            O-GRPIDENT-DUMMY-TRL-FILE                              DC08Q130
+01326            O-CYCLE-FILE                                           DC08Q130
+01327            O-IC-CD-PARM                                           DC08Q130
+01328                                                                   DC08Q130
+01329      DISPLAY ' '                                                  DC08Q130
+01330      IF WS-BILLING-SYSTEM-CD = '14'                               DC08Q130
+01331         DISPLAY '***** DC08Q24 JOB STATISTICS *****'              DC08Q130
+01332      ELSE                                                         DC08Q130
+01333         DISPLAY '***** DC08Q13 JOB STATISTICS *****'              DC08Q130
+01334      END-IF                                                       DC08Q130
+01335      DISPLAY '  CYCLE DATE: ', WS-CYCLE-DT                        DC08Q130
+01336      DISPLAY '  BILL PERIOD PROCESSED: ', HOLD-BP1-IRN000-YMD     DC08Q130
+01337      DISPLAY ' '                                                  DC08Q130
+01338      DISPLAY 'INPUT BDT RECORDS PROCESSED:'                       DC08Q130
+01339      DISPLAY '           HEADER RECORDS: ',                       DC08Q130
+01340                                     WS-BDT-HDR-RECS-PROCESSED     DC08Q130
+01341      DISPLAY '           100101 RECORDS: ',                       DC08Q130
+01342                                     WS-BDT-100101-RECS-PROCESSED  DC08Q130
+01343      DISPLAY '         10050501 RECORDS: ',                       DC08Q130
+01344                                     WS-BDT-10050501-RECS-PROCESSEDDC08Q130
+01345      DISPLAY '           100510 RECORDS: ',                       DC08Q130
+01346                                     WS-BDT-100510-RECS-PROCESSED  DC08Q130
+01347      DISPLAY '           100512 RECORDS: ',                       DC08Q130
+01348                                     WS-BDT-100512-RECS-PROCESSED  DC08Q130
+01349      DISPLAY '           100513 RECORDS: ',                       DC08Q130
+01350                                     WS-BDT-100513-RECS-PROCESSED  DC08Q130
+01351      DISPLAY '         10051301 RECORDS: ',                       DC08Q130
+01352                                     WS-BDT-10051301-RECS-PROCESSEDDC08Q130
+01353      DISPLAY '           400505 RECORDS: ',                       DC08Q130
+01354                                     WS-BDT-400505-RECS-PROCESSED  DC08Q130
+01355      DISPLAY ' '                                                  DC08Q130
+01356      DISPLAY 'OUTPUT RECORDS WRITTEN:'                            DC08Q130
+01357      DISPLAY '      ACCESS BILL RECORDS: ',                       DC08Q130
+01358                                     WS-ACCESS-BILL-REC-COUNT      DC08Q130
+01359      DISPLAY '   NAME & ADDRESS RECORDS: ',                       DC08Q130
+01360                                     WS-NAME-ADDR-REC-COUNT        DC08Q130
+01361      DISPLAY '    GROUP IDENTIFIER RECS: ',                       DC08Q130
+01362                                     WS-GRP-IDENT-REC-COUNT.       DC08Q130
+01363                                                                   DC08Q130
+01364 ******************************************************************DC08Q130
+01365 *   END OF PROGRAM DC08Q130                                       DC08Q130
+01366 ******************************************************************DC08Q130
+

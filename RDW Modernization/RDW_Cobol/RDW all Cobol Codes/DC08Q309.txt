@@ -1,0 +1,656 @@
+                                                                        09/25/14
+                                                                        DC08Q309
+                                                                           LV018
+00001  IDENTIFICATION DIVISION.                                         09/25/14
+00002  PROGRAM-ID. DC08Q309.                                            DC08Q309
+00003  AUTHOR.        KEVIN GREIF.                                         LV018
+00004  INSTALLATION.  BELLSOUTH SERVICES.                               DC08Q309
+00005  DATE-WRITTEN.  JANUARY 17, 2007.                                 DC08Q309
+00006  DATE-COMPILED. DATE-WILL-BE-SUPPLIED-BY-OS.                      DC08Q309
+00007  SKIP2                                                            DC08Q309
+00008 ***********************N O T I C E******************************* DC08Q309
+00009 *   NOT FOR DISCLOSURE OUTSIDE THE BELLSOUTH COMPANIES          * DC08Q309
+00010 ***************************************************************** DC08Q309
+00011 *                                                               * DC08Q309
+00012 *  OBJECTIVES:  ADD PRODUCT ASSIGNMENT CODE TO THE TYPE2        * DC08Q309
+00013 *               EXTRACT FILE RECORDS.                           * DC08Q309
+00014 *                                                               * DC08Q309
+00015 *  INPUT:      TYPE2IN  - TYPE2 RECORDS SORTED IN USOC, SC, AC  * DC08Q309
+00016 *                         ORDER                                 * DC08Q309
+00017 *                                                               * DC08Q309
+00018 *  OUTPUT:     TYPE2OUT - TYPE2 RECORDS WITH PRODUCT CODE       * DC08Q309
+00019 *                         ASSIGNMENT                            * DC08Q309
+00020 *                                                               * DC08Q309
+00021 *  MAJOR                                                        * DC08Q309
+00022 *  FUNCTIONS:  ADD PRODUCT ASSIGNMENT CODES TO INPUT RECORDS    * DC08Q309
+00023 *              BY CALLING A CSS/PPS MODULE THAT ACCESSES A      * DC08Q309
+00024 *              DB2 TABLE TO ASSIGN A 'PRODUCT' CODE.            * DC08Q309
+00025 *                                                               * DC08Q309
+00026 *  CALLED                                                       * DC08Q309
+00027 *  PROGRAMS:   DC08Q391                                         * DC08Q309
+00028 *                                                               * DC08Q309
+00029 *+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++* DC08Q309
+00030 *                  HISTORY OF PROGRAM                           * DC08Q309
+00031 *  DATE      CHANGES                                   USERID   * DC08Q309
+00032 *  01/17/07  ORIGINAL CODE TAKEN FROM DC08C540         BLWSXXY  * DC08Q309
+00033 *  04/25/08  MAKE THE FOLLOWING REVISIONS:             YBGMHGW  * DC08Q309
+00034 *            1.REMOVE ALL LOGIC READING, LOADING AND            * DC08Q309
+00035 *              USING NPA-STATE TABLE                            * DC08Q309
+00036 *            2.REMOVE THE CURRENT SND FIELDS USED BY            * DC08Q309
+00037 *              AB01A10X AND REPLACE THEM BY USING THE           * DC08Q309
+00038 *              DC08Q39S COPYLIB                                 * DC08Q309
+00039 *            3.REPLACE THE A10ZAREA WITH DC08Q39R               * DC08Q309
+00040 *            4.REPLACE ALL OCCURRENCES OF AB01A10X WITH         * DC08Q309
+00041 *              DC08Q391                                         * DC08Q309
+00042 *            5.RENAME 1400-CALL-MODULE-A10X TO                  * DC08Q309
+00043 *              1400-CALL-MODULE-Q391                            * DC08Q309
+00044 *            6.BEGIN USING NEW LIST OF ATTRIBUTES FOR           * DC08Q309
+00045 *              CALLING DC08Q391                                 * DC08Q309
+00046 *            7.CHANGE REFERENCES TO A10Z SUBROUTINE             * DC08Q309
+00047 *              TO Q391                                          * DC08Q309
+00048 *            8.CREATE NEW WORKING STORAGE FIELD FOR A           * DC08Q309
+00049 *              DATE FIELD TO BE USED TO POPULATE                * DC08Q309
+00050 *              SND-DATA-DATE                                    * DC08Q309
+00051 *            9.MODIFY MOVE STATEMENTS IN PARA                   * DC08Q309
+00052 *              1300-SETUP-SEARCH TO REFLECT FIELDS              * DC08Q309
+00053 *              ASSOCIATED WITH NEW SUBROUTINE                   * DC08Q309
+00054 *           10.MODIFY DISPLAYS IN 9999-ABORT TO SHOW            * DC08Q309
+00055 *              NEW SUBROUTINE SENDING FIELDS                    * DC08Q309
+00056 *           11.ADD SAVE FIELDS FOR CLASS OF SERVICE, CENT FID   * DC08Q309
+00057 *              AND TRACKING INDICATOR.  USE THESE FIELDS IN     * DC08Q309
+00058 *              PARA 1200-PROCESS-TYPE2-RECORD.                  * DC08Q309
+00059 *  09/25/14  EMERGENCY FIX DUE TO SUBROUTINE NO LONGER  NB0438  * DC08Q309
+00060 *            BEING VALID                                        * DC08Q309
+00061 ***************************************************************** DC08Q309
+00062  ENVIRONMENT DIVISION.                                            DC08Q309
+00063  SKIP2                                                            DC08Q309
+00064  CONFIGURATION SECTION.                                           DC08Q309
+00065  SKIP2                                                            DC08Q309
+00066  SOURCE-COMPUTER. IBM-370.                                        DC08Q309
+00067  OBJECT-COMPUTER. IBM-370.                                        DC08Q309
+00068  SKIP2                                                            DC08Q309
+00069  SPECIAL-NAMES.                                                   DC08Q309
+00070      C01 IS TOP-OF-PAGE.                                          DC08Q309
+00071                                                                   DC08Q309
+00072  EJECT                                                            DC08Q309
+00073  INPUT-OUTPUT SECTION.                                            DC08Q309
+00074  SKIP2                                                            DC08Q309
+00075  FILE-CONTROL.                                                    DC08Q309
+00076                                                                   DC08Q309
+00077      SELECT I-TYPE2-FILE    ASSIGN TO  TYPE2IN                    DC08Q309
+00078             FILE STATUS     IS         WS-IND-FILE-STATUS.        DC08Q309
+00079                                                                   DC08Q309
+00080      SELECT O-TYPE2-FILE    ASSIGN TO  TYPE2OUT                   DC08Q309
+00081             FILE STATUS     IS         WS-IND-FILE-STATUS.        DC08Q309
+00082                                                                   DC08Q309
+00083  DATA DIVISION.                                                   DC08Q309
+00084  SKIP2                                                            DC08Q309
+00085  FILE SECTION.                                                    DC08Q309
+00086  SKIP2                                                            DC08Q309
+00087  FD  I-TYPE2-FILE                                                 DC08Q309
+00088      LABEL RECORDS ARE STANDARD                                   DC08Q309
+00089      RECORDING MODE F                                             DC08Q309
+00090      BLOCK CONTAINS 0 CHARACTERS                                  DC08Q309
+00091      DATA RECORD IS IN-TYPE2-REC.                                 DC08Q309
+00092  SKIP1                                                            DC08Q309
+00093  01  IN-TYPE2-REC.                                                DC08Q309
+00094      COPY DC08Q301 REPLACING 'ZZZZZ' BY IN.                       DC08Q309
+00095  SKIP2                                                            DC08Q309
+00096  FD  O-TYPE2-FILE                                                 DC08Q309
+00097      LABEL RECORDS ARE STANDARD                                   DC08Q309
+00098      RECORDING MODE F                                             DC08Q309
+00099      BLOCK CONTAINS 0 CHARACTERS                                  DC08Q309
+00100      DATA RECORD IS OUT-TYPE2-REC.                                DC08Q309
+00101  SKIP1                                                            DC08Q309
+00102  01  OUT-TYPE2-REC.                                               DC08Q309
+00103      COPY DC08Q301 REPLACING 'ZZZZZ' BY OUT.                      DC08Q309
+00104  EJECT                                                            DC08Q309
+00105  WORKING-STORAGE SECTION.                                         DC08Q309
+00106  01  FILLER                         PIC X(32)                     DC08Q309
+00107                          VALUE 'WORKING-STORAGE BEGINS HERE'.     DC08Q309
+00108  SKIP2                                                            DC08Q309
+00109 ************************************************************      DC08Q309
+00110 *                  CONSTANTS                                      DC08Q309
+00111 ************************************************************      DC08Q309
+00112  01  CONSTANTS.                                                   DC08Q309
+00113        05  WS-CON-NO                PIC X  VALUE 'N'.             DC08Q309
+00114        05  WS-CON-YES               PIC X  VALUE 'Y'.             DC08Q309
+00115        05  DC08Q391                 PIC X(8) VALUE 'DC08Q391'.    DC08Q309
+00116        05  SN01AAB                  PIC X(8) VALUE 'SN01AAB '.    DC08Q309
+00117                                                                   DC08Q309
+00118  01  ABEND-CODE-901          PIC S9(9) COMP SYNC VALUE +901.      DC08Q309
+00119  01  ABEND-CODE-902          PIC S9(9) COMP SYNC VALUE +902.      DC08Q309
+00120  01  ABEND-CODE-903          PIC S9(9) COMP SYNC VALUE +903.      DC08Q309
+00121  SKIP2                                                            DC08Q309
+00122 ************************************************************      DC08Q309
+00123 *                  COUNTERS                                       DC08Q309
+00124 ************************************************************      DC08Q309
+00125  01  COUNTERS.                                                    DC08Q309
+00126        05  WS-CTR-READ-TYPE2                 PIC 9(9) COMP-3      DC08Q309
+00127                                                     VALUE ZEROS.  DC08Q309
+00128        05  WS-CTR-WRITE-TYPE2                PIC 9(9) COMP-3      DC08Q309
+00129                                                     VALUE ZEROS.  DC08Q309
+00130        05  WS-CTR-NUM-CALLS                  PIC 9(9) COMP-3      DC08Q309
+00131                                                     VALUE ZEROS.  DC08Q309
+00132        05  WS-CTR-TEST                       PIC 9(9) COMP-3      DC08Q309
+00133                                                     VALUE ZEROS.  DC08Q309
+00134  SKIP2                                                            DC08Q309
+00135 ************************************************************      DC08Q309
+00136 *                  INDICATORS                                     DC08Q309
+00137 ************************************************************      DC08Q309
+00138  01  INDICATORS.                                                  DC08Q309
+00139                                                                   DC08Q309
+00140        05  WS-IND-EOF-TYPE2                  PIC X  VALUE 'N'.    DC08Q309
+00141            88  WS-IND-EOF-TYPE2-NOT-REACHD          VALUE 'N'.    DC08Q309
+00142            88  WS-IND-EOF-TYPE2-REACHED             VALUE 'Y'.    DC08Q309
+00143                                                                   DC08Q309
+00144        05  WS-IND-FILE-STATUS.                                    DC08Q309
+00145            10  WS-IND-FILE-STATUS-POS1       PIC X.               DC08Q309
+00146                88  WS-IND-STATUS-OK      VALUES ARE '0' THRU '1'. DC08Q309
+00147                88  WS-IND-STATUS-BAD     VALUES ARE '2' THRU '9'. DC08Q309
+00148            10  WS-IND-FILE-STATUS-POS2       PIC X.               DC08Q309
+00149                                                                   DC08Q309
+00150  01  HOLD-REVENUE-DATE.                                           DC08Q309
+00151      05  HOLD-REVENUE-CC    PIC X(2) VALUE '20'.                  DC08Q309
+00152      05  HOLD-REVENUE-YYMM  PIC X(4) VALUE SPACES.                DC08Q309
+00153      05  HOLD-REVENUE-DD    PIC X(2) VALUE '15'.                  DC08Q309
+00154  01  SAVE-AREAS.                                                  DC08Q309
+00155      05  SAVE-USOC           PIC X(05).                           DC08Q309
+00156      05  SAVE-SC             PIC X(03).                           DC08Q309
+00157      05  SAVE-RAC            PIC X(03).                           DC08Q309
+00158      05  SAVE-CLASS-OF-SVC   PIC X(05).                           DC08Q309
+00159      05  SAVE-TRACKING-IND   PIC X(02).                           DC08Q309
+00160      05  SAVE-CENT-FID       PIC X(03).                           DC08Q309
+00161      EJECT                                                        DC08Q309
+00162 ******************************************************************DC08Q309
+00163 *   SENDING FIELDS TO DC08Q391 PROGRAM                            DC08Q309
+00164 ******************************************************************DC08Q309
+00165      COPY DC08Q39S REPLACING 'ZZZ' BY SND.                        DC08Q309
+00166  EJECT                                                            DC08Q309
+00167 *************************************************************     DC08Q309
+00168 *******   RETURN AREA FOR DC08Q391 CALLED MODULE       ******     DC08Q309
+00169 *******          REVISED DECEMBER 2000                 ******     DC08Q309
+00170 *************************************************************     DC08Q309
+00171      COPY DC08Q39R.                                               DC08Q309
+00172  EJECT                                                            DC08Q309
+00173 ***************************************************************** DC08Q309
+00174 **                     DISPLAY MESSAGES                        ** DC08Q309
+00175 ***************************************************************** DC08Q309
+00176  01  DISPLAY-MESSAGES.                                            DC08Q309
+00177        05  WS-RPT-HEADING-1.                                      DC08Q309
+00178            10 WS-RPT-HEADING-1-CC            PIC X  VALUE '1'.    DC08Q309
+00179            10 FILLER                         PIC X(27)            DC08Q309
+00180                                                     VALUE SPACES. DC08Q309
+00181            10 FILLER                         PIC X(26)            DC08Q309
+00182               VALUE 'CIT PROGRAM STATISTICS'.                     DC08Q309
+00183        05  WS-RPT-HEADING-2.                                      DC08Q309
+00184            10 WS-RPT-HEADING-2-CC            PIC X  VALUE ' '.    DC08Q309
+00185            10 FILLER                         PIC X(20)            DC08Q309
+00186                                                     VALUE SPACES. DC08Q309
+00187            10 FILLER                         PIC X(39) VALUE      DC08Q309
+00188            'USOC PRODUCT CODE ASSIGNMENT (DC08Q309)'.             DC08Q309
+00189        05  WS-RPT-HEADING-3.                                      DC08Q309
+00190            10 WS-RPT-HEADING-3-CC            PIC X  VALUE ' '.    DC08Q309
+00191            10 FILLER                         PIC X(6)             DC08Q309
+00192                                                   VALUE 'DATE: '. DC08Q309
+00193            10 WS-RPT-HEADING-MONTH           PIC XX.              DC08Q309
+00194            10 FILLER                         PIC X  VALUE '/'.    DC08Q309
+00195            10 WS-RPT-HEADING-DAY             PIC XX.              DC08Q309
+00196            10 FILLER                         PIC X  VALUE '/'.    DC08Q309
+00197            10 WS-RPT-HEADING-YEAR            PIC XXXX.            DC08Q309
+00198                                                                   DC08Q309
+00199        05  WS-RPT-SEND-DATE.                                      DC08Q309
+00200            10 WS-RPT-SEND-CC                 PIC X  VALUE ' '.    DC08Q309
+00201            10 FILLER                         PIC X(40) VALUE      DC08Q309
+00202                       'SEND DATE USED            :            '.  DC08Q309
+00203            10 WS-RPT-SEND-MONTH              PIC XX.              DC08Q309
+00204            10 FILLER                         PIC X  VALUE '/'.    DC08Q309
+00205            10 WS-RPT-SEND-DAY                PIC XX.              DC08Q309
+00206            10 FILLER                         PIC X  VALUE '/'.    DC08Q309
+00207            10 WS-RPT-SEND-YEAR               PIC X(04).           DC08Q309
+00208                                                                   DC08Q309
+00209        05  WS-RPT-RECS-READ.                                      DC08Q309
+00210            10 FILLER                         PIC X  VALUE ' '.    DC08Q309
+00211            10 FILLER                         PIC X(38) VALUE      DC08Q309
+00212                       'RECORDS READ    (TYPE2IN) :'.              DC08Q309
+00213            10 FILLER                         PIC X  VALUE SPACE.  DC08Q309
+00214            10 WS-RPT-RECS-READ-CNT           PIC ZZZ,ZZZ,ZZ9.     DC08Q309
+00215        05  WS-RPT-CALLS-MADE.                                     DC08Q309
+00216            10 FILLER                         PIC X  VALUE ' '.    DC08Q309
+00217            10 FILLER                         PIC X(38) VALUE      DC08Q309
+00218                       'CALLS TO MODULE DC08Q391  :'.              DC08Q309
+00219            10 FILLER                         PIC X  VALUE SPACE.  DC08Q309
+00220            10 WS-RPT-RECS-CALLS-MADE         PIC ZZZ,ZZZ,ZZ9.     DC08Q309
+00221        05  WS-RPT-RECS-WRITTEN.                                   DC08Q309
+00222            10 FILLER                         PIC X  VALUE ' '.    DC08Q309
+00223            10 FILLER                         PIC X(38) VALUE      DC08Q309
+00224                       'RECORDS WRITTEN (TYPE2OUT):'.              DC08Q309
+00225            10 FILLER                         PIC X  VALUE SPACE.  DC08Q309
+00226            10 WS-RPT-RECS-WRITTEN-CNT        PIC ZZZ,ZZZ,ZZ9.     DC08Q309
+00227                                                                   DC08Q309
+00228 ************************************************************      DC08Q309
+00229 *                  ERROR-MESSAGES                                 DC08Q309
+00230 ************************************************************      DC08Q309
+00231      COPY DC08CWS9.                                               DC08Q309
+00232                                                                   DC08Q309
+00233        05  WS-ERR-EARNING-NUMBER             PIC X(40)            DC08Q309
+00234                 VALUE '**  INVALID EARNING NUMBER (NPA)      **'. DC08Q309
+00235        05  WS-ERR-READ-TYPE2IN               PIC X(40)            DC08Q309
+00236                 VALUE '**  UNABLE TO READ TYPE2 RECORD      **'.  DC08Q309
+00237        05  WS-ERR-WRITE-TYPE2OUT             PIC X(40)            DC08Q309
+00238                 VALUE '**  UNABLE TO WRITE TYPE2OUT FILE     **'. DC08Q309
+00239        05  WS-ERR-DB-ACCESS                  PIC X(40)            DC08Q309
+00240                 VALUE '**  INVALID RETURN CODE FROM DB ACCESS**'. DC08Q309
+00241                                                                   DC08Q309
+00242  01  FILLER                         PIC X(32)                     DC08Q309
+00243                          VALUE 'WORKING-STORAGE ENDS HERE  '.     DC08Q309
+00244  EJECT                                                            DC08Q309
+00245  PROCEDURE DIVISION.                                              DC08Q309
+00246 ************************************************************      DC08Q309
+00247 *                                                          *      DC08Q309
+00248 *            0000-MAINLINE                                 *      DC08Q309
+00249 *                                                          *      DC08Q309
+00250 * PURPOSE:   CONTROLS THE FLOW OF THE LOGIC.               *      DC08Q309
+00251 *                                                          *      DC08Q309
+00252 * CALLS:     0010-INITIALIZATION                           *      DC08Q309
+00253 *            0020-DISPLAY-STATS                            *      DC08Q309
+00254 *            1200-USOC-PROCESS-RECORD.                     *      DC08Q309
+00255 *                                                          *      DC08Q309
+00256 * CALLED BY: NONE.                                         *      DC08Q309
+00257 *                                                          *      DC08Q309
+00258 ************************************************************      DC08Q309
+00259                                                                   DC08Q309
+00260  0000-MAINLINE.                                                   DC08Q309
+00261                                                                   DC08Q309
+00262      PERFORM 0010-INITIALIZATION.                                 DC08Q309
+00263                                                                   DC08Q309
+00264      PERFORM 1200-PROCESS-TYPE2-RECORD                            DC08Q309
+00265            UNTIL WS-IND-EOF-TYPE2-REACHED.                        DC08Q309
+00266                                                                   DC08Q309
+00267      PERFORM 0020-DISPLAY-STATS.                                  DC08Q309
+00268                                                                   DC08Q309
+00269      CLOSE            I-TYPE2-FILE                                DC08Q309
+00270                       O-TYPE2-FILE.                               DC08Q309
+00271      GOBACK.                                                      DC08Q309
+00272                                                                   DC08Q309
+00273                                                                   DC08Q309
+00274  EJECT                                                            DC08Q309
+00275 ************************************************************      DC08Q309
+00276 *                                                          *      DC08Q309
+00277 *            0010-INITIALIZATION                           *      DC08Q309
+00278 *                                                          *      DC08Q309
+00279 * PURPOSE:   PREPARE FOR PROCESSING.                       *      DC08Q309
+00280 *                                                          *      DC08Q309
+00281 * LOGIC:     OPENS FILES, PERFORM INITIAL READ, AND        *      DC08Q309
+00282 *            MOVE RUN DATE TO REPORT HEADER.               *      DC08Q309
+00283 *                                                          *      DC08Q309
+00284 * CALLS:     1110-READ-USOC.                               *      DC08Q309
+00285 *                                                          *      DC08Q309
+00286 * CALLED BY: 0000-MAINLINE.                                *      DC08Q309
+00287 *                                                          *      DC08Q309
+00288 ************************************************************      DC08Q309
+00289                                                                   DC08Q309
+00290  0010-INITIALIZATION.                                             DC08Q309
+00291                                                                   DC08Q309
+00292      OPEN     INPUT   I-TYPE2-FILE                                DC08Q309
+00293               OUTPUT  O-TYPE2-FILE.                               DC08Q309
+00294                                                                   DC08Q309
+00295      DISPLAY WS-RPT-HEADING-1    UPON SYSOUT.                     DC08Q309
+00296      DISPLAY WS-RPT-HEADING-2    UPON SYSOUT.                     DC08Q309
+00297      DISPLAY ' '                 UPON SYSOUT.                     DC08Q309
+00298                                                                   DC08Q309
+00299      PERFORM 1110-READ-TYPE2-FILE.                                DC08Q309
+00300                                                                   DC08Q309
+00301      MOVE IN-REVENUE-DT          TO HOLD-REVENUE-YYMM.            DC08Q309
+00302                                                                   DC08Q309
+00303      MOVE HOLD-REVENUE-DATE(1:4)   TO  WS-RPT-SEND-YEAR.          DC08Q309
+00304      MOVE HOLD-REVENUE-DATE(5:2)   TO  WS-RPT-SEND-MONTH.         DC08Q309
+00305      MOVE HOLD-REVENUE-DD          TO  WS-RPT-SEND-DAY.           DC08Q309
+00306      DISPLAY ' '                   UPON SYSOUT.                   DC08Q309
+00307      DISPLAY WS-RPT-SEND-DATE      UPON SYSOUT.                   DC08Q309
+00308      DISPLAY ' '                   UPON SYSOUT.                   DC08Q309
+00309                                                                   DC08Q309
+00310      MOVE SPACES TO SAVE-USOC.                                    DC08Q309
+00311      MOVE SPACES TO SAVE-SC.                                      DC08Q309
+00312      MOVE SPACES TO SAVE-RAC.                                     DC08Q309
+00313      MOVE SPACES TO SAVE-CLASS-OF-SVC.                            DC08Q309
+00314      MOVE SPACES TO SAVE-TRACKING-IND.                            DC08Q309
+00315      MOVE SPACES TO SAVE-CENT-FID.                                DC08Q309
+00316                                                                   DC08Q309
+00317  EJECT                                                            DC08Q309
+00318 ***************************************************************** DC08Q309
+00319 *                                                               * DC08Q309
+00320 *            0020-DISPLAY-STATS                                 * DC08Q309
+00321 *                                                               * DC08Q309
+00322 * PURPOSE:   DISPLAYS STATISTICS FOR THIS RUN.                  * DC08Q309
+00323 *                                                               * DC08Q309
+00324 * CALLS:     NONE.                                              * DC08Q309
+00325 *                                                               * DC08Q309
+00326 * CALLED BY: 0000-MAINLINE.                                     * DC08Q309
+00327 *                                                               * DC08Q309
+00328 ***************************************************************** DC08Q309
+00329                                                                   DC08Q309
+00330  0020-DISPLAY-STATS.                                              DC08Q309
+00331                                                                   DC08Q309
+00332      MOVE WS-CTR-READ-TYPE2         TO WS-RPT-RECS-READ-CNT.      DC08Q309
+00333      MOVE WS-CTR-NUM-CALLS          TO WS-RPT-RECS-CALLS-MADE.    DC08Q309
+00334      MOVE WS-CTR-WRITE-TYPE2        TO WS-RPT-RECS-WRITTEN-CNT.   DC08Q309
+00335                                                                   DC08Q309
+00336      DISPLAY WS-RPT-RECS-READ                UPON SYSOUT.         DC08Q309
+00337      DISPLAY WS-RPT-CALLS-MADE               UPON SYSOUT.         DC08Q309
+00338      DISPLAY WS-RPT-RECS-WRITTEN             UPON SYSOUT.         DC08Q309
+00339                                                                   DC08Q309
+00340  EJECT                                                            DC08Q309
+00341 ************************************************************      DC08Q309
+00342 *                                                          *      DC08Q309
+00343 *            1110-READ-TYPE2-FILE                          *      DC08Q309
+00344 *                                                          *      DC08Q309
+00345 * PURPOSE:   HANDLE READING THE TYPE2 FILE.                *      DC08Q309
+00346 *                                                          *      DC08Q309
+00347 * LOGIC:     READ THE TYPE2 FILE AND                       *      DC08Q309
+00348 *            SET THE EOF FLAG AT END OF FILE.              *      DC08Q309
+00349 *                                                          *      DC08Q309
+00350 * CALLS:     9999-ABORT                                    *      DC08Q309
+00351 *                                                          *      DC08Q309
+00352 * CALLED BY: 0010-INITIALIZATION                           *      DC08Q309
+00353 *            1200-TYPE2-PROCESS-RECORD.                    *      DC08Q309
+00354 *                                                          *      DC08Q309
+00355 ************************************************************      DC08Q309
+00356                                                                   DC08Q309
+00357  1110-READ-TYPE2-FILE.                                            DC08Q309
+00358                                                                   DC08Q309
+00359      READ I-TYPE2-FILE AT END                                     DC08Q309
+00360            MOVE WS-CON-YES  TO  WS-IND-EOF-TYPE2.                 DC08Q309
+00361                                                                   DC08Q309
+00362      IF WS-IND-EOF-TYPE2-REACHED                                  DC08Q309
+00363         CONTINUE                                                  DC08Q309
+00364      ELSE                                                         DC08Q309
+00365         IF WS-IND-STATUS-OK                                       DC08Q309
+00366            ADD 1            TO  WS-CTR-READ-TYPE2                 DC08Q309
+00367         ELSE                                                      DC08Q309
+00368            MOVE WS-ERR-READ-TYPE2IN                               DC08Q309
+00369                             TO  WS-ERR-MESSAGE4                   DC08Q309
+00370            MOVE WS-IND-FILE-STATUS                                DC08Q309
+00371                             TO  WS-ERR-FILE-STATUS                DC08Q309
+00372            PERFORM 9999-ABORT                                     DC08Q309
+00373         END-IF                                                    DC08Q309
+00374      END-IF.                                                      DC08Q309
+00375                                                                   DC08Q309
+00376  EJECT                                                            DC08Q309
+00377 ************************************************************      DC08Q309
+00378 *                                                          *      DC08Q309
+00379 *            1200-PROCESS-TYPE2-RECORD                     *      DC08Q309
+00380 *                                                          *      DC08Q309
+00381 * PURPOSE:   PROCESS TYPE2 RECORDS.                        *      DC08Q309
+00382 *                                                          *      DC08Q309
+00383 * LOGIC:     DETERMINES WHETHER OR NOT A NEW CALL TO THE   *      DC08Q309
+00384 *            PRODUCT ASSIGNMENT FILE IS NECESSARY,         *      DC08Q309
+00385 *            AND CONTROLS THE LOGIC TO CREATE AND          *      DC08Q309
+00386 *            WRITE THE OUTPUT RECORD, AND READ THE NEXT    *      DC08Q309
+00387 *            INPUT RECORD.                                 *      DC08Q309
+00388 *                                                          *      DC08Q309
+00389 * CALLS:     1110-READ-TYPE2-FILE                          *      DC08Q309
+00390 *            1300-SETUP-SEARCH                             *      DC08Q309
+00391 *            1400-CALL-MODULE-Q391                         *      DC08Q309
+00392 *            1500-RECEIVE-RETURN-AREA                      *      DC08Q309
+00393 *            1810-WRITE-TYPE2-REC.                         *      DC08Q309
+00394 *                                                          *      DC08Q309
+00395 * CALLED BY: 0000-MAINLINE.                                *      DC08Q309
+00396 *                                                          *      DC08Q309
+00397 ************************************************************      DC08Q309
+00398                                                                   DC08Q309
+00399  1200-PROCESS-TYPE2-RECORD.                                       DC08Q309
+00400                                                                   DC08Q309
+00401      EVALUATE TRUE                                                DC08Q309
+00402          WHEN IN-BLS-PROD-CD NOT EQUAL SPACES                     DC08Q309
+00403              MOVE IN-TYPE2-REC TO OUT-TYPE2-REC                   DC08Q309
+00404          WHEN IN-ENTITY-CD = 'CJ0377'                             DC08Q309
+00405              MOVE IN-TYPE2-REC TO OUT-TYPE2-REC                   DC08Q309
+00406              MOVE '701' TO OUT-BLS-PROD-CD                        DC08Q309
+00407 ***NB0438 - 9/25/14                                               DC08Q309
+00408 *        WHEN IN-USOC = SAVE-USOC AND                             DC08Q309
+00409 *             IN-SVC-CD = SAVE-SC AND                             DC08Q309
+00410 *             IN-REV-ACCT-CD = SAVE-RAC AND                       DC08Q309
+00411 *             IN-CLASS-OF-SVC = SAVE-CLASS-OF-SVC AND             DC08Q309
+00412 *             IN-TRACKING-IND = SAVE-TRACKING-IND AND             DC08Q309
+00413 *             IN-CENT-FID = SAVE-CENT-FID                         DC08Q309
+00414 *            MOVE IN-TYPE2-REC   TO OUT-TYPE2-REC                 DC08Q309
+00415 *            MOVE DC08Q39-PROD-CODE (1) TO OUT-BLS-PROD-CD        DC08Q309
+00416          WHEN OTHER                                               DC08Q309
+00417 *           PERFORM 1300-SETUP-SEARCH                             DC08Q309
+00418 *           PERFORM 1400-CALL-MODULE-Q391                         DC08Q309
+00419             MOVE IN-TYPE2-REC        TO OUT-TYPE2-REC             DC08Q309
+00420             MOVE 'XXX'               TO OUT-BLS-PROD-CD           DC08Q309
+00421 *           MOVE DC08Q39-PROD-CODE (1) TO OUT-BLS-PROD-CD         DC08Q309
+00422 *           MOVE IN-USOC             TO SAVE-USOC                 DC08Q309
+00423 *           MOVE IN-SVC-CD           TO SAVE-SC                   DC08Q309
+00424 *           MOVE IN-REV-ACCT-CD      TO SAVE-RAC                  DC08Q309
+00425 *           MOVE IN-CLASS-OF-SVC     TO SAVE-CLASS-OF-SVC         DC08Q309
+00426 *           MOVE IN-TRACKING-IND     TO SAVE-TRACKING-IND         DC08Q309
+00427 *           MOVE IN-CENT-FID         TO SAVE-CENT-FID             DC08Q309
+00428 ***NB0438 - 9/25/14                                               DC08Q309
+00429      END-EVALUATE.                                                DC08Q309
+00430                                                                   DC08Q309
+00431                                                                   DC08Q309
+00432      PERFORM 1810-WRITE-TYPE2-REC.                                DC08Q309
+00433                                                                   DC08Q309
+00434      PERFORM 1110-READ-TYPE2-FILE.                                DC08Q309
+00435                                                                   DC08Q309
+00436  EJECT                                                            DC08Q309
+00437 ************************************************************      DC08Q309
+00438 ***NB0438 - 09/25/14 - REMOVED DUE TO EMERGENCY FIX        *      DC08Q309
+00439 *                                                          *      DC08Q309
+00440 *            1300-SETUP-SEARCH                             *      DC08Q309
+00441 *                                                          *      DC08Q309
+00442 * PURPOSE:   BUILDS THE KEY TO CALL THE PRODUCT ASSIGN     *      DC08Q309
+00443 *            FILE.                                         *      DC08Q309
+00444 *                                                          *      DC08Q309
+00445 * CALLS:     9999-ABORT.                                   *      DC08Q309
+00446 *                                                          *      DC08Q309
+00447 * CALLED BY: 1200-PROCESS-TYPE2-RECORD.                    *      DC08Q309
+00448 *                                                          *      DC08Q309
+00449 ************************************************************      DC08Q309
+00450 *                                                                 DC08Q309
+00451 *1300-SETUP-SEARCH.                                               DC08Q309
+00452 *                                                                 DC08Q309
+00453 *    IF IN-ENTITY-CD = 'I90000'                                   DC08Q309
+00454 *       MOVE 'DN'                TO SND-BILLER                    DC08Q309
+00455 *    ELSE                                                         DC08Q309
+00456 *       MOVE 'BC'                TO SND-BILLER                    DC08Q309
+00457 *    END-IF                                                       DC08Q309
+00458 *                                                                 DC08Q309
+00459 *    MOVE 'BC'                   TO SND-BILLER                    DC08Q309
+00460 *                                                                 DC08Q309
+00461 *    MOVE 'S'                    TO SND-RETURN-MODE               DC08Q309
+00462 *    MOVE HOLD-REVENUE-DATE      TO SND-DATA-DATE                 DC08Q309
+00463 *    MOVE IN-USOC                TO SND-USOC                      DC08Q309
+00464 *    MOVE IN-SVC-CD              TO SND-SC                        DC08Q309
+00465 *    MOVE IN-REV-ACCT-CD         TO SND-RAC                       DC08Q309
+00466 *    MOVE SPACES                 TO SND-ACNA                      DC08Q309
+00467 *    MOVE IN-CENT-FID            TO SND-CENT                      DC08Q309
+00468 *    MOVE SPACES                 TO SND-FDB-MAIN-ACCT             DC08Q309
+00469 *    MOVE SPACES                 TO SND-FDB-SUB-ACCT              DC08Q309
+00470 *    MOVE IN-CLASS-OF-SVC        TO SND-BCS                       DC08Q309
+00471 *    MOVE IN-TRACKING-IND        TO SND-TRKG-CD.                  DC08Q309
+00472 *                                                                 DC08Q309
+00473  EJECT                                                            DC08Q309
+00474 ***************************************************************** DC08Q309
+00475 ***NB0438 - 09/25/14 - REMOVED DUE TO EMERGENCY FIX             * DC08Q309
+00476 *            1400-CALL-MODULE-Q391                              * DC08Q309
+00477 *                                                               * DC08Q309
+00478 * PURPOSE:   CALLS THE SUBROUTINE WHICH LOOKS UP THE PRODUCT    * DC08Q309
+00479 *            ASSIGNMENT CODE AND SERVICE OFFERING CODE, AND     * DC08Q309
+00480 *            THEN PERFORMS THE RECEIVE RETURN AREA PARAGRAPH.   * DC08Q309
+00481 *                                                               * DC08Q309
+00482 * CALLS:     NONE                                               * DC08Q309
+00483 *                                                               * DC08Q309
+00484 * CALLED BY: 1200-PROCESS-TYPE2-RECORD.                         * DC08Q309
+00485 *                                                               * DC08Q309
+00486 ***************************************************************** DC08Q309
+00487 *1400-CALL-MODULE-Q391.                                           DC08Q309
+00488 *                                                                 DC08Q309
+00489 *    ADD 1 TO WS-CTR-NUM-CALLS.                                   DC08Q309
+00490 *                                                                 DC08Q309
+00491 *    CALL DC08Q391 USING   SND-BILLER,                            DC08Q309
+00492 *                          SND-RETURN-MODE,                       DC08Q309
+00493 *                          SND-DATA-DATE,                         DC08Q309
+00494 *                          SND-USOC,                              DC08Q309
+00495 *                          SND-SC,                                DC08Q309
+00496 *                          SND-RAC,                               DC08Q309
+00497 *                          SND-ACNA,                              DC08Q309
+00498 *                          SND-CENT,                              DC08Q309
+00499 *                          SND-FDB-MAIN-ACCT,                     DC08Q309
+00500 *                          SND-FDB-SUB-ACCT,                      DC08Q309
+00501 *                          SND-BCS,                               DC08Q309
+00502 *                          SND-TRKG-CD,                           DC08Q309
+00503 *                          DC08Q39-RETURN-AREA                    DC08Q309
+00504 *    END-CALL.                                                    DC08Q309
+00505 *                                                                 DC08Q309
+00506 *    DISPLAY ' '.                                                 DC08Q309
+00507 *    DISPLAY 'DC08Q39-RETURN-AREA AFTER THE CALL: '               DC08Q309
+00508 *    DISPLAY DC08Q39-RETURN-AREA.                                 DC08Q309
+00509 *    DISPLAY ' '.                                                 DC08Q309
+00510 *                                                                 DC08Q309
+00511 *    IF RETURN-CODE NOT = 0                                       DC08Q309
+00512 *       DISPLAY IN-USOC ' '                                       DC08Q309
+00513 *               IN-SVC-CD ' '                                     DC08Q309
+00514 *               IN-REV-ACCT-CD ' '                                DC08Q309
+00515 *               'RET-CD = ' RETURN-CODE                           DC08Q309
+00516 *       MOVE WS-ERR-DB-ACCESS                                     DC08Q309
+00517 *                           TO  WS-ERR-MESSAGE4                   DC08Q309
+00518 *       MOVE WS-IND-FILE-STATUS                                   DC08Q309
+00519 *                           TO  WS-ERR-FILE-STATUS                DC08Q309
+00520 *       PERFORM 9999-ABORT                                        DC08Q309
+00521 *    END-IF.                                                      DC08Q309
+00522 *                                                                 DC08Q309
+00523  EJECT                                                            DC08Q309
+00524 ***************************************************************** DC08Q309
+00525 *                                                               * DC08Q309
+00526 *            1810-WRITE-TYPE2-REC                               * DC08Q309
+00527 *                                                               * DC08Q309
+00528 * PURPOSE:   WRITES THE TYPE2 RECORD WITH PRODUCT CODE          * DC08Q309
+00529 *                                                               * DC08Q309
+00530 * CALLS:     9999-ABORT.                                        * DC08Q309
+00531 *                                                               * DC08Q309
+00532 * CALLED BY: 1200-PROCESS-TYPE2-RECORD.                         * DC08Q309
+00533 *                                                               * DC08Q309
+00534 ***************************************************************** DC08Q309
+00535  1810-WRITE-TYPE2-REC.                                            DC08Q309
+00536                                                                   DC08Q309
+00537      PERFORM 1820-OVERRIDE-PROD-CODE.                             DC08Q309
+00538                                                                   DC08Q309
+00539      WRITE OUT-TYPE2-REC.                                         DC08Q309
+00540                                                                   DC08Q309
+00541      IF WS-IND-STATUS-OK                                          DC08Q309
+00542         ADD 1                    TO  WS-CTR-WRITE-TYPE2           DC08Q309
+00543      ELSE                                                         DC08Q309
+00544         MOVE WS-ERR-WRITE-TYPE2OUT                                DC08Q309
+00545                                  TO  WS-ERR-MESSAGE4              DC08Q309
+00546         MOVE WS-IND-FILE-STATUS                                   DC08Q309
+00547                                  TO  WS-ERR-FILE-STATUS           DC08Q309
+00548         PERFORM 9999-ABORT                                        DC08Q309
+00549      END-IF.                                                      DC08Q309
+00550                                                                   DC08Q309
+00551 ***************************************************************** DC08Q309
+00552 *                                                               * DC08Q309
+00553 *            1820-OVERRIDE-PROD-CODE                            * DC08Q309
+00554 *                                                               * DC08Q309
+00555 * PURPOSE:   EXAMINES TYPE2 RECORDS BY REVENUE ACCOUNT CODE     * DC08Q309
+00556 *            AND CHANGES TAX PROD CODES TO RUSS DEFINED PROD    * DC08Q309
+00557 *            CODES                                              * DC08Q309
+00558 *                                                               * DC08Q309
+00559 * CALLS:     NONE                                               * DC08Q309
+00560 *                                                               * DC08Q309
+00561 * CALLED BY: 1810-WRITE-TYPE2-REC.                              * DC08Q309
+00562 *                                                               * DC08Q309
+00563 ***************************************************************** DC08Q309
+00564  1820-OVERRIDE-PROD-CODE.                                         DC08Q309
+00565      IF OUT-BLS-PROD-CD = 'TAX'                                   DC08Q309
+00566          EVALUATE TRUE                                            DC08Q309
+00567              WHEN OUT-REV-ACCT-CD = 'AEN' OR 'AEY'                DC08Q309
+00568                  MOVE 'LPC' TO OUT-BLS-PROD-CD                    DC08Q309
+00569              WHEN OUT-REV-ACCT-CD = '510'                         DC08Q309
+00570                  MOVE 'FRS' TO OUT-BLS-PROD-CD                    DC08Q309
+00571              WHEN OUT-REV-ACCT-CD = '511'                         DC08Q309
+00572                  MOVE 'LIC' TO OUT-BLS-PROD-CD                    DC08Q309
+00573              WHEN OUT-REV-ACCT-CD = '514'                         DC08Q309
+00574                  MOVE 'CFR' TO OUT-BLS-PROD-CD                    DC08Q309
+00575              WHEN OUT-REV-ACCT-CD = '51C'                         DC08Q309
+00576                  MOVE 'MUN' TO OUT-BLS-PROD-CD                    DC08Q309
+00577              WHEN OUT-REV-ACCT-CD = '51D'                         DC08Q309
+00578                  MOVE 'LGR' TO OUT-BLS-PROD-CD                    DC08Q309
+00579              WHEN OUT-REV-ACCT-CD = '51E'                         DC08Q309
+00580                  MOVE 'GRA' TO OUT-BLS-PROD-CD                    DC08Q309
+00581              WHEN OUT-REV-ACCT-CD = '51F'                         DC08Q309
+00582                  MOVE 'GRT' TO OUT-BLS-PROD-CD                    DC08Q309
+00583              WHEN OUT-REV-ACCT-CD = '51K'                         DC08Q309
+00584                  MOVE 'FRL' TO OUT-BLS-PROD-CD                    DC08Q309
+00585              WHEN OUT-REV-ACCT-CD = '650'                         DC08Q309
+00586                  MOVE 'EMG' TO OUT-BLS-PROD-CD                    DC08Q309
+00587              WHEN OUT-REV-ACCT-CD = 'AE1'                         DC08Q309
+00588                  MOVE 'AE1' TO OUT-BLS-PROD-CD                    DC08Q309
+00589              WHEN OUT-REV-ACCT-CD = 'AE2'                         DC08Q309
+00590                  MOVE 'AE2' TO OUT-BLS-PROD-CD                    DC08Q309
+00591              WHEN OUT-REV-ACCT-CD = 'AE4'                         DC08Q309
+00592                  MOVE 'AE4' TO OUT-BLS-PROD-CD                    DC08Q309
+00593              WHEN OUT-REV-ACCT-CD = 'AE5'                         DC08Q309
+00594                  MOVE 'AE5' TO OUT-BLS-PROD-CD                    DC08Q309
+00595              WHEN OUT-REV-ACCT-CD = 'FAC' OR 'FAD'                DC08Q309
+00596                  MOVE 'SUF' TO OUT-BLS-PROD-CD                    DC08Q309
+00597              WHEN OUT-REV-ACCT-CD = 'VAE'                         DC08Q309
+00598                  MOVE 'VAE' TO OUT-BLS-PROD-CD                    DC08Q309
+00599              WHEN OUT-REV-ACCT-CD = 'VCH'                         DC08Q309
+00600                  MOVE 'VCH' TO OUT-BLS-PROD-CD                    DC08Q309
+00601              WHEN OUT-REV-ACCT-CD = 'VCN'                         DC08Q309
+00602                  MOVE 'VCN' TO OUT-BLS-PROD-CD                    DC08Q309
+00603              WHEN OUT-REV-ACCT-CD = 'VCP'                         DC08Q309
+00604                  MOVE 'VCP' TO OUT-BLS-PROD-CD                    DC08Q309
+00605              WHEN OUT-REV-ACCT-CD = 'VF4'                         DC08Q309
+00606                  MOVE 'VF4' TO OUT-BLS-PROD-CD                    DC08Q309
+00607              WHEN OUT-REV-ACCT-CD = 'VD7'                         DC08Q309
+00608                  MOVE 'VGR' TO OUT-BLS-PROD-CD                    DC08Q309
+00609              WHEN OUT-REV-ACCT-CD = 'VDR'                         DC08Q309
+00610                  MOVE 'VGA' TO OUT-BLS-PROD-CD                    DC08Q309
+00611              WHEN OUT-REV-ACCT-CD = 'FFC'                         DC08Q309
+00612                  MOVE 'FCC' TO OUT-BLS-PROD-CD                    DC08Q309
+00613          END-EVALUATE                                             DC08Q309
+00614      END-IF.                                                      DC08Q309
+00615  EJECT                                                            DC08Q309
+00616 ************************************************************      DC08Q309
+00617 *                                                          *      DC08Q309
+00618 *            9999-ABORT.                                   *      DC08Q309
+00619 *                                                          *      DC08Q309
+00620 * PURPOSE:   ABORT THE PROGRAM WITH AN ERROR MESSAGE.      *      DC08Q309
+00621 *                                                          *      DC08Q309
+00622 * LOGIC:     DISPLAY ERROR MESSAGES PREPARED BY THE        *      DC08Q309
+00623 *            CALLING ROUTINE.  THEN STOP THE PROGRAM.      *      DC08Q309
+00624 *                                                          *      DC08Q309
+00625 * CALLS:     NONE.                                         *      DC08Q309
+00626 *                                                          *      DC08Q309
+00627 * CALLED BY: 1110-READ-TYPE2-REC                           *      DC08Q309
+00628 *            1810-WRITE-TYPE2-REC                          *      DC08Q309
+00629 *                                                          *      DC08Q309
+00630 ************************************************************      DC08Q309
+00631                                                                   DC08Q309
+00632  9999-ABORT.                                                      DC08Q309
+00633                                                                   DC08Q309
+00634      DISPLAY ' '.                                                 DC08Q309
+00635      DISPLAY 'HERE ARE THE SENDING FIELDS:'.                      DC08Q309
+00636      DISPLAY '  BILLER          - ', SND-BILLER.                  DC08Q309
+00637      DISPLAY '  RETURN MODE     - ', SND-RETURN-MODE.             DC08Q309
+00638      DISPLAY '  DATA DATE       - ', SND-DATA-DATE.               DC08Q309
+00639      DISPLAY '  USOC            - ', SND-USOC.                    DC08Q309
+00640      DISPLAY '  SERVICE CODE    - ', SND-SC.                      DC08Q309
+00641      DISPLAY '  REV ACCT CODE   - ', SND-RAC.                     DC08Q309
+00642      DISPLAY '  ACNA            - ', SND-ACNA.                    DC08Q309
+00643      DISPLAY '  CENT FID        - ', SND-CENT.                    DC08Q309
+00644      DISPLAY '  FDB MAIN ACCT   - ', SND-FDB-MAIN-ACCT.           DC08Q309
+00645      DISPLAY '  FDB SUB ACCT    - ', SND-FDB-SUB-ACCT.            DC08Q309
+00646      DISPLAY '  CLASS OF SVC    - ', SND-BCS.                     DC08Q309
+00647      DISPLAY '  TRACKING IND    - ', SND-TRKG-CD.                 DC08Q309
+00648      DISPLAY ' '.                                                 DC08Q309
+00649                                                                   DC08Q309
+00650      COPY DC08CPD9.                                               DC08Q309
+00651                                                                   DC08Q309
+00652 ******************** END OF PROGRAM DC08Q309 ******************   DC08Q309
+

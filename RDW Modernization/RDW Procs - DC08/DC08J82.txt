@@ -1,0 +1,276 @@
+//**********************************************************************00120004
+//*****                                                                 00120004
+//*****    04/2003 CDS                                                  00120004
+//*****                                                                 00120004
+//*****   LOAD THE WLESS RECURRING REVENUE TO TERADATA REV TABLE.       00120004
+//*****   THE FILES ARE LOADED DAILY ON WEEKDAYS BASED ON CRIS          00120004
+//*****   BILL PERIOD SCHEDULE (LOADS USUALLY OCCUR AT NIGHT).          00120004
+//*****   THE LOAD FILE IS THE FDB FILE CREATED BY CRIS IN EACH OF      00120004
+//*****   THE 12 RAO'S (AND 2 DUAL SITES IN LA AND TN).                 00120004
+//*****   THIS PROC RUNS IN JOB DC08J82? WHERE ? IS EACH RAO CODE       00120004
+//*****   PLUS 'B' FOR LA DUAL SITE AND 'C' FOR TN DUAL SITE.           00120004
+//*****   (SO YES VIRGINIA, 14 SEPARATE JOBS A NIGHT, REMEMBER          00120004
+//*****   TO SAY YOUR PRAYERS).                                         00120004
+//*****                                                                 00120004
+//***** IN A NUTSHELL:                                                  00120004
+//***** THE HEADER REC IS FORMATTED THEN LOADED TO A TMP TABLE          00120004
+//***** LOGIC IS APPLIED TO DATES FROM HDR TO DEAL WITH NONSTANDARD     00120004
+//*****   DATES FROM CRIS (IE: BLANK AND 0229 WHEN NOT A LEAP YR).      00120004
+//***** THE DETAIL RECS ARE SORTED/SUMMED THEN LOADED TO A TMP TABLE    00120004
+//***** THE DETAIL RECS ARE UPDATED WITH DATE/CYCLE INFO                00120004
+//*****   FROM THE HDR REC.                                             00120004
+//***** THE DETAIL RECS ARE UPDATED WITH SERVICE AND CONTRACT INFO      00120004
+//*****   BASED ON CONTRACT TABLES.                                             
+//***** THE HDR INFO IS LOADED TO THE WLESS_BILL_PERIOD TABLE.          00120004
+//***** THE DETAIL RECS ARE LOADED TO WLESS_RECUR_REV TABLE.            00120004
+//***** ALL RECS ARE DELETED FROM THE TEMP TABLES.                      00120004
+//*****                                                                 00120004
+//***** 9/4/03 CDS: ADDED COMMENTS                                      00120004
+//*****                                                                 00120004
+//***** 01/06 CDS WR-02783 VERIZON CONTRACT                             00120004
+//*****  TRANSFER THIS JOB FROM MABS TO ACAD                            00120004
+//*****  DELETE STEP THAT ASSIGNS CONTRACTS - IT WAS MOVED TO DC08J86   00120004
+//*****                                                                 00120004
+//**********************************************************************00120004
+//*                                                                             
+//DC08J82  PROC MSGCLS='*',                                                     
+//         SITE='D',                                                            
+//         MABSSITE='?', MABS SITE NAME (ALL RAOS PLUS B,C FOR DUAL)            
+//*        TLIB='LP',                                                           
+//         PLIB='LP',                                                           
+//         DUMP='D,HOLD=YES'                                                    
+//*                                                                     00019000
+//**********************************************************************00120004
+//*****    DELETE PREVIOUS FILE                                  *******00120004
+//**********************************************************************00120004
+//S010DELH EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//DD1      DD  DSN=DC08&SITE..PFJ82&MABSSITE..WLESSHDR.RECUR,                   
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             SPACE=(TRK,(1,1),RLSE),                                          
+//             UNIT=SYSDA                                                       
+//*                                                                     00240000
+//**********************************************************************00120004
+//* EXTRACT HEADER REC INTO A FILE IN A FORMAT THAT CAN BE                      
+//* READ BY TDATA MULTILOAD ACCEPT STATEMENT                                    
+//**********************************************************************00120004
+//*                                                                     00440000
+//S020SRTH  EXEC PGM=SYNCSORT,REGION=10M,COND=(0,NE)                    00450003
+//SYSOUT   DD  SYSOUT=&MSGCLS                                                   
+//SYSOUC   DD  SYSOUT=&MSGCLS                                                   
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                     00500000
+//SORTIN   DD  DSN=DC08&SITE..XFJ80&MABSSITE..WLESSFDB.RECUR(0),                
+//             DISP=SHR                                                         
+//*                                                                     00530000
+//SORTOUT  DD  DSN=DC08&SITE..PFJ82&MABSSITE..WLESSHDR.RECUR,                   
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(38,(1,1),RLSE),                                           
+//             DCB=(LRECL=38,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//             AVGREC=K                                                         
+//*                                                                     00600000
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J82A),                               
+//             DISP=SHR                                                         
+//SORTPARM DD  DSN=D000.&PLIB..PARMLIB($ORTPRM2),                               
+//             DISP=SHR                                                         
+//*                                                                     00650000
+//**********************************************************************00120004
+//*****    DELETE PREVIOUS FILE                                  *******00120004
+//**********************************************************************00120004
+//S030DELD EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//DD1      DD  DSN=DC08&SITE..PFJ82&MABSSITE..WLESSDET.RECUR,                   
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             SPACE=(TRK,(1,1),RLSE),                                          
+//             UNIT=SYSDA                                                       
+//*                                                                     00240000
+//**********************************************************************00120004
+//* SORT/SUM THE DETAIL RECS                                                    
+//*                                                                             
+//* (SET PARM=NZDPRINT TO KEEP THE SIGN ON THE ZONE DEC FIELDS)                 
+//**********************************************************************00120004
+//*                                                                     00440000
+//S040SRTD  EXEC PGM=SYNCSORT,PARM='NZDPRINT',REGION=10M,COND=(0,NE)    00450003
+//SYSOUT   DD  SYSOUT=&MSGCLS                                                   
+//SYSOUC   DD  SYSOUT=&MSGCLS                                                   
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                     00500000
+//SORTIN   DD  DSN=DC08&SITE..XFJ80&MABSSITE..WLESSFDB.RECUR(0),                
+//             DISP=SHR                                                         
+//*                                                                     00530000
+//SORTOUT  DD  DSN=DC08&SITE..PFJ82&MABSSITE..WLESSDET.RECUR,                   
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(300,(1,1),RLSE),                                          
+//             DCB=(LRECL=300,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//             AVGREC=K                                                         
+//*                                                                     00600000
+//SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J82B),                               
+//             DISP=SHR                                                         
+//SORTPARM DD  DSN=D000.&PLIB..PARMLIB($ORTPRM2),                               
+//             DISP=SHR                                                         
+//*                                                                     00650000
+//**********************************************************************00120004
+//* VERIFY THE WLESS_TMP BP AND REV TABLES ARE EMPTY, ERROR IF NOT.     01903003
+//* THESE TABLES SHOULD BE CLEARED OUT AT END OF THIS PROC, IF TMP TBLS 01903003
+//* HAVE DATA THEN THEY PROBABLY DIDN'T GET MOVED TO THE PERM TBLS.     01903003
+//* THESE TMP TABLES ARE SHARED BY ALL THE DC08J82? JOBS.               01903003
+//**********************************************************************00120004
+//*                                                                     01905001
+//*S050EMPT EXEC PGM=BTQMAIN,COND=(0,NE)                                01906003
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J82C),                              
+//*            DISP=SHR                                                         
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSOUT   DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     01909801
+//**********************************************************************00120004
+//* LOAD THE HDR REC TO A TEMP TABLE (BILL PERIOD INFO)                         
+//*  (DATA FROM INFILE DD ISN'T USED, EXCEPT TO GET MLOAD TO WORK)              
+//**********************************************************************00120004
+//*                                                                     00340000
+//*S060LHDR EXEC PGM=MLOAD,COND=(0,NE)                                  01911003
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J82D),                              
+//*            DISP=SHR                                                         
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSOUT   DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*HDRFILE  DD  DSN=DC08&SITE..PFJ82&MABSSITE..WLESSHDR.RECUR,                  
+//*            DISP=SHR                                                         
+//*INFILE   DD  DSN=DC08&SITE..PFJ82&MABSSITE..WLESSHDR.RECUR,                  
+//*            DISP=SHR                                                         
+//*                                                                     00650000
+//**********************************************************************00120004
+//* SET THE OFFICIAL BILL PERIOD BY DOING                               01903003
+//* ALL THE WEIRD STUFF TO ACCOMODATE CRIS BP NON STANDARD RECS         01903003
+//* (FEB 29 BP IN NON LEAP YRS AND NO BILL CYCLES)                      01903003
+//**********************************************************************00120004
+//*                                                                     01905001
+//*S070UHDR EXEC PGM=BTQMAIN,COND=(0,NE)                                01906003
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J82E),                              
+//*            DISP=SHR                                                         
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSOUT   DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     01909801
+//*                                                                     00019000
+//**********************************************************************00120004
+//* LOAD THE DETAIL RECS TO A TEMP TABLE                                        
+//**********************************************************************00120004
+//*                                                                     00340000
+//*S080LDET EXEC PGM=MLOAD,COND=(0,NE)                                  01911003
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J82F),                              
+//*            DISP=SHR                                                         
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSOUT   DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*INFILE   DD  DSN=DC08&SITE..PFJ82&MABSSITE..WLESSDET.RECUR,                  
+//*            DISP=SHR                                                         
+//*                                                                     00019000
+//*                                                                     00650000
+//**********************************************************************00120004
+//* UPDATE THE REV TABLE WITH DATA FROM THE HDR REC                     01903003
+//**********************************************************************00120004
+//*                                                                     01905001
+//*S090UDET EXEC PGM=BTQMAIN,COND=(0,NE)                                01906003
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J82G),                              
+//*            DISP=SHR                                                         
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSOUT   DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     00650000
+//**********************************************************************00120004
+//* 01/06 CDS - THE STEP TO ASSIGN CONTRACT ID'S                        01903003
+//* WAS DELETED FROM HERE / MOVED TO DC08J86                            01903003
+//**********************************************************************00120004
+//*                                                                     00650000
+//**********************************************************************00120004
+//* MOVE BILL PERIOD REC FROM TEMP TABLE TO PERM BILL PERIOD TABLE      01903003
+//**********************************************************************00120004
+//*                                                                     01905001
+//*S110PER  EXEC PGM=BTQMAIN,COND=(0,NE)                                01906003
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J82I),                              
+//*            DISP=SHR                                                         
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSOUT   DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     00650000
+//**********************************************************************00120004
+//* MOVE RECS FROM TMP REV TABLE TO PERM REV TABLE                      01903003
+//**********************************************************************00120004
+//*                                                                     01905001
+//*S120REV  EXEC PGM=BTQMAIN,COND=(0,NE)                                01906003
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J82J),                              
+//*            DISP=SHR                                                         
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSOUT   DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     00650000
+//**********************************************************************00120004
+//* DELETE RECS FROM TEMP TABLES                                        01903003
+//**********************************************************************00120004
+//*                                                                     01905001
+//*S130DELT EXEC PGM=BTQMAIN,COND=(0,NE)                                01906003
+//*STEPLIB  DD  DSN=SN90.&TLIB..APF.SIW.APPLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&TLIB..APF.SIW.TRLOAD.LOADLIB,                          
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSGCLS                                                  
+//*SYSIN    DD  DSN=D000.&PLIB..PARMLIB(DC08J82K),                              
+//*            DISP=SHR                                                         
+//*SYSTERM  DD  SYSOUT=&MSGCLS                                                  
+//*SYSOUT   DD  SYSOUT=&MSGCLS                                                  
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                     01909801
+//*********************************************************************         
+//* ADDED AS PART OF 422248 EDW TRANSFORMATION                                  
+//* DYNAMIC PROC TO CONVERT MAINFRAME LRF TO SNOWFLAKE LRF            *         
+//*********************************************************************         
+//SMTSCON EXEC PROC=DWMTSCON,                                                   
+//   SOURCE='PFJ82',REGION1=&MABSSITE.,TABLE='TABLX34',HLQ='DC08D',             
+//   PARM1='MLOADHTN1NULL'                                                      
+//STEP01.LOADCARD DD DSN=D000.&PLIB..PARMLIB(DC08J82H),DISP=SHR                 
+//STEP02.SORTIN DD  DSN=DC08&SITE..PFJ82&MABSSITE..WLESSHDR.RECUR,              
+//          DISP=SHR                                                            
+//*********************************************************************         
+//* DYNAMIC PROC FOR NDMING THE FILE TO SNOWFLAKE                     *         
+//*********************************************************************         
+//SNOWCOPY EXEC PROC=MTSCON14,                                                  
+//   SOURCE='PFJ82',REGION1=&MABSSITE.,TABLE='TABLX34',HLQ='DC08D'              
+

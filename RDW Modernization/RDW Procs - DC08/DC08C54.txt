@@ -1,0 +1,533 @@
+//* ********************************************************************        
+//* *  DC08C54                VERSION 3.0                    07/06/04  *        
+//* ********************************************************************        
+//* *                                                                  *        
+//* *               STRATEGIC INFORMATION WAREHOUSE                    *        
+//* *                 USOC PRODUCT ASSIGNMENT CODE                     *        
+//* *                    AND CHANGE DATA CAPTURE                       *        
+//* *                                                                  *        
+//* *  PURPOSE:   1) ADD PRODUCT ASSIGNMENT FIELDS TO                  *        
+//* *                CRIS EXTRACT USOC RECORDS                         *        
+//* *             2) CDC TO CREATE TRANSACTION FILES FOR THE           *        
+//* *                USOC DATA AND USOC FID DATA.                      *        
+//* *                                                                  *        
+//* *  STEP S010  SORT USOC EXTRACT FILE IN USOC, SERVICE              *        
+//* *                CODE, REVENUE ACCOUNT CODE ORDER                  *        
+//* *  STEP S020  ADD PRODUCT ASSIGNMENT FIELDS TO RECORD              *        
+//* *                 WITH AB01A10Z SUBROUTINE                         *        
+//* *  STEP S030  SORT USOC EXTRACT FILE IN ACCT NO,                   *        
+//* *                EXTRACT DATE, USOC ORDER                          *        
+//* *  STEP S040  CHANGE DATA CAPTURE FOR USOC AND UFID DATA           *        
+//* *  STEP S999  DELETE INTERMEDIATE FILES                            *        
+//* *                                                                  *        
+//* *  CHANGES:  REASON                                        USERID  *        
+//* *  04/04/96  ORIGINAL CODE                                 BFNGXGN *        
+//* *  09/16/96  DELETE PARM AND CHG CNTL FILES                PZKQRCQ *        
+//* *  04/15/97  INCREASE LRECL OF BUSOCIC, RUSOCIC, BUFIDIC,  BLWSXXY *        
+//* *               RUFIDIC, AND USEQFILE FOR THE ADDITION OF          *        
+//* *               ACCT-TYPE-CD                                       *        
+//* *  10/02/98  INCREASE LRECL OF OUTPUT FILES FOR Y2K        PZKQRCQ *        
+//* *  01/12/99  ADD USOC STATISTICAL FILE                     PZKQRCQ *        
+//* *  04/22/99  INCREASE LRECL OF OUTPUT FILES FOR LNP        PZKQRCQ *        
+//* *  10/15/99  1) ADD PRODUCT ASSIGN ROUTINE TO FRONT END    PZKQRCQ *        
+//* *            2) RENUMBER ALL STEPS                         PZKQRCQ *        
+//* *  05/30/01  CHANGE USOCPROD TEMP FILE TO GDG              PZKQRCQ *        
+//* *  09/17/01  CHANGE RETENTION PERIOD FROM 480 TO 180       PZKQRCQ *        
+//* *  02/05/02  ADD IEFBR14 STEPS FOR SORT BKPT FILE          PZKQRCQ *        
+//* *  06/11/04  REPLACE AB01A10Z W/AB01A10X W04-0196          PZKQRCQ *        
+//* *  07/06/04  ADD SORTOUXX IN STEPS S010 AND S030           PZKQRCQ *        
+//* *  25/04/08  REPLACE AB01A10X WITH DC08Q391 WR-142501      MPDWYDR *        
+//* ********************************************************************        
+//*                                                                   *         
+//DC08C54 PROC CLASSA='A',               /* PRT CLASS OF A          */          
+//             CLASSD='D,HOLD=YES',      /* PRT CLASS OF D          */          
+//             COND020='(0,NE)',         /* COND NOT TO RUN STEP 020 */         
+//             COND030='(0,NE)',         /* COND NOT TO RUN STEP 030 */         
+//             COND040='(0,NE)',         /* COND NOT TO RUN STEP 040 */         
+//             COND050='(0,NE)',         /* COND NOT TO RUN STEP 050 */         
+//             COND060='(0,NE)',         /* COND NOT TO RUN STEP 060 */         
+//             COND070='(0,NE)',         /* COND NOT TO RUN STEP 070 */         
+//             COND999='(0,NE)',         /* COND NOT TO RUN STEP 999 */         
+//             DATACLAS='DCTPILRG',      /* TAPE DATA CLASS          */         
+//             GDG0='0',                 /* CURRENT MONTH            */         
+//             GDG1='-1',                /* PREVIOUS MONTH           */         
+//             GDG2='+1',                /* NEW GENERATION           */         
+//             LPL=LP,                   /* PROD LIB NODE            */         
+//             LTL=LP,                   /* TEST LIB NODE            */         
+//             RMTHOST='?',              /* REMOTE HOST NODE         */         
+//             RMTLIB='',                /* REMOTE HOST LIBRARY      */         
+//             TNSSITE='??',             /* JOB EXECUTION SITE       */         
+//             TRETPD=120,               /* DEFAULT RETENTION PERIOD */         
+//             TRETPDB=180,              /* BACKUP RETENTION PERIOD  */         
+//             UNITT=CTAPE,              /* DEFAULT UNIT 4 TAPE DSN  */         
+//             UNITD=SYSDA               /* DEFAULT UNIT 4 DASD DSN  */         
+//*                                                                             
+//*===================================================================+         
+//* S004 : DELETE OLD BREAKPOINT DATA SET IF PRESENT                  +         
+//* S005 : CATALOG NEW BREAKPOINT DATA SET FOR S010 MAXSORT           +         
+//*===================================================================+         
+//S004     EXEC PGM=IEFBR14                                                     
+//BKPTDATA DD  DSN=DC08&RMTHOST..IFC54.BKPTDATA,                                
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//S005     EXEC PGM=IEFBR14                                                     
+//BKPTDATA DD  DSN=DC08&RMTHOST..IFC54.BKPTDATA,                                
+//             DISP=(NEW,CATLG,CATLG),                                          
+//             UNIT=SYSDA,                                                      
+//             SPACE=(1000,(100,100))                                           
+//*===================================================================+         
+//* S010 : SORT USOC CRIS EXTRACT FILE                                +         
+//*             IN USOC, SERVICE CODE, REVENUE ACCOUNT CODE ORDER     +         
+//*===================================================================+         
+//S010     EXEC PGM=SORT,REGION=40M,                                            
+//         PARM='MAXSORT,SORTSIZE=30000000'                                     
+//SORTIN   DD  DSN=DC08&RMTHOST..PFC01.USOCFILE(&GDG0),                         
+//             DISP=SHR                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..IFC54.USOCSORT,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITT,                                                     
+//             VOL=(,,,20),                                                     
+//             RECFM=FB,                                                        
+//             LRECL=295,                                                       
+//             BLKSIZE=0,                                                       
+//             DSORG=PS,                                                        
+//             RETPD=005,                                                       
+//             DATACLAS=&DATACLAS                                               
+//SORTBKPT DD  DSN=DC08&RMTHOST..IFC54.BKPTDATA,                                
+//             DISP=(OLD,KEEP)                                                  
+//SORTOU00 DD  DSN=DC08&RMTHOST..IFC54.SORTOU00,                                
+//             DISP=(NEW,KEEP),                                                 
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS,                                              
+//             UNIT=(CTAPE,,DEFER),                                             
+//             VOL=(,,,20)                                                      
+//SORTOU01 DD  DSN=DC08&RMTHOST..IFC54.SORTOU01,                                
+//             DISP=(NEW,KEEP),                                                 
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS,                                              
+//             UNIT=(CTAPE,,DEFER),                                             
+//             VOL=(,,,20)                                                      
+//SORTOU02 DD  DSN=DC08&RMTHOST..IFC54.SORTOU02,                                
+//             DISP=(NEW,KEEP),                                                 
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS,                                              
+//             UNIT=(CTAPE,,DEFER),                                             
+//             VOL=(,,,20)                                                      
+//SORTOU03 DD  DSN=DC08&RMTHOST..IFC54.SORTOU03,                                
+//             DISP=(NEW,KEEP),                                                 
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS,                                              
+//             UNIT=(CTAPE,,DEFER),                                             
+//             VOL=(,,,20)                                                      
+//SORTOU04 DD  DSN=DC08&RMTHOST..IFC54.SORTOU04,                                
+//             DISP=(NEW,KEEP),                                                 
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS,                                              
+//             UNIT=(CTAPE,,DEFER),                                             
+//             VOL=(,,,20)                                                      
+//SORTOU05 DD  DSN=DC08&RMTHOST..IFC54.SORTOU05,                                
+//             DISP=(NEW,KEEP),                                                 
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS,                                              
+//             UNIT=(CTAPE,,DEFER),                                             
+//             VOL=(,,,20)                                                      
+//SORTOU06 DD  DSN=DC08&RMTHOST..IFC54.SORTOU06,                                
+//             DISP=(NEW,KEEP),                                                 
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS,                                              
+//             UNIT=(CTAPE,,DEFER),                                             
+//             VOL=(,,,20)                                                      
+//SORTOU07 DD  DSN=DC08&RMTHOST..IFC54.SORTOU07,                                
+//             DISP=(NEW,KEEP),                                                 
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS,                                              
+//             UNIT=(CTAPE,,DEFER),                                             
+//             VOL=(,,,20)                                                      
+//SORTOU08 DD  DSN=DC08&RMTHOST..IFC54.SORTOU08,                                
+//             DISP=(NEW,KEEP),                                                 
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS,                                              
+//             UNIT=(CTAPE,,DEFER),                                             
+//             VOL=(,,,20)                                                      
+//SORTOU09 DD  DSN=DC08&RMTHOST..IFC54.SORTOU09,                                
+//             DISP=(NEW,KEEP),                                                 
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS,                                              
+//             UNIT=(CTAPE,,DEFER),                                             
+//             VOL=(,,,20)                                                      
+//SORTOU10 DD  DSN=DC08&RMTHOST..IFC54.SORTOU10,                                
+//             DISP=(NEW,KEEP),                                                 
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS,                                              
+//             UNIT=(CTAPE,,DEFER),                                             
+//             VOL=(,,,20)                                                      
+//$ORTPARM DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08C54E),                        
+//             DISP=SHR                                                         
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08C54F),                        
+//             DISP=SHR                                                         
+//STATOUT  DD  SYSOUT=&CLASSA                                                   
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSOUC   DD  SYSOUT=&CLASSA                                                   
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&CLASSD                                                   
+//*                                                                             
+//*===================================================================+         
+//* S020 : ADD PRODUCT ASSIGNMENT FIELDS TO SORTED USOC RECORDS       +         
+//*        PGM=DC08C540                                               +         
+//*            CALLS AB01A10X ORACLE SUBROUTINE                       +         
+//*===================================================================+         
+//S020     EXEC PGM=DC08C540,                                                   
+//         COND=&COND020                                                        
+//STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,                                  
+//             DISP=SHR                                                         
+//         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,                                  
+//             DISP=SHR                                                         
+//         DD  DSN=D000.&LTL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//         DD  DSN=D000.&LPL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//         DD  DSN=SR08&TNSSITE..&LPL..CMDLOAD.LOADLIB,                         
+//             DISP=SHR                                                         
+//         DD  DSN=SR08&TNSSITE..&LPL..SQLLIB.LOADLIB,                          
+//             DISP=SHR                                                         
+//TNSNAMES DD  DSN=SR08&TNSSITE..&LPL..PARMLIB(TNS&TNSSITE),                    
+//             DISP=SHR                                                         
+//PWPARMIN DD  DSN=D000.&LPL..PARMLIB(DC08Q39U),                                
+//             DISP=SHR                                                         
+//SYSERR   DD  SYSOUT=&CLASSA                                                   
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSOUC   DD  SYSOUT=&CLASSA                                                   
+//SYSUDUMP DD  SYSOUT=&CLASSD                                                   
+//USOCIN   DD  DSN=DC08&RMTHOST..IFC54.USOCSORT,                                
+//             DISP=(OLD,PASS)                                                  
+//USOCOUT  DD  DSN=DC08&RMTHOST..IFC54.USOCFILE,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             RECFM=FB,                                                        
+//             LRECL=295,                                                       
+//             BLKSIZE=0,                                                       
+//             DSORG=PS,                                                        
+//             UNIT=&UNITT,                                                     
+//             VOL=(,,,20),                                                     
+//             RETPD=005,                                                       
+//             DATACLAS=&DATACLAS                                               
+//*                                                                             
+//*===================================================================+         
+//* S024 : DELETE OLD BREAKPOINT DATA SET IF PRESENT                  +         
+//* S025 : CATALOG NEW BREAKPOINT DATA SET FOR S030 MAXSORT           +         
+//*===================================================================+         
+//S024     EXEC PGM=IEFBR14                                                     
+//BKPTDATA DD  DSN=DC08&RMTHOST..IFC54.BKPTDATA,                                
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//S025     EXEC PGM=IEFBR14                                                     
+//BKPTDATA DD  DSN=DC08&RMTHOST..IFC54.BKPTDATA,                                
+//             DISP=(NEW,CATLG,CATLG),                                          
+//             UNIT=SYSDA,                                                      
+//             SPACE=(1000,(100,100))                                           
+//*===================================================================+         
+//* S030 : SORT USOC CRIS EXTRACT FILE WITH PROD CODE                 +         
+//*             IN ACCT, CONNECT DATE, USOC ORDER                     +         
+//*===================================================================+         
+//S030     EXEC PGM=SORT,REGION=40M,                                            
+//         PARM='MAXSORT,SORTSIZE=30000000',                                    
+//         COND=&COND030                                                        
+//SORTIN   DD  DSN=DC08&RMTHOST..IFC54.USOCFILE,                                
+//             DISP=SHR                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFC54.USOCPROD(&GDG2),                         
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITT,                                                     
+//             VOL=(,,,20),                                                     
+//             RECFM=FB,                                                        
+//             LRECL=295,                                                       
+//             BLKSIZE=0,                                                       
+//             DSORG=PS,                                                        
+//             RETPD=&TRETPD,                                                   
+//             DATACLAS=&DATACLAS                                               
+//SORTBKPT DD  DSN=DC08&RMTHOST..IFC54.BKPTDATA,                                
+//             DISP=(OLD,KEEP)                                                  
+//SORTOU00 DD  DSN=DC08&RMTHOST..IFC54.SORTOU00,                                
+//             DISP=(NEW,KEEP),                                                 
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS,                                              
+//             UNIT=(CTAPE,,DEFER),                                             
+//             VOL=(,,,20)                                                      
+//SORTOU01 DD  DSN=DC08&RMTHOST..IFC54.SORTOU01,                                
+//             DISP=(NEW,KEEP),                                                 
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS,                                              
+//             UNIT=(CTAPE,,DEFER),                                             
+//             VOL=(,,,20)                                                      
+//SORTOU02 DD  DSN=DC08&RMTHOST..IFC54.SORTOU02,                                
+//             DISP=(NEW,KEEP),                                                 
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS,                                              
+//             UNIT=(CTAPE,,DEFER),                                             
+//             VOL=(,,,20)                                                      
+//SORTOU03 DD  DSN=DC08&RMTHOST..IFC54.SORTOU03,                                
+//             DISP=(NEW,KEEP),                                                 
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS,                                              
+//             UNIT=(CTAPE,,DEFER),                                             
+//             VOL=(,,,20)                                                      
+//SORTOU04 DD  DSN=DC08&RMTHOST..IFC54.SORTOU04,                                
+//             DISP=(NEW,KEEP),                                                 
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS,                                              
+//             UNIT=(CTAPE,,DEFER),                                             
+//             VOL=(,,,20)                                                      
+//SORTOU05 DD  DSN=DC08&RMTHOST..IFC54.SORTOU05,                                
+//             DISP=(NEW,KEEP),                                                 
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS,                                              
+//             UNIT=(CTAPE,,DEFER),                                             
+//             VOL=(,,,20)                                                      
+//SORTOU06 DD  DSN=DC08&RMTHOST..IFC54.SORTOU06,                                
+//             DISP=(NEW,KEEP),                                                 
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS,                                              
+//             UNIT=(CTAPE,,DEFER),                                             
+//             VOL=(,,,20)                                                      
+//SORTOU07 DD  DSN=DC08&RMTHOST..IFC54.SORTOU07,                                
+//             DISP=(NEW,KEEP),                                                 
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS,                                              
+//             UNIT=(CTAPE,,DEFER),                                             
+//             VOL=(,,,20)                                                      
+//SORTOU08 DD  DSN=DC08&RMTHOST..IFC54.SORTOU08,                                
+//             DISP=(NEW,KEEP),                                                 
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS,                                              
+//             UNIT=(CTAPE,,DEFER),                                             
+//             VOL=(,,,20)                                                      
+//SORTOU09 DD  DSN=DC08&RMTHOST..IFC54.SORTOU09,                                
+//             DISP=(NEW,KEEP),                                                 
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS,                                              
+//             UNIT=(CTAPE,,DEFER),                                             
+//             VOL=(,,,20)                                                      
+//SORTOU10 DD  DSN=DC08&RMTHOST..IFC54.SORTOU10,                                
+//             DISP=(NEW,KEEP),                                                 
+//             RETPD=5,                                                         
+//             DATACLAS=&DATACLAS,                                              
+//             UNIT=(CTAPE,,DEFER),                                             
+//             VOL=(,,,20)                                                      
+//$ORTPARM DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08C54E),                        
+//             DISP=SHR                                                         
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08C54G),                        
+//             DISP=SHR                                                         
+//STATOUT  DD  SYSOUT=&CLASSA                                                   
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSOUC   DD  SYSOUT=&CLASSA                                                   
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUDUMP DD  SYSOUT=&CLASSD                                                   
+//*                                                                             
+//*===================================================================+         
+//* S040 : USOC/UFID CHANGE DATA CAPTURE PROCESSING                   +         
+//*        PGM=DC08C541                                               +         
+//*===================================================================+         
+//S040     EXEC PGM=DC08C541,                                                   
+//         COND=&COND040                                                        
+//STEPLIB  DD  DSN=D000&RMTLIB..&LTL..LOADLIB,                                  
+//             DISP=SHR                                                         
+//         DD  DSN=D000&RMTLIB..&LPL..LOADLIB,                                  
+//             DISP=SHR                                                         
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSOUC   DD  SYSOUT=&CLASSA                                                   
+//SYSUDUMP DD  SYSOUT=&CLASSD                                                   
+//NEWUSOC  DD  DSN=DC08&RMTHOST..PFC54.USOCPROD(&GDG2),                         
+//             DISP=OLD                                                         
+//OLDUSEQ  DD  DSN=DC08&RMTHOST..PFC54.USEQFILE(&GDG0),                         
+//             DISP=OLD                                                         
+//NEWUFID  DD  DSN=DC08&RMTHOST..PFC01.USOCFID(&GDG0),                          
+//             DISP=OLD                                                         
+//OLDUFID  DD  DSN=DC08&RMTHOST..PFC01.USOCFID(&GDG1),                          
+//             DISP=OLD                                                         
+//BUSOCUC  DD  DSN=DC08&RMTHOST..PFC54.BUSOCUC(&GDG2),                          
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITD,                                                     
+//             SPACE=(34,(2,2),RLSE),                                           
+//             AVGREC=M,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=34,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//BUSOCIC  DD  DSN=DC08&RMTHOST..PFC54.BUSOCIC(&GDG2),                          
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITT,                                                     
+//             VOLUME=(,,,20),                                                  
+//             RECFM=FB,                                                        
+//             LRECL=162,                                                       
+//             BLKSIZE=0,                                                       
+//             DSORG=PS,                                                        
+//             RETPD=&TRETPD,                                                   
+//             DATACLAS=&DATACLAS                                               
+//RUSOCUC  DD  DSN=DC08&RMTHOST..PFC54.RUSOCUC(&GDG2),                          
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITD,                                                     
+//             SPACE=(34,(3,3),RLSE),                                           
+//             AVGREC=M,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=34,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//RUSOCIC  DD  DSN=DC08&RMTHOST..PFC54.RUSOCIC(&GDG2),                          
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITT,                                                     
+//             VOLUME=(,,,20),                                                  
+//             RECFM=FB,                                                        
+//             LRECL=102,                                                       
+//             BLKSIZE=0,                                                       
+//             DSORG=PS,                                                        
+//             RETPD=&TRETPD,                                                   
+//             DATACLAS=&DATACLAS                                               
+//BUFIDUC  DD  DSN=DC08&RMTHOST..PFC54.BUFIDUC(&GDG2),                          
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITD,                                                     
+//             SPACE=(88,(50,50),RLSE),                                         
+//             AVGREC=K,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=88,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//BUFIDIC  DD  DSN=DC08&RMTHOST..PFC54.BUFIDIC(&GDG2),                          
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITD,                                                     
+//             SPACE=(104,(50,50),RLSE),                                        
+//             AVGREC=K,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=104,                                                       
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//RUFIDUC  DD  DSN=DC08&RMTHOST..PFC54.RUFIDUC(&GDG2),                          
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITD,                                                     
+//             SPACE=(88,(100,100),RLSE),                                       
+//             AVGREC=K,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=88,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//RUFIDIC  DD  DSN=DC08&RMTHOST..PFC54.RUFIDIC(&GDG2),                          
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITD,                                                     
+//             SPACE=(102,(400,400),RLSE),                                      
+//             AVGREC=K,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=102,                                                       
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//USOCMSEQ DD  DSN=DC08&RMTHOST..PFC54.USOCMSEQ.VSAM.CLUSTER,                   
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//USEQFILE DD  DSN=DC08&RMTHOST..PFC54.USEQFILE(&GDG2),                         
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITT,                                                     
+//             VOLUME=(,,,20),                                                  
+//             RECFM=FB,                                                        
+//             LRECL=302,                                                       
+//             BLKSIZE=0,                                                       
+//             DSORG=PS,                                                        
+//             RETPD=&TRETPDB,                                                  
+//             DATACLAS=&DATACLAS                                               
+//USOCSTAT DD  DSN=DC08&RMTHOST..PFC54.USOCSTAT(&GDG2),                         
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITD,                                                     
+//             SPACE=(103,(1,1),RLSE),                                          
+//             AVGREC=K,                                                        
+//             RECFM=FB,                                                        
+//             LRECL=103,                                                       
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//*                                                                             
+//*===================================================================+         
+//* S050 : BACKUP USOCMSEQ TO SEQUENTIAL                              +         
+//*===================================================================+         
+//S050     EXEC PGM=IDCAMS,                                                     
+//             COND=&COND050                                                    
+//SYSPRINT DD  SYSOUT=*                                                         
+//USOCMSEQ DD  DSN=DC08&RMTHOST..PFC54.USOCMSEQ.VSAM.CLUSTER,                   
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//BKUMSEQ  DD  DSN=DC08&RMTHOST..BU1.PFC54.USOCMSEQ.VSAM(&GDG2),                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UNITT,                                                     
+//             VOL=(,,,10),                                                     
+//             RETPD=&TRETPDB,                                                  
+//             DATACLAS=&DATACLAS,                                              
+//             RECFM=FB,                                                        
+//             LRECL=30,                                                        
+//             BLKSIZE=0,                                                       
+//             DSORG=PS                                                         
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08C54B),                        
+//             DISP=SHR                                                         
+//*----DC08C54B INPUT SHOWN BELOW --------------                                
+//*  REPRO INFILE(USOCMSEQ) OUTFILE(BKUMSEQ)                                    
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S060 : DELETE AND REDEFINE USOCMSEQ                               +         
+//*===================================================================+         
+//S060     EXEC PGM=IDCAMS,                                                     
+//             COND=&COND060                                                    
+//SYSPRINT DD  SYSOUT=&CLASSA                                                   
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08C54&RMTHOST),                 
+//             DISP=SHR                                                         
+//*----DC08C54? INPUT SHOWN BELOW --------------                                
+//*                                                                             
+//*  DELETE DC08?.PFC54.USOCMSEQ.VSAM.CLUSTER                                   
+//*                                                                             
+//*  DEFINE CLUSTER (                                   -                       
+//*            NAME(DC08?.PFC54.USOCMSEQ.VSAM.CLUSTER)  -                       
+//*            CYLINDERS(200 100)                       -                       
+//*            VOLUMES(* * * * *)                       -                       
+//*            CONTROLINTERVALSIZE(4096)                -                       
+//*            FREESPACE(10 10)                         -                       
+//*            KEYS(21 0)                               -                       
+//*            REUSE                                    -                       
+//*            RECORDSIZE(30 30)                      ) -                       
+//*         DATA    (                                   -                       
+//*            NAME(DC08?.PFC54.USOCMSEQ.VSAM.DATA)   ) -                       
+//*         INDEX   (                                   -                       
+//*            NAME(DC08?.PFC54.USOCMSEQ.VSAM.INDEX)  )                         
+//*---------------------------------------------                                
+//*                                                                             
+//*===================================================================+         
+//* S070 : REPRO VSAM FILE FROM BACKUP                                +         
+//*===================================================================+         
+//S070     EXEC PGM=IDCAMS,                                                     
+//             COND=&COND070                                                    
+//SYSPRINT DD  SYSOUT=&CLASSA                                                   
+//BKUMSEQ  DD  DSN=DC08&RMTHOST..BU1.PFC54.USOCMSEQ.VSAM(&GDG2),                
+//             DISP=OLD                                                         
+//USOCMSEQ DD  DSN=DC08&RMTHOST..PFC54.USOCMSEQ.VSAM.CLUSTER,                   
+//             DISP=OLD,                                                        
+//             AMP=('BUFND=024,BUFNI=010')                                      
+//SYSIN    DD  DSN=D000&RMTLIB..&LPL..PARMLIB(DC08C54C),                        
+//             DISP=SHR                                                         
+//*----DC08C54C INPUT SHOWN BELOW --------------                                
+//*  REPRO INFILE(BKUMSEQ)  OUTFILE(USOCMSEQ)                                   
+//*---------------------------------------------                                
+//*===================================================================+         
+//* S999 : DELETE INTERMEDIATE USOC SORT FILE                         +         
+//*===================================================================+         
+//S999     EXEC PGM=IEFBR14,                                                    
+//         COND=&COND999                                                        
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSUT1   DD  DSN=DC08&RMTHOST..IFC54.USOCSORT,                                
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//SYSUT2   DD  DSN=DC08&RMTHOST..IFC54.USOCFILE,                                
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//SYSUT3   DD  DSN=DC08&RMTHOST..IFC54.BKPTDATA,                                
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1))                                                
+//*                                                                             
+//**************  END OF PROCEDURE DC08C54  ***************************         
+

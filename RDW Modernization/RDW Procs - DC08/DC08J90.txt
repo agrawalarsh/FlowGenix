@@ -1,0 +1,243 @@
+//DC08J90 PROC DUMP='D,HOLD=YES',                                               
+//         LPL=LP,                                                              
+//         SIWLPL=LP,                                                           
+//         RMTHOST='D',                                                         
+//         MSG='*'                                                              
+//*                                                                             
+//**********************************************************************        
+//*                                                                             
+//*  WIRELESS MANUAL ADJUSTMENTS                                                
+//*                                                                             
+//* THIS JOB IS RUN ON MONDAY AFTERNOONS TO ADD ANY MANUAL ADJUSTMENTS          
+//* INPUT BY USER TO THE WLESS_CREDIT TABLE.                                    
+//* THE ADJUSTMENTS WILL BE SENT TO CRIS IN DC08J88 THAT RUNS ON WED.           
+//*                                                                             
+//* !!!! BE CAREFUL RENAMING STEPS, STEP NAMES ARE USED IN IF COND!             
+//* (STEPS S040ERPT AND S110RPT WILL RETURN CC=4 IF THERE IS                    
+//* NOTHING TO REPORT, THE EMAIL STEPS WON'T RUN BUT REST OF PROC               
+//* SHOULD RUN)                                                                 
+//*                                                                             
+//* REVISIONS:                                                                  
+//* 05/2007 CDW WR-03025 UPDATE EMAIL STEPS TO USE WCO.DEV AS FROM AND          
+//*             LU DATALIB FOR TO LIST                                          
+//*                                                                             
+//*  CDS 10/2009 WR-03508 CHANGE EMAIL 'FROM' ADDRESS:                          
+//*      CHANGE WCO.DEV@BELLSOUTH.COM TO WCO.DEV@ATT.COM                        
+//*                                                                             
+//**********************************************************************        
+//**********************************************************************00120004
+//*  UPDATE ACTION TIMESTAMP IN INPUT TABLE                                     
+//**********************************************************************00120004
+//*                                                                     00340000
+//S010TIME EXEC PGM=BTQMAIN,COND=(0,NE)                                 00350003
+//STEPLIB  DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J90A),                                
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//**********************************************************************00120004
+//*  VERIFY ADJUSTMENTS, PUT ERRORS/WARNINGS IN ERROR TABLE                     
+//**********************************************************************00120004
+//*                                                                     00340000
+//S020VER  EXEC PGM=BTQMAIN,COND=(0,NE)                                 00350003
+//STEPLIB  DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J90B),                                
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//**********************************************************************00120004
+//*        DELETE ERROR REPORT DATASET                                          
+//**********************************************************************00120004
+//*                                                                             
+//S030DELE EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//*                                                                             
+//ERRRPT   DD  DSN=DC08&RMTHOST..PFJ90.ADJERR,                                  
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//**********************************************************************00120004
+//*  CREATE ERROR/WARN REPORT FROM DATA IN ERROR TABLE.                         
+//*  SET COND CODE TO 4 IF WARNINGS AND 8 IF ERRORS.                            
+//**********************************************************************00120004
+//*                                                                             
+//S040ERPT EXEC  PGM=BTQMAIN,COND=(0,NE)                                00024000
+//*                                                                     03267007
+//STEPLIB  DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//*                                                                     03267007
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J90C),                                
+//             DISP=SHR                                                         
+//*                                                                     03267007
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//RPTOUT   DD  DSN=DC08&RMTHOST..PFJ90.ADJERR,                                  
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(100,(1,1),RLSE),                                          
+//             DCB=(LRECL=100,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//             AVGREC=K                                                         
+//*                                                                             
+//**********************************************************************00120004
+//*   EMAIL ERROR/WARNING REPORT BASED ON COND CODE SET ABOVE                   
+//*   (IF COND CODE IS ZERO, DON'T RUN THIS STEP THE SECOND                     
+//*    PART OF THE IF STATEMENT WILL ALLOW THIS STEP TO RUN IF                  
+//*    IT IS RUN BUT S040ERPT HAD NOT RUN, IN CASE OF RESTARTS).                
+//**********************************************************************00120004
+//*                                                                             
+//IF1      IF S040ERPT.RC > 0 | ^S040ERPT.RUN THEN                              
+//S050MRPT EXEC PGM=SN07OM3,                                                    
+//             PARM=('CUID=DD:CUIDFILE',                                        
+//             'F=WCO.DEV@ATT.COM',                                             
+//             'DSN=DC08&RMTHOST..PFJ90.ADJERR',                                
+//             'S=ACAD URGENT-WLESS ADJMNT ERRS')                               
+//*                                                                             
+//*UIDFILE DD  DSN=D000.&LPL..PARMLIB(DC08J90Y),                                
+//CUIDFILE DD  DSN=DC08&RMTHOST..LU.PARMLIB(DC08J90Y),                          
+//             DISP=SHR                                                         
+//         ENDIF                                                                
+//*                                                                             
+//**********************************************************************00120004
+//*  COMPUTE MAX BILL PERIOD AND ADJ SEQ NUM FOR CURRENT ADJUSTMENTS            
+//*                                                                             
+//*  MAX BP IS FROM RECUR_REV TABLE AND USED TO GET REVENUE USED TO             
+//*    COMPUTE THE PRORATION PERCENTAGES.                                       
+//*  ADJ SEQ NUM IS THE SEQ NUM USED TO INSURE UNIQUENESS OF THE                
+//*    KEY IN THE CREDIT TABLE, THE CREDIT TABLE IS USED TO                     
+//*    COMPUTE THIS.                                                            
+//**********************************************************************00120004
+//*                                                                     00340000
+//S060MAXB EXEC PGM=BTQMAIN,COND=(4,LT)                                 00350003
+//STEPLIB  DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J90D),                                
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//**********************************************************************00120004
+//*  PRORATE BTN LEVEL ADJUSTMENT AMOUNT TO CRIS 9156 DETAIL LEVEL              
+//*  BASED ON MOST CURRENT RECURRING REV FOR BTN                                
+//**********************************************************************00120004
+//*                                                                     00340000
+//S070ADJ  EXEC PGM=BTQMAIN,COND=(4,LT)                                 00350003
+//STEPLIB  DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J90E),                                
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//**********************************************************************00120004
+//*  INSERT COMPUTED ADJUSTMENTS TO WLESS_CREDIT TABLE                          
+//*                                                                             
+//**********************************************************************00120004
+//*                                                                     00340000
+//S080INS  EXEC PGM=BTQMAIN,COND=(4,LT)                                 00350003
+//STEPLIB  DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J90F),                                
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//**********************************************************************00120004
+//*  BACKUP INPUT AND WORK TABLES                                               
+//*  AND CLEAR OUT PROCESSED RECS                                               
+//**********************************************************************00120004
+//*                                                                     00340000
+//S090BAC  EXEC PGM=BTQMAIN,COND=(4,LT)                                 00350003
+//STEPLIB  DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J90G),                                
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//**********************************************************************00120004
+//*        DELETE OLD RPT DATASET                                               
+//**********************************************************************00120004
+//*                                                                             
+//S100DEL1 EXEC PGM=IEFBR14,COND=(4,LT)                                         
+//*                                                                             
+//ADJRPT   DD  DSN=DC08&RMTHOST..PFJ90.ADJRPT,                                  
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//**********************************************************************00120004
+//*  CREATE REPORT                                                              
+//*  (QUIT WITH CC = 4 IF NO DATA IN REPORT)                                    
+//**********************************************************************00120004
+//*                                                                     00340000
+//S110RPT  EXEC PGM=BTQMAIN,COND=(4,LT)                                 00350003
+//STEPLIB  DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J90H),                                
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//ADJRPT   DD  DSN=DC08&RMTHOST..PFJ90.ADJRPT,                                  
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(120,(1,1),RLSE),                                          
+//             DCB=(LRECL=120,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//             AVGREC=K                                                         
+//*                                                                             
+//**********************************************************************00120004
+//*        EMAIL REPORT(S) IF THERE ARE RECORDS TO REPORT                       
+//*        (IF NO RECS,CC FROM PREVIOUS STEP WILL BE 4).                        
+//**********************************************************************00120004
+//*                                                                             
+//IF1      IF S110RPT.RC = 0 | ^S110RPT.RUN THEN                                
+//S120MAIL EXEC PGM=SN07OM3,COND=(4,LT),                                        
+//             PARM=('CUID=DD:CUIDFILE',                                        
+//             'F=WCO.DEV@ATT.COM',                                             
+//             'DSN=DC08&RMTHOST..PFJ90.ADJRPT',                                
+//             'S=ACAD WLESS MANUAL ADJ SUMMARY')                               
+//*                                                                             
+//*UIDFILE DD  DSN=D000.&LPL..PARMLIB(DC08J90Y),                                
+//CUIDFILE DD  DSN=DC08&RMTHOST..LU.PARMLIB(DC08J90Y),                          
+//             DISP=SHR                                                         
+//         ENDIF                                                                
+//*                                                                             
+//*---------------------------------------------------------------------        
+//*        END OF CATALOGED PROCEDURE                                           
+//*---------------------------------------------------------------------        
+  

@@ -1,0 +1,413 @@
+//DC08K16 PROC DUMP='D,HOLD=YES',                                               
+//            LPL=LP,                                                           
+//            LTL=LP,                                                           
+//            MSG='A',                                                          
+//            PRMDYN=$ORTPRM6,                                                  
+//            UN1=SYSDA,                                                        
+//            RMTHOST='D'                                                       
+//*                                                                             
+//**********************************************************************        
+//*                                                                             
+//*        THIS PROC PULLS PRODUCT CODE AND SERVICE OFFERING DATA               
+//*        FROM CABS CROSS REFERENCE FILE THAT HAD PROD CODE/SVC OFF            
+//*        POPULATED FROM MAREVS AND POPULATES SORTED                           
+//*        USOC AND MISC BILL RECORDS WITH PROD CODE AND SVC OFFERING           
+//*        --------------------------------------------------                   
+//*   11/02 PWB WR#0201102-E                                                    
+//*         ADDED USOC-CIRCUIT-LOCATION (9) AND USOC-CIRUIT-ID (45)             
+//*         TO USOC FILE; INCREASED RECORD LENGTH OF OUTPUT FILES IN            
+//*         STEPS S010, S030, S040, S060, S070, AND S075 FROM 275 TO            
+//*         350                                                                 
+//*   09/05 PWB WR#02674                                                        
+//*         MISCELLANEOUS BILLING DETAIL FILE RECORD LENGTH CHANGED             
+//*         FROM 500 TO 600                                                     
+//*   04/06 PWB WR#02893                                                        
+//*         MISCELLANEOUS BILLING DETAIL FILE RECORD LENGTH CHANGED             
+//*         FROM 600 TO 700                                                     
+//*   2007/01 CDS WR#03101 CHANGE PROD CODE SORT (PARM DC08K16D)                
+//*     COMMENTS WERE CHANGED TO REFLECT CURRENT LOGIC                          
+//*   2007/05 CDS WR#03175 IBS REVISIONS                                        
+//*     EXPAND FOLLWING FILES FROM 350 TO 360 (ETN, WTN WAS                     
+//*     ADDED TO USOC DATA).                                                    
+//*            BCSVC(S010)    PHRASE(S010)  BCSVCSRT(S030)                      
+//*         BSVCSRT2(S040)    PHRSRT(S060)   PHRSRT2(S070)                      
+//*         USOCSRTD(S075)                                                      
+//**********************************************************************        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S005  DELETE OLD SPLIT FILES - USOC REVENUE BY PHRASE CODE AND              
+//*       BASIC CLASS OF SERVICE                                                
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S005     EXEC PGM=IEFBR14                                                     
+//DD1      DD  DSN=DC08&RMTHOST..PFK16.PHRASE,                                  
+//             DISP=(MOD,DELETE)                                                
+//DD2      DD  DSN=DC08&RMTHOST..PFK16.BCSVC,                                   
+//             DISP=(MOD,DELETE)                                                
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S010  EXECUTE PROGRAM DC08K15 WHICH READS THE USOC SORTED FILE              
+//*       AND SPLITS IT INTO 2 FILES - IF THE BCS IS BLANK OR 'NONE'            
+//*       THE REC IS WRITTEN TO THE PHRASE FILE, IF BCS IS                      
+//*       POPULATED THE REC IS WRITTEN TO THE BCSVC FILE.  THESE                
+//*       FILES ARE USED IN SUBSEQUENT PROCESSING TO ASSIGN THE                 
+//*       PROD CODE/SVC OFFERING USING BCS IF IT IS POPULATED OR                
+//*       USING PHRASE CODE IS BCS IS BLANK OR 'NONE'.                          
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S010     EXEC PGM=DC08K15                                                     
+//STEPLIB  DD  DSN=D000.&LTL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//         DD  DSN=D000.&LPL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//* ==================== INPUTS INTO DC08K15  =====================             
+//INFILE1  DD  DSN=DC08&RMTHOST..PFK10.USOCSORT,                                
+//             DISP=SHR                                                         
+//* =================== OUTPUT CABS UPDATE FILE ===================             
+//OUTFILE1 DD  DSN=DC08&RMTHOST..PFK16.BCSVC,                                   
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UN1,                                                       
+//             SPACE=(360,(300,100),RLSE),                                      
+//             DCB=(RECFM=FB,LRECL=360,BLKSIZE=0,DSORG=PS),                     
+//             AVGREC=K                                                         
+//* =================== OUTPUT PHRASE FILE ========================             
+//OUTFILE2 DD  DSN=DC08&RMTHOST..PFK16.PHRASE,                                  
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UN1,                                                       
+//             SPACE=(360,(300,100),RLSE),                                      
+//             DCB=(RECFM=FB,LRECL=360,BLKSIZE=0,DSORG=PS),                     
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSPUNCH DD  SYSOUT=&MSG                                                      
+//SYSTSIN  DD  DUMMY                                                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSDBOUT DD  SYSOUT=&MSG                                                      
+//SYSABOUT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S015  DELETE OLD UPDATE FILE SORTED BY BASIC CLASS OF SERVICE               
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S015     EXEC PGM=IEFBR14                                                     
+//DD1      DD  DSN=DC08&RMTHOST..PFK16.UPDTSRT1,                                
+//             DISP=(MOD,DELETE)                                                
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S020 SORT CABS UPDATE FILE (THAT NOW HAS PROD CODE/SVC OFF                  
+//*   POPULATED FROM MAREV) BY BAN, USOC, AND BCS                               
+//*   FOR MATCHING TO USOC REVENUE DATA BY BAN, USOC AND BCS.                   
+//* 2007/01 WR-03101 THIS SORT WAS CHANGED TO INCLUDE THE PROD CODE             
+//*     IN THE SORT AND TO INCLUDE RECS WITH BLANK BCS.                         
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S020      EXEC PGM=SYNCSORT,REGION=40M                                        
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK15.CABSUPDT(0),                             
+//             DISP=OLD                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK16.UPDTSRT1,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=84,BLKSIZE=0,DSORG=PS),                      
+//             SPACE=(CYL,(150,25,),RLSE),                                      
+//             UNIT=&UN1                                                        
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K16D),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S025  DELETE OLD USOC FILE SORTED BY BASIC CLASS OF SERVICE                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S025     EXEC PGM=IEFBR14                                                     
+//DD1      DD  DSN=DC08&RMTHOST..PFK16.BCSVCSRT,                                
+//             DISP=(MOD,DELETE)                                                
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S030  SORT USOC REVENUE DATA THAT HAS BCS POPULATED BY BAN,                 
+//*       USOC AND BCS FOR MATCHING TO CABS UPDATE FILE                         
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S030      EXEC PGM=SYNCSORT,REGION=40M                                        
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK16.BCSVC,                                   
+//             DISP=OLD                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK16.BCSVCSRT,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=360,BLKSIZE=0,DSORG=PS),                     
+//             SPACE=(CYL,(150,25,),RLSE),                                      
+//             UNIT=&UN1                                                        
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K16E),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S035  DELETE OLD FILE WITH USOCS/PRODUCT CODE BASED ON BCSVC                
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S035     EXEC PGM=IEFBR14                                                     
+//DD1      DD  DSN=DC08&RMTHOST..PFK16.BSVCSRT2,                                
+//             DISP=(MOD,DELETE)                                                
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S040  EXECUTE PROGRAM DC08K16 WHICH POPULATES USOC REV DATA WITH            
+//*     PRODUCT CODE AND SVC OFFERING BASED ON MATCHING BAN, USOC               
+//*     AND BCS IN THE CABS UPDATE (PROD CODE) FILE.                            
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S040     EXEC PGM=DC08K16                                                     
+//STEPLIB  DD  DSN=D000.&LTL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//         DD  DSN=D000.&LPL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//* ==================== INPUTS INTO DC08K16  =====================             
+//INFILE1  DD  DSN=DC08&RMTHOST..PFK16.UPDTSRT1,                                
+//             DISP=OLD                                                         
+//INFILE2  DD  DSN=DC08&RMTHOST..PFK16.BCSVCSRT,                                
+//             DISP=OLD                                                         
+//* =================== OUTPUT CABS UPDATE FILE ===================             
+//OUTFILE1 DD  DSN=DC08&RMTHOST..PFK16.BSVCSRT2,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UN1,                                                       
+//             SPACE=(360,(300,100),RLSE),                                      
+//             DCB=(RECFM=FB,LRECL=360,BLKSIZE=0,DSORG=PS),                     
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSPUNCH DD  SYSOUT=&MSG                                                      
+//SYSTSIN  DD  DUMMY                                                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSDBOUT DD  SYSOUT=&MSG                                                      
+//SYSABOUT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S045  DELETE OLD UPDATE FILE SORTED BY PHRASE CODE                          
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S045     EXEC PGM=IEFBR14                                                     
+//DD1      DD  DSN=DC08&RMTHOST..PFK16.UPDPSRT1,                                
+//             DISP=(MOD,DELETE)                                                
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S050 SORT CABS UPDATE FILE (THAT NOW HAS PROD CODE/SVC OFF                  
+//*   POPULATED FROM MAREV) BY BAN, USOC, AND PHRASE CODE                       
+//*   FOR MATCHING TO USOC REVENUE DATA BY BAN, USOC AND PHRASE CODE.           
+//*   DELETE WHEN PHRASE CODE IS BLANK                                          
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S050      EXEC PGM=SYNCSORT,REGION=40M                                        
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK15.CABSUPDT(0),                             
+//             DISP=OLD                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK16.UPDPSRT1,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=84,BLKSIZE=0,DSORG=PS),                      
+//             SPACE=(CYL,(150,25,),RLSE),                                      
+//             UNIT=&UN1                                                        
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K16F),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S055  DELETE OLD USOC FILE SORTED BY PHRASE CODE                            
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S055     EXEC PGM=IEFBR14                                                     
+//DD1      DD  DSN=DC08&RMTHOST..PFK16.PHRSRT,                                  
+//             DISP=(MOD,DELETE)                                                
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S060  SORT USOC REVENUE DATA THAT DOESN'T HAVE BCS POPULATED                
+//*       BY BAN, USOC AND BCS FOR MATCHING TO CABS UPDATE FILE                 
+//*       BY PHRASE CODE.                                                       
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S060      EXEC PGM=SYNCSORT,REGION=40M                                        
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK16.PHRASE,                                  
+//             DISP=OLD                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK16.PHRSRT,                                  
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=360,BLKSIZE=0,DSORG=PS),                     
+//             SPACE=(CYL,(150,25,),RLSE),                                      
+//             UNIT=&UN1                                                        
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K16G),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S065  DELETE OLD FILE WITH USOCS/PRODUCT CODE BASED ON PHRASE CODE          
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S065     EXEC PGM=IEFBR14                                                     
+//DD1      DD  DSN=DC08&RMTHOST..PFK16.PHRSRT2,                                 
+//             DISP=(MOD,DELETE)                                                
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S070  EXECUTE PROGRAM DC08K17 WHICH POPULATES USOC REV DATA WITH            
+//*       PRODUCT CODE AND SVC OFFERING BASED ON MATCHING BAN, USOC,            
+//*       AND PHRASE CODE IN THE CABS UPDATE (PROD CODE) FILE.                  
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S070     EXEC PGM=DC08K17                                                     
+//STEPLIB  DD  DSN=D000.&LTL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//         DD  DSN=D000.&LPL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//* ==================== INPUTS INTO DC08K17  =====================             
+//INFILE1  DD  DSN=DC08&RMTHOST..PFK16.UPDPSRT1,                                
+//             DISP=OLD                                                         
+//INFILE2  DD  DSN=DC08&RMTHOST..PFK16.PHRSRT,                                  
+//             DISP=OLD                                                         
+//* =================== OUTPUT CABS UPDATE FILE ===================             
+//OUTFILE1 DD  DSN=DC08&RMTHOST..PFK16.PHRSRT2,                                 
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UN1,                                                       
+//             SPACE=(360,(300,100),RLSE),                                      
+//             DCB=(RECFM=FB,LRECL=360,BLKSIZE=0,DSORG=PS),                     
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSPUNCH DD  SYSOUT=&MSG                                                      
+//SYSTSIN  DD  DUMMY                                                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSDBOUT DD  SYSOUT=&MSG                                                      
+//SYSABOUT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S075  COMBINE THE USOC REV DATA THAT WAS SPLIT BASED BY BCS OR              
+//*       PHRASE CODE BACK INTO 1 FILE.                                         
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S075      EXEC PGM=SYNCSORT,REGION=40M                                        
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK16.BSVCSRT2,                                
+//             DISP=OLD                                                         
+//         DD  DSN=DC08&RMTHOST..PFK16.PHRSRT2,                                 
+//             DISP=OLD                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK10.USOCSRTD(+1),                            
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=360,BLKSIZE=0,DSORG=PS),            
+//             SPACE=(360,(100,100,),RLSE),                                     
+//             UNIT=&UN1,                                                       
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K16I),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S080  DELETE OLD MISC FILE SORTED BY PHRASE CODE                            
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S080     EXEC PGM=IEFBR14                                                     
+//DD1      DD  DSN=DC08&RMTHOST..PFK16.MISCSRT1,                                
+//             DISP=(MOD,DELETE)                                                
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S085  SORT MISC REVENUE DATA BY BAN, USOC AND PHRASE CODE                   
+//*       FOR MATCHING TO CABS UPDATE (PROD CODE) FILE                          
+//*       BY PHRASE CODE.                                                       
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S085      EXEC PGM=SYNCSORT,REGION=40M                                        
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK10.MISCSORT,                                
+//             DISP=SHR                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK16.MISCSRT1,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=700,BLKSIZE=0,DSORG=PS),                     
+//             SPACE=(700,(100,100,),RLSE),                                     
+//             UNIT=&UN1,                                                       
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K16J),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S090 DELETE OLD MISC FILE WITH USOCS/PROD CODE BASED ON PHRASE CODE         
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S090     EXEC PGM=IEFBR14                                                     
+//DD1      DD  DSN=DC08&RMTHOST..PFK16.MISCSRT2,                                
+//             DISP=(MOD,DELETE)                                                
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S095  EXECUTE PROGRAM DC08K18 WHICH POPULATES MISC REV RECORDS WITH         
+//*       PRODUCT CODE AND SVC OFFERING BASED ON MATCHING BAN, USOC,            
+//*       AND PHRASE CODE IN THE CABS UPDATE (PROD CODE) FILE.                  
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S095     EXEC PGM=DC08K18                                                     
+//STEPLIB  DD  DSN=D000.&LTL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//         DD  DSN=D000.&LPL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//* ==================== INPUTS INTO DC08K18  =====================             
+//INFILE1  DD  DSN=DC08&RMTHOST..PFK16.UPDPSRT1,                                
+//             DISP=OLD                                                         
+//INFILE2  DD  DSN=DC08&RMTHOST..PFK16.MISCSRT1,                                
+//             DISP=OLD                                                         
+//* =================== OUTPUT CABS UPDATE FILE ===================             
+//OUTFILE1 DD  DSN=DC08&RMTHOST..PFK16.MISCSRT2,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=&UN1,                                                       
+//             SPACE=(700,(100,100),RLSE),                                      
+//             DCB=(RECFM=FB,LRECL=700,BLKSIZE=0,DSORG=PS),                     
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSPUNCH DD  SYSOUT=&MSG                                                      
+//SYSTSIN  DD  DUMMY                                                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSDBOUT DD  SYSOUT=&MSG                                                      
+//SYSABOUT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S100  SORT AND SUM MISC FILE                                                
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S100      EXEC PGM=SYNCSORT,REGION=40M                                        
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK16.MISCSRT2,                                
+//             DISP=OLD                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFK10.MISCSRTD(+1),                            
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=700,BLKSIZE=0,DSORG=PS),            
+//             SPACE=(700,(100,100,),RLSE),                                     
+//             UNIT=&UN1,                                                       
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K16K),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//**********************************************************************        
+//*        END OF PROC DC08K16                                                  
+//**********************************************************************        
+  

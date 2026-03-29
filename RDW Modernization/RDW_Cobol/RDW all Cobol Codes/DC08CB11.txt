@@ -1,0 +1,1486 @@
+                                                                        12/14/09
+                                                                        DC08CB11
+                                                                           LV027
+00001  IDENTIFICATION DIVISION.                                         03/28/01
+00002  PROGRAM-ID.  DC08CB11.                                           DC08CB11
+00003 *****************************************************************    LV014
+00004 *   THIS PROGRAM EXTRACTS THE STRATA EXTRACT AND BILL DAY DATA  * DC08CB11
+00005 *   FROM THE STRATA EXTRACT FILE.  THE PROGRAM THEN MATCHES THE * DC08CB11
+00006 *   STRATA EXTRACT RECORD TO THE CORRESPONDING 720 RECORD AND   * DC08CB11
+00007 *   CONTROLS THE MONTH TO DATE ACCUMULATION OF RECORDS USING    * DC08CB11
+00008 *   INTERNAL LOGIC BASED ON THE INPUT HEADER RECORDS.           * DC08CB11
+00009 *   NOTE: THIS PROGRAM RUNS FOR BOTH THE "B" SIDE AND "C"       * DC08CB11
+00010 *         SIDE OF BILLING.  THE "C" SIDE OF BILLING IS RUN BY   * DC08CB11
+00011 *         JOB DC08CB2 ON SITES L AND T ONLY.  JOB DC08CB1 RUNS  * DC08CB11
+00012 *         ON ALL 12 RAOS.                                       * DC08CB11
+00013 ***************************************************************** DC08CB11
+00014 * INPUT FILES FOR PROCESSING "B" SIDE OF BILLING:               * DC08CB11
+00015 *   RL30?.PFB65.ARCHIVE(0)     - STRATA EXTRACT FILE            * DC08CB11
+00016 *   RL30?.PFB55.BILLACT        - DAILY BILLED ACTIVITY FILE     * DC08CB11
+00017 *   DC08?.PFCB1.STRATA(0)      - MONTH TO DATE STRATA EXTRACT   * DC08CB11
+00018 * INPUT FILES FOR PROCESSING "C" SIDE OF BILLING:               * DC08CB11
+00019 *   RL30?.PFC65.ARCHIVE(0)     - STRATA EXTRACT FILE            * DC08CB11
+00020 *   RL30?.PFC55.BILLACT        - DAILY BILLED ACTIVITY FILE     * DC08CB11
+00021 *   DC08?.PFCB2.STRATA(0)      - MONTH TO DATE STRATA EXTRACT   * DC08CB11
+00022 * INPUT TABLES:                                                 * DC08CB11
+00023 *   NONE                                                        * DC08CB11
+00024 ***************************************************************** DC08CB11
+00025 * OUTPUT FILES FOR PROCESSING "B" SIDE OF BILLING:              * DC08CB11
+00026 *   DC08?.PFCB1.STRATA(+1)     - MONTH TO DATE STRATA EXTRACT   * DC08CB11
+00027 * OUTPUT FILES FOR PROCESSING "C" SIDE OF BILLING:              * DC08CB11
+00028 *   DC08?.PFCB2.STRATA(+1)     - MONTH TO DATE STRATA EXTRACT   * DC08CB11
+00029 ***************************************************************** DC08CB11
+00030 ***************************************************************** DC08CB11
+00031 * CALLED PROGRAMS:                                              * DC08CB11
+00032 *   COPYBOOK DC08CPD2 WHICH CONTAINS DATE SUBROUTINE            * DC08CB11
+00033 ***************************************************************** DC08CB11
+00034 *        M O D I F I C A T I O N S   T O   C O D E                DC08CB11
+00035 ***************************************************************** DC08CB11
+00036 *   INITIAL ISSUANCE  OCTOBER 2000                              * DC08CB11
+00037 *  03/12/01  COMBINE STRATA & BILLDAY INPUT/OUTPUT FILES        * DC08CB11
+00038 *               INTO SINGLE FILE                        PZKQRCQ * DC08CB11
+00037 *  10/12/09  MODIFIED TO INCLUDE AMAS CHANGES SIW-193027 DR6375 * 193027  
+      *                                                                         
+      *  20091209 CDS - DEFECT - WRONG VERSION OF 720 COPYLIB RK06A720          
+      *   CAUSING STRATA OCA_SKEL_CD TO HAVE BLANKS INSTEAD OF                  
+      *   F, O OR BLANKS.                                                       
+      *   RECOMPILE TO GET CORRECT VERSION FROM RF01U.LC.COPYLIB.               
+      *   WHEN THIS PGM WAS COMPILED ON 10/12/09                                
+      *   AN OLD VERSION OF THE 720 COPYLIB WAS PULLED IN                       
+      *   CAUSING THE 720-OCFR-IND TO BE PICKED UP FROM THE WRONG               
+      *   COLUMN (OLD VERSION HAS FIELD IN COL 2234 BUT WHEN                    
+      *   NAME-ADRS-DATA SIZE WAS INCREASED 25 BYTES FOR AMAS THE               
+      *   OCFR-IND MOVED TO COL 2259.) THE LAST UPDATE ON THE 720               
+      *   COPYLIB USED WAS 3/13/00, THERE HAVE BEEN SEVERAL CHANGES             
+      *   SINCE. BY LOOKING AT THE 10/12/2009 COMPILE JOB,                      
+      *   THE 720 COPYLIB WAS PICKED UP FROM D000.LN.COPYLIB                    
+      *   ALTHOUGH IT MUST HAVE BEEN DELETED CAUSE IT'S NOT THERE NOW.          
+      *   THE COPYLIB SHOULD COME FROM THE RF01U.L????.COPYLIB.                 
+      *   THIS DEFECT HAS AFFECTED STRATA OCA_SKEL_CD DATA SINCE                
+      *   IT WAS INSTALLED (10/15/09?), POPULATING THE FIELD WITH               
+      *   SPACES INSTEAD OF F, O, OR SPACES.                                    
+      *                                                                         
+00039 ***************************************************************** DC08CB11
+00040  AUTHOR.   LINDA MCKIBBIN.                                        DC08CB11
+00041  DATE-WRITTEN.  OCTOBER 24, 2000.                                 DC08CB11
+00042  DATE-COMPILED.                                                   DC08CB11
+00043  ENVIRONMENT DIVISION.                                            DC08CB11
+00044                                                                   DC08CB11
+00045  CONFIGURATION SECTION.                                           DC08CB11
+00046                                                                   DC08CB11
+00047  SOURCE-COMPUTER. IBM-370.                                        DC08CB11
+00048  OBJECT-COMPUTER. IBM-370.                                        DC08CB11
+00049                                                                   DC08CB11
+00050  INPUT-OUTPUT SECTION.                                            DC08CB11
+00051  FILE-CONTROL.                                                    DC08CB11
+00052      SELECT IN-PREVSTRATA-FILE  ASSIGN TO  PREVSTRT.              DC08CB11
+00053 *    SELECT IN-PREVBILLDAY-FILE ASSIGN TO  PREVBILL.              DC08CB11
+00054      SELECT IN-STRATAEXT-FILE   ASSIGN TO  STRATAIN.              DC08CB11
+00055      SELECT IN-BILLACT-FILE     ASSIGN TO  BILLACIN.              DC08CB11
+00056      SELECT OUT-MTDSTRATA-FILE  ASSIGN TO  STRTAOUT.              DC08CB11
+00057 *    SELECT OUT-MTDBILLDAY-FILE ASSIGN TO  BILLDOUT.              DC08CB11
+00058      EJECT                                                        DC08CB11
+00059  DATA DIVISION.                                                   DC08CB11
+00060  FILE SECTION.                                                    DC08CB11
+00061                                                                   DC08CB11
+00062  FD  IN-PREVSTRATA-FILE                                           DC08CB11
+00063      BLOCK CONTAINS 0 RECORDS                                     DC08CB11
+00064      RECORDING MODE IS F                                          DC08CB11
+00065      LABEL RECORDS ARE STANDARD                                   DC08CB11
+00066      DATA RECORD IS IN-PREVSTRATA-REC.                            DC08CB11
+00067  01  IN-PREVSTRATA-REC.                                           DC08CB11
+00068      COPY DC08CB11.                                               DC08CB11
+00069                                                                   DC08CB11
+00070  FD  IN-STRATAEXT-FILE                                            DC08CB11
+00071      BLOCK CONTAINS 0 RECORDS                                     DC08CB11
+00072      RECORD VARYING FROM 1 TO 2000 CHARACTERS                     DC08CB11
+00073      LABEL RECORDS ARE STANDARD                                   DC08CB11
+00074      RECORDING MODE IS V                                          DC08CB11
+00075      DATA RECORDS ARE STRATA-HDR-REC                              DC08CB11
+00076                       STRATA-420-REC                              DC08CB11
+00077                       STRATA-430-REC.                             DC08CB11
+00078  01  STRATA-HDR-REC.                                              DC08CB11
+00079      COPY RK06A000 REPLACING 'ZZZ' BY ==HDR==.                    DC08CB11
+00080  01  STRATA-420-REC.                                              DC08CB11
+00081      COPY RL30A420 REPLACING 'ZZZ-' BY ==420-==.                  DC08CB11
+00082  01  STRATA-430-REC.                                              DC08CB11
+00083      COPY RL30A430 REPLACING 'ZZZ-' BY ==430-==.                  DC08CB11
+00084                                                                   DC08CB11
+00085  FD  IN-BILLACT-FILE                                              DC08CB11
+00086      BLOCK CONTAINS 0 RECORDS                                     DC08CB11
+00087      RECORD VARYING FROM 1 TO 3100 CHARACTERS                     DC08CB11
+00088      LABEL RECORDS ARE STANDARD                                   DC08CB11
+00089      RECORDING MODE IS V                                          DC08CB11
+00090      DATA RECORDS ARE BILL-HDR-REC                                DC08CB11
+00091                       BILL-720-REC.                               DC08CB11
+00092  01  BILL-HDR-REC.                                                DC08CB11
+00093      COPY RK06A000 REPLACING 'ZZZ' BY ==HDR==.                    DC08CB11
+00094  01  BILL-720-REC.                                                DC08CB11
+00095      COPY RK06A720 REPLACING 'ZZZ' BY ==720==.                    DC08CB11
+00096                                                                   DC08CB11
+00097  FD  OUT-MTDSTRATA-FILE                                           DC08CB11
+00098      BLOCK CONTAINS 0 RECORDS                                     DC08CB11
+00099      RECORDING MODE IS F                                          DC08CB11
+00100      LABEL RECORDS ARE STANDARD                                   DC08CB11
+00101      DATA RECORD IS OUT-MTDSTRATA-REC.                            DC08CB11
+00102  01  OUT-MTDSTRATA-REC.                                           DC08CB11
+00103      COPY DC08CB11.                                               DC08CB11
+00104                                                                   DC08CB11
+00105  WORKING-STORAGE SECTION.                                         DC08CB11
+00106                                                                   DC08CB11
+00107  01   WS-COMPILE-DATE                PIC X(16).                   193027  
+00107  01   STRATA-MY-REC-NUM              PIC X(3).                    DC08CB11
+00108  01   STRATA-MY-REC-NUM-RED REDEFINES STRATA-MY-REC-NUM PIC X(3). DC08CB11
+00109         88  STRATA-HEADER-REC          VALUE '000'.               DC08CB11
+00110         88  420-REC                    VALUE '420'.               DC08CB11
+00111         88  430-REC                    VALUE '430'.               DC08CB11
+00112                                                                   DC08CB11
+00113  01  BILL-MY-REC-NUM                   PIC X(3).                  DC08CB11
+00114  01  BILL-MY-REC-NUM-RED REDEFINES BILL-MY-REC-NUM PIC X(3).      DC08CB11
+00115      88  BILL-HEADER-REC            VALUE '000'.                  DC08CB11
+00116      88  720-REC                    VALUE '720'.                  DC08CB11
+00117                                                                   DC08CB11
+00118  01  HOLD-PREVSTRATA-CYCLE-NUMBER      PIC X(4).                  DC08CB11
+00119  01  WS-PREVSTRATA-CYCLE-NUM REDEFINES                            DC08CB11
+00120         HOLD-PREVSTRATA-CYCLE-NUMBER   PIC 9(4).                  DC08CB11
+00121                                                                   DC08CB11
+00122  01  HOLD-BILLHDR-CYCLE-NUMBER         PIC X(4).                  DC08CB11
+00123  01  WS-BILLHDR-CYCLE-NUM REDEFINES                               DC08CB11
+00124         HOLD-BILLHDR-CYCLE-NUMBER      PIC 9(4).                  DC08CB11
+00125                                                                   DC08CB11
+00126  01  HOLD-STRATA-CYCLE-NUMBER          PIC X(4).                  DC08CB11
+00127  01  WS-STRATA-CYCLE-NUM REDEFINES                                DC08CB11
+00128         HOLD-STRATA-CYCLE-NUMBER       PIC 9(4).                  DC08CB11
+00129                                                                   DC08CB11
+00130  01  WS-720-MATCHING-ACCT              PIC X(13).                 DC08CB11
+00131                                                                   DC08CB11
+00132  01  WS-TEMP-CURRENT-DATE.                                        DC08CB11
+00133      05 WS-TEMP-MONTH                  PIC X(2).                  DC08CB11
+00134      05 WS-TEMP-DAY                    PIC X(2).                  DC08CB11
+00135      05 WS-TEMP-YEAR                   PIC X(2).                  DC08CB11
+00136                                                                   DC08CB11
+00137  01  WS-MOVE-CURRENT-DATE.                                        DC08CB11
+00138      05 WS-MOVE-YEAR                   PIC X(2).                  DC08CB11
+00139      05 WS-MOVE-MONTH                  PIC X(2).                  DC08CB11
+00140      05 WS-MOVE-DAY                    PIC X(2).                  DC08CB11
+00141                                                                   DC08CB11
+00142  01  WS-HDR-CURRENT-DATE.                                         DC08CB11
+00143      05 WS-HDR-CURRENT-YEAR            PIC X(4).                  DC08CB11
+00144      05 WS-HDR-CURRENT-MONTH           PIC X(2).                  DC08CB11
+00145      05 WS-HDR-CURRENT-DAY             PIC X(2).                  DC08CB11
+00146                                                                   DC08CB11
+00147  01  WS-HDR-BP-1-TODAY.                                           DC08CB11
+00148      05 WS-HDR-BP-1-YEAR               PIC X(4).                  DC08CB11
+00149      05 WS-HDR-BP-1-MONTH              PIC X(2).                  DC08CB11
+00150      05 WS-HDR-BP-1-DAY                PIC X(2).                  DC08CB11
+00151                                                                   DC08CB11
+00152  01  WS-UNFORMATTED-DATE.                                         DC08CB11
+00153      05 WS-MONTH                       PIC X(2).                  DC08CB11
+00154      05 WS-SLASH1                      PIC X(1).                  DC08CB11
+00155      05 WS-DAY                         PIC X(2).                  DC08CB11
+00156      05 WS-SLASH2                      PIC X(1).                  DC08CB11
+00157      05 WS-YEAR                        PIC X(4).                  DC08CB11
+00158  01 STRATAEXT-DATE-ENTRIES.                                       DC08CB11
+00159      05 STRATAEXT-INPUT-DATE        PIC X(8).                     DC08CB11
+00160      05 STRATAEXT-INPUT-DATE-1 REDEFINES STRATAEXT-INPUT-DATE.    DC08CB11
+00161         10 STRATAEXT-INPUT-DATE-YYYY PIC 9(4).                    DC08CB11
+00162         10 STRATAEXT-INPUT-DATE-MM PIC 9(2).                      DC08CB11
+00163         10 STRATAEXT-INPUT-DATE-DD PIC 9(2).                      DC08CB11
+00164      05 STRATAEXT-OUTPUT-DATE    PIC X(8).                        DC08CB11
+00165      05 STRATAEXT-OUTPUT-DATE-1 REDEFINES STRATAEXT-OUTPUT-DATE.  DC08CB11
+00166         10 STRATAEXT-OUTPUT-DATE-CCYY.                            DC08CB11
+00167            15 STRATAEXT-OUTPUT-DATE-CC PIC 9(2).                  DC08CB11
+00168            15 STRATAEXT-OUTPUT-DATE-YY PIC 9(2).                  DC08CB11
+00169         10 STRATAEXT-OUTPUT-DATE-YYYY REDEFINES                   DC08CB11
+00170                  STRATAEXT-OUTPUT-DATE-CCYY PIC 9(4).             DC08CB11
+00171         10 STRATAEXT-OUTPUT-DATE-MM    PIC 9(2).                  DC08CB11
+00172              88 STRATAEXT-MONTH31   VALUE 01, 03, 05, 07,         DC08CB11
+00173                                           08, 10, 12.             DC08CB11
+00174              88 STRATAEXT-MONTH30   VALUE 04, 06, 09, 11.         DC08CB11
+00175              88 STRATAEXT-MONTH28   VALUE 02.                     DC08CB11
+00176         10 STRATAEXT-OUTPUT-DATE-DD    PIC 9(2).                  DC08CB11
+00177            05 STRATAEXT-QUOTIENT       PIC 9(4).                  DC08CB11
+00178            05 STRATAEXT-REMAINDER      PIC 9(4).                  DC08CB11
+00179                                                                   DC08CB11
+00180  01  WS-FORMATTED-DATE.                                           DC08CB11
+00181      05 WS-FORMAT-YEAR                 PIC X(4).                  DC08CB11
+00182      05 WS-FORMAT-MONTH                PIC X(2).                  DC08CB11
+00183      05 WS-FORMAT-DAY                  PIC X(2).                  DC08CB11
+00184                                                                   DC08CB11
+00185  01  INDICATORS.                                                  DC08CB11
+00186      05  INPUT-BILLACT-EOF-IND         PIC X(01) VALUE 'N'.       DC08CB11
+00187          88  INPUT-BILLACT-EOF         VALUE 'Y'.                 DC08CB11
+00188      05  INPUT-PREVSTRATA-EOF-IND      PIC X(01) VALUE 'N'.       DC08CB11
+00189          88  INPUT-PREVSTRATA-EOF      VALUE 'Y'.                 DC08CB11
+00190      05  INPUT-STRATA-EOF-IND          PIC X(01) VALUE 'N'.       DC08CB11
+00191          88  INPUT-STRATA-EOF          VALUE 'Y'.                 DC08CB11
+00192      05  MATCH-FOUND-IND               PIC X(01) VALUE 'N'.       DC08CB11
+00193          88  720-MATCH-FOUND           VALUE 'Y'.                 DC08CB11
+00194                                                                   DC08CB11
+00195  01  COUNTERS.                                                    DC08CB11
+00196      05  TOT-STRATA-RECS-READ          PIC 9(09) VALUE ZERO.      DC08CB11
+00197      05  PRT-TOT-STRATA-RECS-READ      PIC ZZZ,ZZZ,ZZ9.           DC08CB11
+00198                                                                   DC08CB11
+00199      05  TOT-BILL-RECS-READ            PIC 9(09) VALUE ZERO.      DC08CB11
+00200      05  PRT-TOT-BILL-RECS-READ        PIC ZZZ,ZZZ,ZZ9.           DC08CB11
+00201                                                                   DC08CB11
+00202      05  TOT-STRATA-PROCESSED          PIC 9(09) VALUE ZERO.      DC08CB11
+00203      05  PRT-TOT-STRATA-PROCESSED      PIC ZZZ,ZZZ,ZZ9.           DC08CB11
+00204                                                                   DC08CB11
+00205      05  TOT-PREV-STRATA-WRITTEN       PIC 9(09) VALUE ZERO.      DC08CB11
+00206      05  PRT-PREV-STRATA-WRITTEN       PIC ZZZ,ZZZ,ZZ9.           DC08CB11
+00207                                                                   DC08CB11
+00208      05  TOT-MTD-STRATA-WRITTEN        PIC 9(12) VALUE ZERO.      DC08CB11
+00209      05  PRT-MTD-STRATA-WRITTEN        PIC ZZZ,ZZZ,ZZZ,ZZ9.       DC08CB11
+00210                                                                   DC08CB11
+00211 ***************************************************************** DC08CB11
+00212 * DATE COPYBOOK                                                   DC08CB11
+00213 ***************************************************************** DC08CB11
+00214      COPY DC08CWD2.                                               DC08CB11
+00215                                                                   DC08CB11
+00216 ***************************************************************** DC08CB11
+00217 * ABEND FIELDS NEEDED FOR ABEND ROUTINE SN01AAB                   DC08CB11
+00218 ***************************************************************** DC08CB11
+00219  01  CALL-ABEND-FIELDS.                                           DC08CB11
+00220      05 SN01AAB             PIC X(8) VALUE 'SN01AAB '.            DC08CB11
+00221      05 ABEND-CODE-901      PIC S9(9) COMP SYNC VALUE +901.       DC08CB11
+00222      05 ABEND-CODE-902      PIC S9(9) COMP SYNC VALUE +902.       DC08CB11
+00223      05 ABEND-CODE-905      PIC S9(9) COMP SYNC VALUE +905.       DC08CB11
+00224      05 ABEND-CODE-906      PIC S9(9) COMP SYNC VALUE +906.       DC08CB11
+00225      05 ABEND-CODE-907      PIC S9(9) COMP SYNC VALUE +907.       DC08CB11
+00226      05 ABEND-CODE-908      PIC S9(9) COMP SYNC VALUE +908.       DC08CB11
+00227      05 ABEND-CODE-909      PIC S9(9) COMP SYNC VALUE +909.       DC08CB11
+00228      05 ABEND-CODE-910      PIC S9(9) COMP SYNC VALUE +910.       DC08CB11
+00229      05 ABEND-CODE-911      PIC S9(9) COMP SYNC VALUE +911.       DC08CB11
+00230      05 ABEND-CODE-912      PIC S9(9) COMP SYNC VALUE +912.       DC08CB11
+00231                                                                   DC08CB11
+00232      EJECT                                                        DC08CB11
+00233  PROCEDURE DIVISION.                                              DC08CB11
+00234 ***************************************************************** DC08CB11
+00235 * 0000-MAIN-CONTROL.                                            * DC08CB11
+00236 * CALLS: 1000-INITIALIZE                                        * DC08CB11
+00237 *        3000-PROCESS-RECORDS                                   * DC08CB11
+00238 *        4000-END-OF-JOB                                        * DC08CB11
+00239 ***************************************************************** DC08CB11
+00240  0000-MAIN-CONTROL.                                               DC08CB11
+00241      DISPLAY 'START OF DC08CB11'.                                 DC08CB11
+00242      DISPLAY '  '.                                                DC08CB11
+           MOVE WHEN-COMPILED TO WS-COMPILE-DATE.                       193027  
+           DISPLAY 'CODE COMPILE DATE:'  WS-COMPILE-DATE.               193027  
+00243      PERFORM 1000-INITIALIZE.                                     DC08CB11
+00244      PERFORM 3000-PROCESS-RECORDS UNTIL INPUT-STRATA-EOF.         DC08CB11
+00245      PERFORM 4000-END-OF-JOB.                                     DC08CB11
+00246                                                                   DC08CB11
+00247 ***************************************************************** DC08CB11
+00248 *     DISPLAY TRAILERS / CLOSE FILES  / RETURN CONTROL          * DC08CB11
+00249 ***************************************************************** DC08CB11
+00250                                                                   DC08CB11
+00251      MOVE TOT-STRATA-RECS-READ TO PRT-TOT-STRATA-RECS-READ.       DC08CB11
+00252      DISPLAY 'TOTAL STRATA EXTRACT INPUT RECORDS READ:           'DC08CB11
+00253           PRT-TOT-STRATA-RECS-READ.                               DC08CB11
+00254                                                                   DC08CB11
+00255      MOVE TOT-BILL-RECS-READ TO PRT-TOT-BILL-RECS-READ.           DC08CB11
+00256      DISPLAY 'TOTAL BILL ACTIVITY RECORDS READ:                  'DC08CB11
+00257           PRT-TOT-BILL-RECS-READ.                                 DC08CB11
+00258                                                                   DC08CB11
+00259 ***STRATA EXTRACT STATS***                                        DC08CB11
+00260      DISPLAY '*******************************************'.       DC08CB11
+00261      DISPLAY 'STRATA EXTRACT RECORD STATISTICS FOLLOW '.          DC08CB11
+00262      MOVE TOT-STRATA-PROCESSED TO PRT-TOT-STRATA-PROCESSED.       DC08CB11
+00263      DISPLAY 'TOT STRATA RCDS PROCESSED FROM STRATA EXT FILE:    'DC08CB11
+00264           PRT-TOT-STRATA-PROCESSED.                               DC08CB11
+00265      DISPLAY ' '.                                                 DC08CB11
+00266                                                                   DC08CB11
+00267 ***PREVIOUS STRATA STATS***                                       DC08CB11
+00268      DISPLAY '*******************************************'.       DC08CB11
+00269      MOVE TOT-PREV-STRATA-WRITTEN TO PRT-PREV-STRATA-WRITTEN.     DC08CB11
+00270      DISPLAY 'TOT PREV STRATA RCDS WRITTEN TO THE CUR MTD FILE:  'DC08CB11
+00271           PRT-PREV-STRATA-WRITTEN.                                DC08CB11
+00272      ADD TOT-PREV-STRATA-WRITTEN, TOT-STRATA-PROCESSED            DC08CB11
+00273            TO TOT-MTD-STRATA-WRITTEN.                             DC08CB11
+00274      MOVE TOT-MTD-STRATA-WRITTEN TO PRT-MTD-STRATA-WRITTEN.       DC08CB11
+00275      DISPLAY 'TOT NUM OF RCDS WRITTEN TO CUR STRATA EXT MTD FILE:'DC08CB11
+00276           PRT-MTD-STRATA-WRITTEN.                                 DC08CB11
+00277      DISPLAY ' '.                                                 DC08CB11
+00278                                                                   DC08CB11
+00279      CLOSE  IN-PREVSTRATA-FILE                                    DC08CB11
+00280             IN-STRATAEXT-FILE                                     DC08CB11
+00281             IN-BILLACT-FILE                                       DC08CB11
+00282             OUT-MTDSTRATA-FILE.                                   DC08CB11
+00283                                                                   DC08CB11
+00284      DISPLAY ' '.                                                 DC08CB11
+00285      DISPLAY 'END OF DC08CB11'.                                   DC08CB11
+00286      GOBACK.                                                      DC08CB11
+00287                                                                   DC08CB11
+00288      EJECT                                                        DC08CB11
+00289                                                                   DC08CB11
+00290  1000-INITIALIZE.                                                 DC08CB11
+00291 ***************************************************************** DC08CB11
+00292 * 1000-INITIALIZE.                                              * DC08CB11
+00293 * THIS PARAGRAPH PERFORMS PRIMING READS OF THE PREV STRATA EXT  * DC08CB11
+00294 * AND PREV BILL DAY FILES ALONG WITH THE INPUT STRATA EXTRACT   * DC08CB11
+00295 * AND BILL ACTIVITY FILES.                                      * DC08CB11
+00296 * THIS PARAGRAPH VERIFIES THAT A HEADER RECORD EXISTS           * DC08CB11
+00297 * AS THE FIRST RECORD ON EACH OF THE FILES. IF IT DOES NOT, THE * DC08CB11
+00298 * PROGRAM WILL ABEND. IF HEADERS DO  EXIST, A PARAGRAPH IS      * DC08CB11
+00299 * CALLED THAT PERFORMS CYCLE NUMBER CHECKING.                   * DC08CB11
+00300 * CALLED BY: 0000-MAIN-CONTROL                                  * DC08CB11
+00301 * CALLS    : 9000-READ-PREV-STRATA-FILE                         * DC08CB11
+00302 *            9100-READ-PREV-BILLDAY-FILE                        * DC08CB11
+00303 *            9200-READ-STRATA-FILE                              * DC08CB11
+00304 *            9300-READ-BILLACT-FILE                             * DC08CB11
+00305 *            2000-CYCLE-CHECK                                   * DC08CB11
+00306 ***************************************************************** DC08CB11
+00307      OPEN INPUT   IN-PREVSTRATA-FILE                              DC08CB11
+00308                   IN-STRATAEXT-FILE                               DC08CB11
+00309                   IN-BILLACT-FILE                                 DC08CB11
+00310           OUTPUT  OUT-MTDSTRATA-FILE.                             DC08CB11
+00311                                                                   DC08CB11
+00312      MOVE ZEROS TO   TOT-STRATA-RECS-READ                         DC08CB11
+00313                      TOT-BILL-RECS-READ                           DC08CB11
+00314                      TOT-STRATA-PROCESSED                         DC08CB11
+00315                      TOT-PREV-STRATA-WRITTEN                      DC08CB11
+00316                      TOT-MTD-STRATA-WRITTEN.                      DC08CB11
+00317                                                                   DC08CB11
+00318      MOVE 'N' TO MATCH-FOUND-IND.                                 DC08CB11
+00319      MOVE SPACES TO WS-UNFORMATTED-DATE.                          DC08CB11
+00320      MOVE SPACES TO WS-FORMATTED-DATE.                            DC08CB11
+00321                                                                   DC08CB11
+00322 **PRIMING READS FOLLOW***                                         DC08CB11
+00323      PERFORM 9000-READ-PREV-STRATA-FILE.                          DC08CB11
+00324      IF INPUT-PREVSTRATA-EOF                                      DC08CB11
+00325           DISPLAY '!-------------------------------!'             DC08CB11
+00326           DISPLAY '! NO RECORDS ON PREV STRATA EXT !'             DC08CB11
+00327           DISPLAY '! FILE THIS MESSAGE WILL CAUSE  !'             DC08CB11
+00328           DISPLAY '! USER ABEND CODE 901.          !'             DC08CB11
+00329           DISPLAY '!-------------------------------!'             DC08CB11
+00330           CALL SN01AAB USING ABEND-CODE-901                       DC08CB11
+00331      ELSE                                                         DC08CB11
+00332          IF STRATAEXT-ACCOUNT-NO OF IN-PREVSTRATA-REC = LOW-VALUESDC08CB11
+00333                MOVE STRATAEXT-CYCLE-NO OF IN-PREVSTRATA-REC TO    DC08CB11
+00334                     HOLD-PREVSTRATA-CYCLE-NUMBER                  DC08CB11
+00335          ELSE                                                     DC08CB11
+00336                DISPLAY '!--------------------------------!'       DC08CB11
+00337                DISPLAY '! 1ST RECORD ON PREV STRATA FILE !'       DC08CB11
+00338                DISPLAY '! IS NOT A HEADER RECORD.        !'       DC08CB11
+00339                DISPLAY '! THIS MESSAGE RESULTS IN A      !'       DC08CB11
+00340                DISPLAY '! USER ABEND CODE 902.           !'       DC08CB11
+00341                DISPLAY '!--------------------------------!'       DC08CB11
+00342                CALL SN01AAB USING ABEND-CODE-902                  DC08CB11
+00343          END-IF                                                   DC08CB11
+00344      END-IF.                                                      DC08CB11
+00345                                                                   DC08CB11
+00346      PERFORM 9200-READ-STRATA-FILE.                               DC08CB11
+00347      IF INPUT-STRATA-EOF                                          DC08CB11
+00348           DISPLAY '!-------------------------------!'             DC08CB11
+00349           DISPLAY '! NO RECORDS ON INPUT STRATA    !'             DC08CB11
+00350           DISPLAY '! EXTRACT FILE.                 !'             DC08CB11
+00351           DISPLAY '! THIS MESSAGE RESULTS IN A     !'             DC08CB11
+00352           DISPLAY '! USER ABEND CODE 905.          !'             DC08CB11
+00353           DISPLAY '!-------------------------------!'             DC08CB11
+00354           CALL SN01AAB USING ABEND-CODE-905                       DC08CB11
+00355      ELSE                                                         DC08CB11
+00356           IF STRATA-HEADER-REC                                    DC08CB11
+00357               NEXT SENTENCE                                       DC08CB11
+00358           ELSE                                                    DC08CB11
+00359                DISPLAY '!-------------------------------!'        DC08CB11
+00360                DISPLAY '! 1ST RECORD ON INPUT STRATA    !'        DC08CB11
+00361                DISPLAY '! EXTRACT FILE IS NOT A 000     !'        DC08CB11
+00362                DISPLAY '! HEADER RECORD.                !'        DC08CB11
+00363                DISPLAY '! THIS MESSAGE RESULTS IN A     !'        DC08CB11
+00364                DISPLAY '! USER ABEND CODE 906.          !'        DC08CB11
+00365                DISPLAY '!-------------------------------!'        DC08CB11
+00366                CALL SN01AAB USING ABEND-CODE-906                  DC08CB11
+00367           END-IF                                                  DC08CB11
+00368      END-IF.                                                      DC08CB11
+00369                                                                   DC08CB11
+00370      PERFORM 9300-READ-BILLACT-FILE.                              DC08CB11
+00371      IF INPUT-BILLACT-EOF                                         DC08CB11
+00372           DISPLAY '!-------------------------------!'             DC08CB11
+00373           DISPLAY '! NO RECORDS ON INPUT BILL      !'             DC08CB11
+00374           DISPLAY '! ACTIVITY FILE.                !'             DC08CB11
+00375           DISPLAY '! THIS MESSAGE RESULTS IN A     !'             DC08CB11
+00376           DISPLAY '! USER ABEND CODE 907.          !'             DC08CB11
+00377           DISPLAY '!-------------------------------!'             DC08CB11
+00378           CALL SN01AAB USING ABEND-CODE-907                       DC08CB11
+00379      ELSE                                                         DC08CB11
+00380          IF BILL-HEADER-REC                                       DC08CB11
+00381               PERFORM 2000-CYCLE-CHECK                            DC08CB11
+00382          ELSE                                                     DC08CB11
+00383               DISPLAY '!-------------------------------!'         DC08CB11
+00384               DISPLAY '! 1ST RECORD ON BILL ACTIVITY   !'         DC08CB11
+00385               DISPLAY '! FILE IS NOT A 000 HEADER      !'         DC08CB11
+00386               DISPLAY '! RECORD.                       !'         DC08CB11
+00387               DISPLAY '! THIS MESSAGE RESULTS IN A     !'         DC08CB11
+00388               DISPLAY '! USER ABEND CODE 908.          !'         DC08CB11
+00389               DISPLAY '!-------------------------------!'         DC08CB11
+00390               CALL SN01AAB USING ABEND-CODE-908                   DC08CB11
+00391          END-IF                                                   DC08CB11
+00392      END-IF.                                                      DC08CB11
+00393                                                                   DC08CB11
+00394      PERFORM 9200-READ-STRATA-FILE.                               DC08CB11
+00395                                                                   DC08CB11
+00396 *******************                                               DC08CB11
+00397 * DC08CPD2 COPYLIB*                                               DC08CB11
+00398 *******************                                               DC08CB11
+00399      COPY DC08CPD2.                                               DC08CB11
+00400                                                                   DC08CB11
+00401      EJECT                                                        DC08CB11
+00402                                                                   DC08CB11
+00403  2000-CYCLE-CHECK.                                                DC08CB11
+00404 ***************************************************************** DC08CB11
+00405 * 2000-CYCLE-CHECK.                                             * DC08CB11
+00406 * THIS PARAGRAPH PERFORMS CYCLE NUMBER CHECKING.                * DC08CB11
+00407 * INPUT STRATA EXTRACT AND BILL ACTIVITY CYCLE NUMBERS SHOULD   * DC08CB11
+00408 * BE EQUAL. IF NOT, THE PROGRAM WILL ABEND.                     * DC08CB11
+00409 * ALSO, STRATA EXTRACT AND BILL ACTIVITY HEADER RECORDS SHOULD  * DC08CB11
+00410 * CONTAIN A CYCLE NUMBER THAT IS ONE GREATER THAN THE CYCLE     * DC08CB11
+00411 * NUMBERS FOUND ON THE HEADER RECORDS OF THE PREVIOUS STRATA    * DC08CB11
+00412 * AND PREVIOUS BILL DAY FILES.                                  * DC08CB11
+00413 * IF INVALID CYCLE NUMBER IS FOUND, THE PROGRAM WILL ABEND.     * DC08CB11
+00414 * CALLED BY: 1000-INITIALIZE                                   *  DC08CB11
+00415 * CALLS: COMMON DATE SUBROUTINE DC08CPD2                        * DC08CB11
+00416 ***************************************************************** DC08CB11
+00417      IF HDR-CYCLE-IN OF STRATA-HDR-REC = HDR-CYCLE-IN OF          DC08CB11
+00418           BILL-HDR-REC                                            DC08CB11
+00419             MOVE HDR-CYCLE-IN OF STRATA-HDR-REC TO                DC08CB11
+00420                HOLD-STRATA-CYCLE-NUMBER                           DC08CB11
+00421        IF (WS-STRATA-CYCLE-NUM = WS-PREVSTRATA-CYCLE-NUM + 1)     DC08CB11
+00422             MOVE LOW-VALUES TO                                    DC08CB11
+00423                  STRATAEXT-ACCOUNT-NO OF OUT-MTDSTRATA-REC        DC08CB11
+00424             MOVE HDR-CYCLE-IN OF STRATA-HDR-REC TO                DC08CB11
+00425                  STRATAEXT-CYCLE-NO OF OUT-MTDSTRATA-REC          DC08CB11
+00426             IF HDR-BP-1-DAY OF STRATA-HDR-REC = '29'              DC08CB11
+00427                MOVE 'Y' TO STRATAEXT-29BP-IND OF OUT-MTDSTRATA-RECDC08CB11
+00428             ELSE                                                  DC08CB11
+00429                MOVE 'N' TO STRATAEXT-29BP-IND OF OUT-MTDSTRATA-RECDC08CB11
+00430             END-IF                                                DC08CB11
+00431             DISPLAY '!-----------------------------!'             DC08CB11
+00432             DISPLAY '! STRATA EXTRACT, BILL ACT,   !'             DC08CB11
+00433             DISPLAY '! PREV STRATA HEADER RECORDS  !'             DC08CB11
+00434             DISPLAY '! SUCCESSFULLY PROCESSED.     !'             DC08CB11
+00435             DISPLAY '! PROCESSING STATISTICS       !'             DC08CB11
+00436             DISPLAY '! FOLLOW:                     !'             DC08CB11
+00437             DISPLAY '!-----------------------------!'             DC08CB11
+00438             DISPLAY 'STRATA EXTRACT INPUT CYCLE NUM: '            DC08CB11
+00439                  HDR-CYCLE-IN OF STRATA-HDR-REC                   DC08CB11
+00440             DISPLAY 'HDR BP-1-DAY                  :   '          DC08CB11
+00441                  HDR-BP-1-DAY OF STRATA-HDR-REC                   DC08CB11
+00442                                                                   DC08CB11
+00443             DISPLAY ' '                                           DC08CB11
+00444             DISPLAY 'PREV STRATA CYCLE NUM         : '            DC08CB11
+00445                  STRATAEXT-CYCLE-NO OF IN-PREVSTRATA-REC          DC08CB11
+00446             DISPLAY 'NEW STRATA EXTRACT HDR CYCLE  : '            DC08CB11
+00447                  STRATAEXT-CYCLE-NO OF OUT-MTDSTRATA-REC          DC08CB11
+00448             DISPLAY ' '                                           DC08CB11
+00449             DISPLAY ' '                                           DC08CB11
+00450                                                                   DC08CB11
+00451             WRITE OUT-MTDSTRATA-REC                               DC08CB11
+00452             ADD 1 TO TOT-MTD-STRATA-WRITTEN                       DC08CB11
+00453                                                                   DC08CB11
+00454                                                                   DC08CB11
+00455             IF HDR-BP-1-TODAY OF BILL-HDR-REC NOT = SPACES        DC08CB11
+00456                 MOVE HDR-BP-1-TODAY OF BILL-HDR-REC TO            DC08CB11
+00457                    DC08CPD2-INPUT-DATE                            DC08CB11
+00458                 PERFORM DC08CPD2                                  DC08CB11
+00459                 MOVE DC08CPD2-OUTPUT-DATE TO WS-HDR-BP-1-TODAY    DC08CB11
+00460             ELSE                                                  DC08CB11
+00461 ***HDR-CURRENT-DATE WAS IN FORMAT MMDDYY; DATE ROUTINE DC08CPD2** DC08CB11
+00462 ***REQUIRES THAT THE DATE BE IN FORMAT YYMMDD, SO I REARRANGED ** DC08CB11
+00463 ***THE DATE BEFORE PASSING TO DATE ROUTINE.                    ** DC08CB11
+00464                 MOVE HDR-CURRENT-DATE OF BILL-HDR-REC TO          DC08CB11
+00465                    WS-TEMP-CURRENT-DATE                           DC08CB11
+00466                 MOVE WS-TEMP-YEAR TO WS-MOVE-YEAR                 DC08CB11
+00467                 MOVE WS-TEMP-MONTH TO WS-MOVE-MONTH               DC08CB11
+00468                 MOVE WS-TEMP-DAY TO WS-MOVE-DAY                   DC08CB11
+00469                 MOVE WS-MOVE-CURRENT-DATE  TO DC08CPD2-INPUT-DATE DC08CB11
+00470                 PERFORM DC08CPD2                                  DC08CB11
+00471                 MOVE DC08CPD2-OUTPUT-DATE TO WS-HDR-BP-1-TODAY    DC08CB11
+00472             END-IF                                                DC08CB11
+00473             MOVE HDR-CURRENT-DATE OF BILL-HDR-REC TO              DC08CB11
+00474                    WS-TEMP-CURRENT-DATE                           DC08CB11
+00475             MOVE WS-TEMP-YEAR TO WS-MOVE-YEAR                     DC08CB11
+00476             MOVE WS-TEMP-MONTH TO WS-MOVE-MONTH                   DC08CB11
+00477             MOVE WS-TEMP-DAY TO WS-MOVE-DAY                       DC08CB11
+00478             MOVE WS-MOVE-CURRENT-DATE  TO DC08CPD2-INPUT-DATE     DC08CB11
+00479             PERFORM DC08CPD2                                      DC08CB11
+00480             MOVE DC08CPD2-OUTPUT-DATE TO WS-HDR-CURRENT-DATE      DC08CB11
+00481        ELSE                                                       DC08CB11
+00482             DISPLAY '!-----------------------------!'             DC08CB11
+00483             DISPLAY '! INPUT CYCLE NUM FROM STRATA !'             DC08CB11
+00484             DISPLAY '! EXTRACT INPUT FILE IS       !'             DC08CB11
+00485             DISPLAY '! NOT 1 GREATER THAN CYCLE NUM!'             DC08CB11
+00486             DISPLAY '! FROM PREVIOUS STRATA FILE.  !'             DC08CB11
+00487             DISPLAY '! THIS CONDITION RESULTS IN   !'             DC08CB11
+00488             DISPLAY '! USER ABEND CODE 909         !'             DC08CB11
+00489             DISPLAY '! ADDITIONAL INFO FOLLOWS     !'             DC08CB11
+00490             DISPLAY '!-----------------------------!'             DC08CB11
+00491             DISPLAY 'STRATA EXTRACT INPUT CYCLE NUM: '            DC08CB11
+00492                HDR-CYCLE-IN OF STRATA-HDR-REC                     DC08CB11
+00493             DISPLAY 'HDR BP-1-DAY         : ' HDR-BP-1-DAY OF     DC08CB11
+00494                STRATA-HDR-REC                                     DC08CB11
+00495             DISPLAY 'PREV STRATA EXTRACT CYCLE NUM: '             DC08CB11
+00496                STRATAEXT-CYCLE-NO OF IN-PREVSTRATA-REC            DC08CB11
+00497             CALL SN01AAB USING ABEND-CODE-909                     DC08CB11
+00498        END-IF                                                     DC08CB11
+00499      ELSE                                                         DC08CB11
+00500        DISPLAY '!-----------------------------!'                  DC08CB11
+00501        DISPLAY '! CYCLE NUM ON STRATA EXTRACT !'                  DC08CB11
+00502        DISPLAY '! INPUT FILE IS NOT EQUAL TO  !'                  DC08CB11
+00503        DISPLAY '! THE CYCLE NUMBER ON THE     !'                  DC08CB11
+00504        DISPLAY '! INPUT BILL ACTIVITY FILE.   !'                  DC08CB11
+00505        DISPLAY '! THIS CONDITION RESULTS IN   !'                  DC08CB11
+00506        DISPLAY '! USER ABEND CODE 910.        !'                  DC08CB11
+00507        DISPLAY '! ADDITIONAL INFO FOLLOWS     !'                  DC08CB11
+00508        DISPLAY '!-----------------------------!'                  DC08CB11
+00509        DISPLAY 'STRATA EXTRACT CYCLE NUMBER : ' HDR-CYCLE-IN OF   DC08CB11
+00510           STRATA-HDR-REC                                          DC08CB11
+00511        DISPLAY 'BILL ACTIVITY CYCLE NUMBER: ' HDR-CYCLE-IN OF     DC08CB11
+00512           BILL-HDR-REC                                            DC08CB11
+00513        CALL SN01AAB USING ABEND-CODE-910                          DC08CB11
+00514      END-IF.                                                      DC08CB11
+00515                                                                   DC08CB11
+00516      EJECT                                                        DC08CB11
+00517                                                                   DC08CB11
+00518  3000-PROCESS-RECORDS.                                            DC08CB11
+00519 ***************************************************************** DC08CB11
+00520 * 3000-PROCESS-RECORDS.                                         * DC08CB11
+00521 * THIS PARAGRAPH PROCESSES THE STRATA EXTRACT RECORDS.          * DC08CB11
+00522 * RECORD TYPES 420 AND 430.                                     * DC08CB11
+00523 * CALLED BY: 0000-MAIN-CONTROL                                  * DC08CB11
+00524 * CALLS: 3100-PROCESS-420-RECORD                                * DC08CB11
+00525 *        3200-PROCESS-430-RECORD                                * DC08CB11
+00526 *        9200-READ-STRATA-FILE                                  * DC08CB11
+00527 ***************************************************************** DC08CB11
+00528      IF 420-REC                                                   DC08CB11
+00529          PERFORM 3100-PROCESS-420-RECORD                          DC08CB11
+00530      ELSE                                                         DC08CB11
+00531          IF 430-REC                                               DC08CB11
+00532             PERFORM 3200-PROCESS-430-RECORD                       DC08CB11
+00533          END-IF                                                   DC08CB11
+00534      END-IF.                                                      DC08CB11
+00535      PERFORM 9200-READ-STRATA-FILE.                               DC08CB11
+00536                                                                   DC08CB11
+00537      EJECT                                                        DC08CB11
+00538                                                                   DC08CB11
+00539  3100-PROCESS-420-RECORD.                                         DC08CB11
+00540 ***************************************************************** DC08CB11
+00541 * 3100-PROCESS-420-RECORD.                                      * DC08CB11
+00542 * THIS PARAGRAPH PROCESSES 420 RECORDS FROM THE STRATA EXTRACT  * DC08CB11
+00543 * FILE. DATA IS ALSO OBTAINED FROM THE MATCHING 720 RECORD      * DC08CB11
+00544 * FROM THE BILL ACTIVITY FILE.                                  * DC08CB11
+00545 * CALLED BY:  3000-PROCESS-RECORDS                              * DC08CB11
+00546 * CALLS: 7000-FIND-720                                          * DC08CB11
+00547 *        8000-FORMAT-DATE                                       * DC08CB11
+00548 ***************************************************************** DC08CB11
+00549      MOVE 420-ACCT-NPA TO STRATAEXT-ACCOUNT-NPA OF                DC08CB11
+00550           OUT-MTDSTRATA-REC.                                      DC08CB11
+00551      MOVE 420-ACCT-NXX TO STRATAEXT-ACCOUNT-NXX OF                DC08CB11
+00552           OUT-MTDSTRATA-REC.                                      DC08CB11
+00553      MOVE 420-ACCT-LINE TO STRATAEXT-ACCOUNT-LINE OF              DC08CB11
+00554           OUT-MTDSTRATA-REC.                                      DC08CB11
+00555      MOVE 420-ACCT-CUST-CODE TO STRATAEXT-ACCOUNT-CUST-CD OF      DC08CB11
+00556           OUT-MTDSTRATA-REC.                                      DC08CB11
+00557      MOVE ZEROS TO STRATAEXT-PREV-CYCLE-CD OF OUT-MTDSTRATA-REC.  DC08CB11
+00558      IF 420-ACCT-STATUS-IND = 'X' OR 420-BILL-TYPE = '6' OR       DC08CB11
+00559           420-BILL-TYPE = '9'                                     DC08CB11
+00560            MOVE WS-HDR-CURRENT-DATE TO STRATAEXT-BILL-DT OF       DC08CB11
+00561                 OUT-MTDSTRATA-REC                                 DC08CB11
+00562            MOVE WS-HDR-CURRENT-DAY TO STRATAEXT-BILL-DAY OF       DC08CB11
+00563                 OUT-MTDSTRATA-REC                                 DC08CB11
+00564      ELSE                                                         DC08CB11
+00565            MOVE WS-HDR-BP-1-TODAY TO STRATAEXT-BILL-DT OF         DC08CB11
+00566                OUT-MTDSTRATA-REC                                  DC08CB11
+00567            MOVE WS-HDR-BP-1-DAY TO STRATAEXT-BILL-DAY OF          DC08CB11
+00568                 OUT-MTDSTRATA-REC                                 DC08CB11
+00569      END-IF.                                                      DC08CB11
+00570      MOVE 420-ACCT-STATUS-IND TO STRATAEXT-BILL-STATUS-CD OF      DC08CB11
+00571           OUT-MTDSTRATA-REC.                                      DC08CB11
+00572      MOVE 420-BILL-TYPE TO STRATAEXT-BILL-TYPE-CD OF              DC08CB11
+00573           OUT-MTDSTRATA-REC.                                      DC08CB11
+00574      MOVE 420-MONTHS-IN-SVC TO STRATAEXT-MONTHS-IN-SVC OF         DC08CB11
+00575           OUT-MTDSTRATA-REC.                                      DC08CB11
+00576      MOVE 420-INTERSTATE-USER TO STRATAEXT-INTERSTATE-USER OF     DC08CB11
+00577           OUT-MTDSTRATA-REC.                                      DC08CB11
+00578      MOVE 420-INTRASTATE-USER TO STRATAEXT-INTRASTATE-USER OF     DC08CB11
+00579           OUT-MTDSTRATA-REC.                                      DC08CB11
+00580      MOVE 420-SENSITIVE-IND TO STRATAEXT-SENSITIVE-ACCT OF        DC08CB11
+00581           OUT-MTDSTRATA-REC.                                      DC08CB11
+00582      MOVE ZEROS TO STRATAEXT-RANDOM-NUM OF OUT-MTDSTRATA-REC.     DC08CB11
+00583      MOVE 420-TEMP-HB TO STRATAEXT-TEMP-HOLD-BILL OF              DC08CB11
+00584           OUT-MTDSTRATA-REC.                                      DC08CB11
+00585      MOVE 420-TEMP-NOTRT TO STRATAEXT-TEMP-NO-TRTMNT OF           DC08CB11
+00586           OUT-MTDSTRATA-REC.                                      DC08CB11
+00587      MOVE 420-TRTCDE-3MTH-IND TO STRATAEXT-TRTMNT-LAST3MO OF      DC08CB11
+00588           OUT-MTDSTRATA-REC.                                      DC08CB11
+00589      MOVE 420-TRTCDE-6MTH-IND TO STRATAEXT-TRTMNT-LAST6MO OF      DC08CB11
+00590           OUT-MTDSTRATA-REC.                                      DC08CB11
+00591      MOVE 420-NPUB-HGHBAL-IND TO STRATAEXT-NON-PUB-HIGH-BAL OF    DC08CB11
+00592           OUT-MTDSTRATA-REC.                                      DC08CB11
+00593      MOVE 420-SVC-LOC-HBL-IND TO STRATAEXT-SVC-LOC-HIGH-BAL OF    DC08CB11
+00594           OUT-MTDSTRATA-REC.                                      DC08CB11
+00595      MOVE 420-WO-IND-1 TO STRATAEXT-WO-CD OF OUT-MTDSTRATA-REC.   DC08CB11
+00596      MOVE 420-WO-LIST-IND TO STRATAEXT-WO-LIST-IND OF             DC08CB11
+00597           OUT-MTDSTRATA-REC.                                      DC08CB11
+00598      MOVE 420-CARRY-OVER-TRT TO STRATAEXT-CARRYOVER-TRTMNT OF     DC08CB11
+00599           OUT-MTDSTRATA-REC.                                      DC08CB11
+00600      MOVE 420-MONTHS-IN-RLTSHIP TO STRATAEXT-MONTHS-IN-RELAT OF   DC08CB11
+00601           OUT-MTDSTRATA-REC.                                      DC08CB11
+00602      MOVE 420-MOS-CR-CL TO STRATAEXT-MONTHS-IN-CC OF              DC08CB11
+00603           OUT-MTDSTRATA-REC.                                      DC08CB11
+00604      MOVE 420-NON-PAY-CNTR  TO STRATAEXT-NON-PAY-CTR OF           DC08CB11
+00605           OUT-MTDSTRATA-REC.                                      DC08CB11
+00606      MOVE 420-DEN-LAST3MTH-CT TO STRATAEXT-NBR-DEN-LAST3 OF       DC08CB11
+00607           OUT-MTDSTRATA-REC.                                      DC08CB11
+00608      MOVE 420-DEN-LAST6MTH-CT TO STRATAEXT-NBR-DEN-LAST6 OF       DC08CB11
+00609           OUT-MTDSTRATA-REC.                                      DC08CB11
+00610      MOVE 420-DEN-LAST9MTH-CT TO STRATAEXT-NBR-DEN-LAST9 OF       DC08CB11
+00611           OUT-MTDSTRATA-REC.                                      DC08CB11
+00612      MOVE 420-DEN-LAST12MTH-CT TO STRATAEXT-NBR-DEN-LAST12 OF     DC08CB11
+00613           OUT-MTDSTRATA-REC.                                      DC08CB11
+00614      MOVE 420-TRT-NOTICE-TYPE TO STRATAEXT-TRTMNT-NOTICE-TYPE OF  DC08CB11
+00615           OUT-MTDSTRATA-REC.                                      DC08CB11
+00616      MOVE 420-STRATA-CRDT-SCORE TO STRATAEXT-STRATA-CRED-SCORE OF DC08CB11
+00617           OUT-MTDSTRATA-REC.                                      DC08CB11
+00618      MOVE 420-AVERAGE-TOLL TO STRATAEXT-AVG-TOLL-AMT OF           DC08CB11
+00619           OUT-MTDSTRATA-REC.                                      DC08CB11
+00620      MOVE 420-PCT-CURR-TOLL2AVG TO STRATAEXT-PCT-CURR-TOLL2AVG OF DC08CB11
+00621           OUT-MTDSTRATA-REC.                                      DC08CB11
+00622      MOVE 420-PCT-CCHG2AVG  TO STRATAEXT-PCT-CURR-CHRG2AVG OF     DC08CB11
+00623           OUT-MTDSTRATA-REC.                                      DC08CB11
+00624 ***NOTE: EACH DATE FROM INPUT FILE IS IN FORMAT MM/DD/YYYY. I HAD DC08CB11
+00625 ***TO REFORMAT EACH DATE TO FORMAT YYYYMMDD.  ALSO, PARAGRAPH 8500DC08CB11
+00626 ***WILL VERIFY THAT THE DATE IS A VALID DATE. IF NOT VALID, SPACESDC08CB11
+00627 ***WILL BE MOVED TO THE OUTPUT DATE FIELD.                        DC08CB11
+00628      MOVE 420-RSB-PB-DATE TO WS-UNFORMATTED-DATE.                 DC08CB11
+00629      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+00630      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+00631      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+00632      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-RSB-PAY-BY-DT OF     DC08CB11
+00633           OUT-MTDSTRATA-REC.                                      DC08CB11
+00634                                                                   DC08CB11
+00635      MOVE 420-PREF-PAY-DATE TO WS-UNFORMATTED-DATE.               DC08CB11
+00636      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+00637      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+00638      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+00639      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-PREF-PAY-BY-DAY OF   DC08CB11
+00640           OUT-MTDSTRATA-REC.                                      DC08CB11
+00641                                                                   DC08CB11
+00642      MOVE 420-FINAL-TRT-A1-DATE TO WS-UNFORMATTED-DATE.           DC08CB11
+00643      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+00644      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+00645      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+00646      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-FIN-TRTMNT-A1-DT OF  DC08CB11
+00647           OUT-MTDSTRATA-REC.                                      DC08CB11
+00648                                                                   DC08CB11
+00649      MOVE 420-FINAL-TRT-A2-DATE TO WS-UNFORMATTED-DATE.           DC08CB11
+00650      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+00651      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+00652      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+00653      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-FIN-TRTMNT-A2-DT OF  DC08CB11
+00654           OUT-MTDSTRATA-REC.                                      DC08CB11
+00655                                                                   DC08CB11
+00656      MOVE 420-FINAL-TRT-A3-DATE TO WS-UNFORMATTED-DATE.           DC08CB11
+00657      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+00658      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+00659      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+00660      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-FIN-TRTMNT-A3-DT OF  DC08CB11
+00661            OUT-MTDSTRATA-REC.                                     DC08CB11
+00662                                                                   DC08CB11
+00663      MOVE 420-FINAL-TRT-ACTION-1 TO STRATAEXT-FIN-TRTMNT-A1-CD OF DC08CB11
+00664           OUT-MTDSTRATA-REC.                                      DC08CB11
+00665      MOVE 420-FINAL-TRT-ACTION-2 TO STRATAEXT-FIN-TRTMNT-A2-CD OF DC08CB11
+00666           OUT-MTDSTRATA-REC.                                      DC08CB11
+00667      MOVE 420-FINAL-TRT-ACTION-3 TO STRATAEXT-FIN-TRTMNT-A3-CD OF DC08CB11
+00668           OUT-MTDSTRATA-REC.                                      DC08CB11
+00669      MOVE 420-FINAL-TRT-ACTN-OCA TO STRATAEXT-FIN-TRTMNT-OCA-CD OFDC08CB11
+00670           OUT-MTDSTRATA-REC.                                      DC08CB11
+00671                                                                   DC08CB11
+00672      MOVE 420-FINAL-TRT-OCA-DATE TO WS-UNFORMATTED-DATE.          DC08CB11
+00673      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+00674      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+00675      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+00676      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-FIN-TRTMNT-OCA-DT OF DC08CB11
+00677           OUT-MTDSTRATA-REC.                                      DC08CB11
+00678                                                                   DC08CB11
+00679      MOVE 420-R-NEW-RTA TO STRATAEXT-R-NEW-RTA OF                 DC08CB11
+00680           OUT-MTDSTRATA-REC.                                      DC08CB11
+00681      MOVE 420-TC1 TO STRATAEXT-TC1 OF OUT-MTDSTRATA-REC.          DC08CB11
+00682      MOVE 420-TC2 TO STRATAEXT-TC2 OF OUT-MTDSTRATA-REC.          DC08CB11
+00683      MOVE 420-TC3 TO STRATAEXT-TC3 OF OUT-MTDSTRATA-REC.          DC08CB11
+00684      MOVE 420-TC4 TO STRATAEXT-TC4 OF OUT-MTDSTRATA-REC.          DC08CB11
+00685                                                                   DC08CB11
+00686      MOVE 420-TRT-RA1-DATE TO WS-UNFORMATTED-DATE.                DC08CB11
+00687      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+00688      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+00689      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+00690      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-TRTMNT-RA1-DT OF     DC08CB11
+00691           OUT-MTDSTRATA-REC.                                      DC08CB11
+00692                                                                   DC08CB11
+00693      MOVE 420-TRT-RA2-DATE TO WS-UNFORMATTED-DATE.                DC08CB11
+00694      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+00695      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+00696      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+00697      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-TRTMNT-RA2-DT OF     DC08CB11
+00698           OUT-MTDSTRATA-REC.                                      DC08CB11
+00699                                                                   DC08CB11
+00700      MOVE 420-TRT-RB-DATE TO WS-UNFORMATTED-DATE.                 DC08CB11
+00701      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+00702      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+00703      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+00704      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-TRTMNT-RB-DT OF      DC08CB11
+00705           OUT-MTDSTRATA-REC.                                      DC08CB11
+00706                                                                   DC08CB11
+00707      MOVE 420-CRED-CLAS-CURRENT TO STRATAEXT-CREDIT-CLASS-CD OF   DC08CB11
+00708           OUT-MTDSTRATA-REC.                                      DC08CB11
+00709      MOVE 420-DELQ-STAT TO STRATAEXT-DELINQUENT-STAT OF           DC08CB11
+00710           OUT-MTDSTRATA-REC.                                      DC08CB11
+00711      MOVE 420-R-STA TO STRATAEXT-R-STA OF OUT-MTDSTRATA-REC.      DC08CB11
+00712                                                                   DC08CB11
+00713      MOVE 420-SUS-SVC-DATE TO WS-UNFORMATTED-DATE.                DC08CB11
+00714      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+00715      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+00716      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+00717      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-SUSPEND-SVC-DT OF    DC08CB11
+00718           OUT-MTDSTRATA-REC.                                      DC08CB11
+00719                                                                   DC08CB11
+00720      MOVE 420-CLS-SVC-3 TO STRATAEXT-CLASS-SVC-3 OF               DC08CB11
+00721           OUT-MTDSTRATA-REC.                                      DC08CB11
+00722      MOVE 420-NUM-OF-BILLS TO STRATAEXT-NBR-BILLS OF              DC08CB11
+00723           OUT-MTDSTRATA-REC.                                      DC08CB11
+00724      MOVE 420-PERM-CRED-CLS TO STRATAEXT-PERM-CREDIT-CLASS OF     DC08CB11
+00725           OUT-MTDSTRATA-REC.                                      DC08CB11
+00726      MOVE 420-POLITICAL-CODE-1 TO STRATAEXT-POLITICAL-CD OF       DC08CB11
+00727           OUT-MTDSTRATA-REC.                                      DC08CB11
+00728      MOVE 420-CUST-SVC-GRP  TO STRATAEXT-GOVMNT-ACCT-CD OF        DC08CB11
+00729           OUT-MTDSTRATA-REC.                                      DC08CB11
+00730      MOVE 420-APPLIC-SCORE  TO STRATAEXT-APPLICATION-SCORE OF     DC08CB11
+00731           OUT-MTDSTRATA-REC.                                      DC08CB11
+00732      MOVE 420-BMI-SCORE TO STRATAEXT-BMI-SCORE OF                 DC08CB11
+00733           OUT-MTDSTRATA-REC.                                      DC08CB11
+00734      MOVE 420-ESSNTL-SVC-ACCT TO STRATAEXT-ESSENTIAL-SVC-ACCT OF  DC08CB11
+00735           OUT-MTDSTRATA-REC.                                      DC08CB11
+00736      MOVE 420-EXCHANGE-CO-CODE TO STRATAEXT-EXCHANGE-CO-CD OF     DC08CB11
+00737           OUT-MTDSTRATA-REC.                                      DC08CB11
+00738      MOVE 420-EXCHANGE-HIT  TO STRATAEXT-EXCHANGE-HIT OF          DC08CB11
+00739           OUT-MTDSTRATA-REC.                                      DC08CB11
+00740      MOVE 420-EXCHANGE-UNPD-BAL TO STRATAEXT-EXCHANGE-UNPAID-BAL  DC08CB11
+00741           OF OUT-MTDSTRATA-REC.                                   DC08CB11
+00742      MOVE 420-PERM-HB TO STRATAEXT-PERM-HOLD-BILL OF              DC08CB11
+00743           OUT-MTDSTRATA-REC.                                      DC08CB11
+00744      MOVE 420-PERM-NOTRT TO STRATAEXT-PERM-NO-TRTMNT OF           DC08CB11
+00745           OUT-MTDSTRATA-REC.                                      DC08CB11
+00746      MOVE 420-RECOVERY-SCORE  TO STRATAEXT-RECOVERY-SCORE OF      DC08CB11
+00747           OUT-MTDSTRATA-REC.                                      DC08CB11
+00748      MOVE 420-SAFESCAN-WC TO STRATAEXT-SAFESCAN-WC OF             DC08CB11
+00749           OUT-MTDSTRATA-REC.                                      DC08CB11
+00750      MOVE 420-TELCO-SCORE TO STRATAEXT-TELCO-SCORE OF             DC08CB11
+00751           OUT-MTDSTRATA-REC.                                      DC08CB11
+00752      MOVE SPACES TO STRATAEXT-YELLOW-PAGE-HDR OF                  DC08CB11
+00753           OUT-MTDSTRATA-REC.                                      DC08CB11
+00754      MOVE 420-TBLK-REST-IND TO STRATAEXT-TBLK-REST-IND OF         DC08CB11
+00755           OUT-MTDSTRATA-REC.                                      DC08CB11
+00756      MOVE 420-BDN-SAN-IND TO STRATAEXT-BDN-SAN-CD OF              DC08CB11
+00757           OUT-MTDSTRATA-REC.                                      DC08CB11
+00758      MOVE 420-BOC-CALL-CARDS TO STRATAEXT-NBR-BOC-CALL-CARD OF    DC08CB11
+00759           OUT-MTDSTRATA-REC.                                      DC08CB11
+00760      MOVE 420-BTN-IND TO STRATAEXT-BTN-CD OF OUT-MTDSTRATA-REC.   DC08CB11
+00761      MOVE 420-CALL-WAIT-IND TO STRATAEXT-CALL-WAIT-IND OF         DC08CB11
+00762           OUT-MTDSTRATA-REC.                                      DC08CB11
+00763      MOVE 420-CALLER-ID-IND TO STRATAEXT-CALLER-ID-IND OF         DC08CB11
+00764           OUT-MTDSTRATA-REC.                                      DC08CB11
+00765      MOVE 420-CALL-FRWARD-IND TO STRATAEXT-CALL-FORWARD-IND OF    DC08CB11
+00766           OUT-MTDSTRATA-REC.                                      DC08CB11
+00767      MOVE 420-CLUB-EDIBILL-IND TO STRATAEXT-CLUB-EDI-IND OF       DC08CB11
+00768           OUT-MTDSTRATA-REC.                                      DC08CB11
+00769      MOVE 420-COMPL-CHOICE-IND TO STRATAEXT-COMPL-CHOICE-IND OF   DC08CB11
+00770           OUT-MTDSTRATA-REC.                                      DC08CB11
+00771      MOVE 420-CSTCDE-RSTR-IND TO STRATAEXT-CUSTOM-CD-RESTR-IND OF DC08CB11
+00772           OUT-MTDSTRATA-REC.                                      DC08CB11
+00773      MOVE 420-LISTED-ADDR-IND TO STRATAEXT-LIST-ADDR-IND OF       DC08CB11
+00774           OUT-MTDSTRATA-REC.                                      DC08CB11
+00775      MOVE 420-MEMORYCALL-IND TO STRATAEXT-MEMORYCALL-IND OF       DC08CB11
+00776           OUT-MTDSTRATA-REC.                                      DC08CB11
+00777      MOVE 420-NNLIST-NNPUB-IND TO STRATAEXT-NON-LIST-PUB-IND OF   DC08CB11
+00778           OUT-MTDSTRATA-REC.                                      DC08CB11
+00779      MOVE 420-PRESTIGE-IND  TO STRATAEXT-PRESTIGE-IND OF          DC08CB11
+00780           OUT-MTDSTRATA-REC.                                      DC08CB11
+00781      MOVE 420-RINGMASTER-IND TO STRATAEXT-RINGMASTER-IND OF       DC08CB11
+00782           OUT-MTDSTRATA-REC.                                      DC08CB11
+00783      MOVE  420-RMT-CLL-FRWD-IND TO STRATAEXT-RMT-CALL-FRWD-IND OF DC08CB11
+00784           OUT-MTDSTRATA-REC.                                      DC08CB11
+00785      MOVE 420-SPEEDCALL-IND TO STRATAEXT-SPEED-CALL-IND OF        DC08CB11
+00786           OUT-MTDSTRATA-REC.                                      DC08CB11
+00787      MOVE 420-SSN-EQ-ZERO-IND  TO  STRATAEXT-SSN-EQUAL-ZERO-IND   DC08CB11
+00788           OF OUT-MTDSTRATA-REC.                                   DC08CB11
+00789      MOVE 420-SUM-BILL-ST-IND TO STRATAEXT-SUMMARY-BILL-SITE OF   DC08CB11
+00790           OUT-MTDSTRATA-REC.                                      DC08CB11
+00791      MOVE 420-T3-WAY-CALL-IND TO STRATAEXT-T3-WAY-CALL-IND OF     DC08CB11
+00792           OUT-MTDSTRATA-REC.                                      DC08CB11
+00793      MOVE 420-T3WAY-CALFWD-IND TO STRATAEXT-T3-WAY-CALL-FRWD OF   DC08CB11
+00794           OUT-MTDSTRATA-REC.                                      DC08CB11
+00795      MOVE 420-TOUCHSTAR-IND TO STRATAEXT-TOUCHSTAR-IND OF         DC08CB11
+00796           OUT-MTDSTRATA-REC.                                      DC08CB11
+00797      MOVE 420-TOUCHTONE-IND TO STRATAEXT-TOUCHTONE-IND OF         DC08CB11
+00798           OUT-MTDSTRATA-REC.                                      DC08CB11
+00799      MOVE 420-LARGE-USER-LPC-IND TO STRATAEXT-LARGE-USER-LPC-IND  DC08CB11
+00800           OF OUT-MTDSTRATA-REC.                                   DC08CB11
+00801      MOVE 420-MAN-IND TO STRATAEXT-MAN-IND OF OUT-MTDSTRATA-REC.  DC08CB11
+00802      MOVE 420-NON-DENY-IND  TO STRATAEXT-NON-DENY-IND OF          DC08CB11
+00803           OUT-MTDSTRATA-REC.                                      DC08CB11
+00804      MOVE 420-DETRF-WIREMAIN-IND TO                               DC08CB11
+00805           STRATAEXT-DETRF-WIRE-MAINT-IND OF OUT-MTDSTRATA-REC.    DC08CB11
+00806      MOVE 420-DISKETTE-BILL-IND TO STRATAEXT-DISKETTE-BILL-IND    DC08CB11
+00807           OF OUT-MTDSTRATA-REC.                                   DC08CB11
+00808      MOVE 420-DRAFT-PRNTD-IND TO STRATAEXT-DRAFT-PRINTED-IND OF   DC08CB11
+00809           OUT-MTDSTRATA-REC.                                      DC08CB11
+00810      MOVE 420-FRM-TEL-NBR-IND TO STRATAEXT-FROM-TEL-NO-IND OF     DC08CB11
+00811           OUT-MTDSTRATA-REC.                                      DC08CB11
+00812      MOVE 420-KEY-IND TO STRATAEXT-KEY-IND OF OUT-MTDSTRATA-REC.  DC08CB11
+00813      MOVE 420-OCA-IND TO STRATAEXT-OCA-IND OF OUT-MTDSTRATA-REC.  DC08CB11
+00814      MOVE 420-RESTORE-SVC-IND TO STRATAEXT-RESTORE-SVC-IND OF     DC08CB11
+00815           OUT-MTDSTRATA-REC.                                      DC08CB11
+00816      MOVE 420-SEQ1X-WMR-IND TO STRATAEXT-SEQ1X-WMR-CD OF          DC08CB11
+00817           OUT-MTDSTRATA-REC.                                      DC08CB11
+00818      MOVE 420-SERVICE-LOC-IND TO STRATAEXT-SERVICE-LOC-IND OF     DC08CB11
+00819           OUT-MTDSTRATA-REC.                                      DC08CB11
+00820      MOVE 420-SS-IND  TO STRATAEXT-SS-IND OF OUT-MTDSTRATA-REC.   DC08CB11
+00821      MOVE 420-SVC-LOC-LOT-IND TO STRATAEXT-SVC-LOC-LOT-IND OF     DC08CB11
+00822           OUT-MTDSTRATA-REC.                                      DC08CB11
+00823      MOVE 420-PIC-CODE TO STRATAEXT-PIC-CD OF OUT-MTDSTRATA-REC.  DC08CB11
+00824      MOVE  420-NT1-ACCOUNT-IND TO STRATAEXT-NT1-ACCT-IND OF       DC08CB11
+00825           OUT-MTDSTRATA-REC.                                      DC08CB11
+00826      MOVE 420-NT1-CHARGES-IND TO STRATAEXT-NT1-CHARGES-IND OF     DC08CB11
+00827           OUT-MTDSTRATA-REC.                                      DC08CB11
+00828      MOVE 420-NT1-HOTLINE-IND TO STRATAEXT-NT1-HOTLINE-CD OF      DC08CB11
+00829           OUT-MTDSTRATA-REC.                                      DC08CB11
+00830                                                                   DC08CB11
+00831      MOVE 420-DTV-DOI TO WS-UNFORMATTED-DATE.                     193027  
+00832      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+00833      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+00834      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+00835      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-BEI-DOI OF           DC08CB11
+00836           OUT-MTDSTRATA-REC.                                      DC08CB11
+00837                                                                   DC08CB11
+00838      MOVE 420-DTV-HOTLINE-IND TO STRATAEXT-BEI-HOTLINE-IND OF     193027  
+00839           OUT-MTDSTRATA-REC.                                      DC08CB11
+00840                                                                   DC08CB11
+00841      MOVE 420-BMI-DOI TO WS-UNFORMATTED-DATE.                     DC08CB11
+00842      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+00843      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+00844      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+00845      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-BMI-DOI OF           DC08CB11
+00846           OUT-MTDSTRATA-REC.                                      DC08CB11
+00847                                                                   DC08CB11
+00848      MOVE 420-BMI-HOTLINE-IND  TO STRATAEXT-BMI-HOTLINE-CD OF     DC08CB11
+00849           OUT-MTDSTRATA-REC.                                      DC08CB11
+00850                                                                   DC08CB11
+00851      MOVE 420-BS-NET-DOI  TO WS-UNFORMATTED-DATE.                 DC08CB11
+00852      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+00853      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+00854      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+00855      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-BS-NET-DOI OF        DC08CB11
+00856           OUT-MTDSTRATA-REC.                                      DC08CB11
+00857                                                                   DC08CB11
+00858      MOVE 420-BS-NET-HOTLINE-IND TO STRATAEXT-BS-NET-HOTLINE-CD   DC08CB11
+00859           OF OUT-MTDSTRATA-REC.                                   DC08CB11
+00860                                                                   DC08CB11
+00861 *** NOTE: THIS IS THE DATE THAT WAS INVALID (ON OCCASION) ON THE  DC08CB11
+00862 *** STRATA EXTRACT INPUT FILE FROM CRIS.                          DC08CB11
+00863      MOVE 420-DATE-OF-RLTSHIP TO WS-UNFORMATTED-DATE.             DC08CB11
+00864      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+00865      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+00866      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+00867      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-DATE-OF-RELATION OF  DC08CB11
+00868           OUT-MTDSTRATA-REC.                                      DC08CB11
+00869                                                                   DC08CB11
+00870      MOVE 420-DCS-DOI TO WS-UNFORMATTED-DATE.                     DC08CB11
+00871      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+00872      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+00873      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+00874      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-DCS-DOI OF           DC08CB11
+00875           OUT-MTDSTRATA-REC.                                      DC08CB11
+00876                                                                   DC08CB11
+00877      MOVE 420-DCS-HOTLINE-IND TO STRATAEXT-DCS-HOTLINE-CD OF      DC08CB11
+00878           OUT-MTDSTRATA-REC.                                      DC08CB11
+00879      MOVE 420-DIR-ADV-FNL  TO STRATAEXT-DIR-ADV-FINAL-IND OF      DC08CB11
+00880           OUT-MTDSTRATA-REC.                                      DC08CB11
+00881      MOVE SPACES TO STRATAEXT-DEPOSIT-DECISION OF                 DC08CB11
+00882           OUT-MTDSTRATA-REC.                                      DC08CB11
+00883      MOVE 420-DEP-REFUND-MO TO STRATAEXT-DEPOSIT-REFUND-MO OF     DC08CB11
+00884           OUT-MTDSTRATA-REC.                                      DC08CB11
+00885      MOVE 420-DEP-REFUND-YR TO STRATAEXT-DEPOSIT-REFUND-YR OF     DC08CB11
+00886           OUT-MTDSTRATA-REC.                                      DC08CB11
+00887      MOVE SPACES TO STRATAEXT-FED-ID OF OUT-MTDSTRATA-REC.        DC08CB11
+00888                                                                   DC08CB11
+00889 *** FIND MATCHING 720 RECORD ***                                  DC08CB11
+00890      MOVE STRATAEXT-ACCOUNT-NO OF OUT-MTDSTRATA-REC TO            DC08CB11
+00891           WS-720-MATCHING-ACCT.                                   DC08CB11
+00892      MOVE 'N' TO MATCH-FOUND-IND.                                 DC08CB11
+00893      PERFORM 7000-FIND-720 UNTIL 720-MATCH-FOUND OR               DC08CB11
+00894         INPUT-BILLACT-EOF.                                        DC08CB11
+00895      IF INPUT-BILLACT-EOF                                         DC08CB11
+00896           DISPLAY '!--------------------------------!'            DC08CB11
+00897           DISPLAY '! NO 720 MATCH FOUND ON BILL     !'            DC08CB11
+00898           DISPLAY '! ACTIVITY FILE FOR 420 STRATA   !'            DC08CB11
+00899           DISPLAY '! EXT ACCT NUMBER. THIS CONDITION!'            DC08CB11
+00900           DISPLAY '! RESULTS IN USER ABEND CODE 911.!'            DC08CB11
+00901           DISPLAY '! ADDITIONAL INFO FOLLOWS        !'            DC08CB11
+00902           DISPLAY '!--------------------------------!'            DC08CB11
+00903           DISPLAY 'NO 720 MATCH FOR STRATA EXTRACT ACCOUNT-NO: '  DC08CB11
+00904                STRATAEXT-ACCOUNT-NO OF OUT-MTDSTRATA-REC          DC08CB11
+00905           CALL SN01AAB USING ABEND-CODE-911                       DC08CB11
+00906      END-IF.                                                      DC08CB11
+00907                                                                   DC08CB11
+00908      MOVE 720-OCFR-IND TO STRATAEXT-OCA-SKEL-CD OF                DC08CB11
+00909           OUT-MTDSTRATA-REC.                                      DC08CB11
+00910                                                                   DC08CB11
+00911      WRITE OUT-MTDSTRATA-REC.                                     DC08CB11
+00912                                                                   DC08CB11
+00913      ADD 1 TO TOT-STRATA-PROCESSED.                               DC08CB11
+00914                                                                   DC08CB11
+00915      EJECT                                                        DC08CB11
+00916  3200-PROCESS-430-RECORD.                                         DC08CB11
+00917 ***************************************************************** DC08CB11
+00918 * 3200-PROCESS-430-RECORD.                                      * DC08CB11
+00919 * THIS PARAGRAPH PROCESSES 430 RECORDS FROM THE STRATA EXTRACT  * DC08CB11
+00920 * FILE. DATA IS ALSO OBTAINED FROM THE MATCHING 720 RECORD      * DC08CB11
+00921 * FROM THE BILL ACTIVITY FILE.                                  * DC08CB11
+00922 * CALLED BY:  3000-PROCESS-RECORDS                              * DC08CB11
+00923 * CALLS: 7000-FIND-720                                          * DC08CB11
+00924 *        8000-FORMAT-DATE                                       * DC08CB11
+00925 ***************************************************************** DC08CB11
+00926      MOVE 430-ACCT-NPA TO STRATAEXT-ACCOUNT-NPA OF                DC08CB11
+00927          OUT-MTDSTRATA-REC.                                       DC08CB11
+00928      MOVE 430-ACCT-NXX TO STRATAEXT-ACCOUNT-NXX OF                DC08CB11
+00929          OUT-MTDSTRATA-REC.                                       DC08CB11
+00930      MOVE 430-ACCT-LINE TO STRATAEXT-ACCOUNT-LINE OF              DC08CB11
+00931          OUT-MTDSTRATA-REC.                                       DC08CB11
+00932      MOVE 430-ACCT-CUST-CODE TO STRATAEXT-ACCOUNT-CUST-CD OF      DC08CB11
+00933          OUT-MTDSTRATA-REC.                                       DC08CB11
+00934      MOVE ZEROS TO STRATAEXT-PREV-CYCLE-CD OF OUT-MTDSTRATA-REC.  DC08CB11
+00935      IF 430-ACCT-STATUS-IND = 'X' OR 430-BILL-TYPE = '6' OR       DC08CB11
+00936         430-BILL-TYPE = '9'                                       DC08CB11
+00937           MOVE WS-HDR-CURRENT-DATE TO STRATAEXT-BILL-DT OF        DC08CB11
+00938                OUT-MTDSTRATA-REC                                  DC08CB11
+00939           MOVE WS-HDR-CURRENT-DAY TO STRATAEXT-BILL-DAY OF        DC08CB11
+00940                OUT-MTDSTRATA-REC                                  DC08CB11
+00941      ELSE                                                         DC08CB11
+00942           MOVE WS-HDR-BP-1-TODAY TO STRATAEXT-BILL-DT OF          DC08CB11
+00943                OUT-MTDSTRATA-REC                                  DC08CB11
+00944           MOVE WS-HDR-BP-1-DAY TO STRATAEXT-BILL-DAY OF           DC08CB11
+00945                OUT-MTDSTRATA-REC                                  DC08CB11
+00946      END-IF.                                                      DC08CB11
+00947      MOVE 430-ACCT-STATUS-IND TO STRATAEXT-BILL-STATUS-CD OF      DC08CB11
+00948           OUT-MTDSTRATA-REC.                                      DC08CB11
+00949      MOVE 430-BILL-TYPE TO STRATAEXT-BILL-TYPE-CD OF              DC08CB11
+00950           OUT-MTDSTRATA-REC.                                      DC08CB11
+00951      MOVE 430-MONTHS-IN-SVC TO STRATAEXT-MONTHS-IN-SVC OF         DC08CB11
+00952           OUT-MTDSTRATA-REC.                                      DC08CB11
+00953      MOVE 430-INTERSTATE-USER TO STRATAEXT-INTERSTATE-USER OF     DC08CB11
+00954           OUT-MTDSTRATA-REC.                                      DC08CB11
+00955      MOVE 430-INTRASTATE-USER TO STRATAEXT-INTRASTATE-USER OF     DC08CB11
+00956           OUT-MTDSTRATA-REC.                                      DC08CB11
+00957      MOVE 430-SENSITIVE-IND TO STRATAEXT-SENSITIVE-ACCT OF        DC08CB11
+00958           OUT-MTDSTRATA-REC.                                      DC08CB11
+00959      MOVE 430-RANDNUM TO STRATAEXT-RANDOM-NUM OF                  DC08CB11
+00960           OUT-MTDSTRATA-REC.                                      DC08CB11
+00961      MOVE 430-TEMP-HB TO STRATAEXT-TEMP-HOLD-BILL OF              DC08CB11
+00962           OUT-MTDSTRATA-REC.                                      DC08CB11
+00963      MOVE 430-TEMP-NOTRT TO STRATAEXT-TEMP-NO-TRTMNT OF           DC08CB11
+00964           OUT-MTDSTRATA-REC.                                      DC08CB11
+00965      MOVE 430-TRTCDE-3MTH-IND TO STRATAEXT-TRTMNT-LAST3MO OF      DC08CB11
+00966           OUT-MTDSTRATA-REC.                                      DC08CB11
+00967      MOVE 430-TRTCDE-6MTH-IND TO STRATAEXT-TRTMNT-LAST6MO OF      DC08CB11
+00968           OUT-MTDSTRATA-REC.                                      DC08CB11
+00969      MOVE 430-NPUB-HGHBAL-IND TO STRATAEXT-NON-PUB-HIGH-BAL OF    DC08CB11
+00970           OUT-MTDSTRATA-REC.                                      DC08CB11
+00971      MOVE 430-SVC-LOC-HBL-IND TO STRATAEXT-SVC-LOC-HIGH-BAL OF    DC08CB11
+00972           OUT-MTDSTRATA-REC.                                      DC08CB11
+00973      MOVE 430-WO-IND-1 TO STRATAEXT-WO-CD OF OUT-MTDSTRATA-REC.   DC08CB11
+00974      MOVE 430-WO-LIST-IND TO STRATAEXT-WO-LIST-IND OF             DC08CB11
+00975           OUT-MTDSTRATA-REC.                                      DC08CB11
+00976      MOVE 430-CARRY-OVER-TRT TO STRATAEXT-CARRYOVER-TRTMNT OF     DC08CB11
+00977           OUT-MTDSTRATA-REC.                                      DC08CB11
+00978      MOVE ZEROS TO STRATAEXT-MONTHS-IN-RELAT OF OUT-MTDSTRATA-REC.DC08CB11
+00979      MOVE 430-MOS-CR-CL TO STRATAEXT-MONTHS-IN-CC OF              DC08CB11
+00980           OUT-MTDSTRATA-REC.                                      DC08CB11
+00981      MOVE 430-NON-PAY-CNTR  TO STRATAEXT-NON-PAY-CTR OF           DC08CB11
+00982           OUT-MTDSTRATA-REC.                                      DC08CB11
+00983      MOVE 430-DEN-LAST3MTH-CT TO STRATAEXT-NBR-DEN-LAST3 OF       DC08CB11
+00984           OUT-MTDSTRATA-REC.                                      DC08CB11
+00985      MOVE 430-DEN-LAST6MTH-CT TO STRATAEXT-NBR-DEN-LAST6 OF       DC08CB11
+00986           OUT-MTDSTRATA-REC.                                      DC08CB11
+00987      MOVE 430-DEN-LAST9MTH-CT TO STRATAEXT-NBR-DEN-LAST9 OF       DC08CB11
+00988           OUT-MTDSTRATA-REC.                                      DC08CB11
+00989      MOVE 430-DEN-LAST12MTH-CT TO STRATAEXT-NBR-DEN-LAST12 OF     DC08CB11
+00990           OUT-MTDSTRATA-REC.                                      DC08CB11
+00991      MOVE 430-TRT-NOTICE-TYPE TO STRATAEXT-TRTMNT-NOTICE-TYPE OF  DC08CB11
+00992           OUT-MTDSTRATA-REC.                                      DC08CB11
+00993      MOVE 430-STRATA-CRDT-SCORE TO STRATAEXT-STRATA-CRED-SCORE OF DC08CB11
+00994           OUT-MTDSTRATA-REC.                                      DC08CB11
+00995      MOVE 430-AVERAGE-TOLL TO STRATAEXT-AVG-TOLL-AMT OF           DC08CB11
+00996           OUT-MTDSTRATA-REC.                                      DC08CB11
+00997      MOVE 430-PCT-CURR-TOLL2AVG TO STRATAEXT-PCT-CURR-TOLL2AVG OF DC08CB11
+00998           OUT-MTDSTRATA-REC.                                      DC08CB11
+00999      MOVE 430-PCT-CCHG2AVG  TO STRATAEXT-PCT-CURR-CHRG2AVG OF     DC08CB11
+01000           OUT-MTDSTRATA-REC.                                      DC08CB11
+01001 ***NOTE: EACH DATE FROM INPUT FILE IS IN FORMAT MM/DD/YYYY. I HAD DC08CB11
+01002 ***TO REFORMAT EACH DATE TO FORMAT YYYYMMDD.  ALSO, PARAGRAPH 8500DC08CB11
+01003 ***WILL VERIFY THAT THE DATE IS A VALID DATE. IF NOT VALID, SPACESDC08CB11
+01004 ***WILL BE MOVED TO THE OUTPUT DATE FIELD.                        DC08CB11
+01005      MOVE 430-RSB-PB-DATE TO WS-UNFORMATTED-DATE.                 DC08CB11
+01006      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+01007      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+01008      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+01009      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-RSB-PAY-BY-DT OF     DC08CB11
+01010           OUT-MTDSTRATA-REC.                                      DC08CB11
+01011                                                                   DC08CB11
+01012      MOVE 430-PREF-PAY-DATE TO WS-UNFORMATTED-DATE.               DC08CB11
+01013      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+01014      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+01015      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+01016      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-PREF-PAY-BY-DAY OF   DC08CB11
+01017           OUT-MTDSTRATA-REC.                                      DC08CB11
+01018                                                                   DC08CB11
+01019      MOVE 430-FINAL-TRT-A1-DATE TO WS-UNFORMATTED-DATE.           DC08CB11
+01020      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+01021      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+01022      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+01023      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-FIN-TRTMNT-A1-DT OF  DC08CB11
+01024           OUT-MTDSTRATA-REC.                                      DC08CB11
+01025                                                                   DC08CB11
+01026      MOVE 430-FINAL-TRT-A2-DATE TO WS-UNFORMATTED-DATE.           DC08CB11
+01027      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+01028      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+01029      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+01030      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-FIN-TRTMNT-A2-DT OF  DC08CB11
+01031           OUT-MTDSTRATA-REC.                                      DC08CB11
+01032                                                                   DC08CB11
+01033      MOVE 430-FINAL-TRT-A3-DATE TO WS-UNFORMATTED-DATE.           DC08CB11
+01034      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+01035      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+01036      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+01037      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-FIN-TRTMNT-A3-DT OF  DC08CB11
+01038           OUT-MTDSTRATA-REC.                                      DC08CB11
+01039                                                                   DC08CB11
+01040      MOVE 430-FINAL-TRT-ACTION-1 TO STRATAEXT-FIN-TRTMNT-A1-CD OF DC08CB11
+01041           OUT-MTDSTRATA-REC.                                      DC08CB11
+01042      MOVE 430-FINAL-TRT-ACTION-2 TO STRATAEXT-FIN-TRTMNT-A2-CD OF DC08CB11
+01043           OUT-MTDSTRATA-REC.                                      DC08CB11
+01044      MOVE 430-FINAL-TRT-ACTION-3 TO STRATAEXT-FIN-TRTMNT-A3-CD OF DC08CB11
+01045           OUT-MTDSTRATA-REC.                                      DC08CB11
+01046      MOVE 430-FINAL-TRT-ACTN-OCA TO STRATAEXT-FIN-TRTMNT-OCA-CD OFDC08CB11
+01047           OUT-MTDSTRATA-REC.                                      DC08CB11
+01048                                                                   DC08CB11
+01049      MOVE 430-FINAL-TRT-OCA-DATE TO WS-UNFORMATTED-DATE.          DC08CB11
+01050      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+01051      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+01052      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+01053      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-FIN-TRTMNT-OCA-DT OF DC08CB11
+01054           OUT-MTDSTRATA-REC.                                      DC08CB11
+01055                                                                   DC08CB11
+01056      MOVE 430-R-NEW-RTA TO STRATAEXT-R-NEW-RTA OF                 DC08CB11
+01057           OUT-MTDSTRATA-REC.                                      DC08CB11
+01058      MOVE 430-TC1 TO STRATAEXT-TC1 OF OUT-MTDSTRATA-REC.          DC08CB11
+01059      MOVE 430-TC2 TO STRATAEXT-TC2 OF OUT-MTDSTRATA-REC.          DC08CB11
+01060      MOVE 430-TC3 TO STRATAEXT-TC3 OF OUT-MTDSTRATA-REC.          DC08CB11
+01061      MOVE 430-TC4 TO STRATAEXT-TC4 OF OUT-MTDSTRATA-REC.          DC08CB11
+01062                                                                   DC08CB11
+01063      MOVE 430-TRT-RA1-DATE TO WS-UNFORMATTED-DATE.                DC08CB11
+01064      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+01065      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+01066      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+01067      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-TRTMNT-RA1-DT OF     DC08CB11
+01068           OUT-MTDSTRATA-REC.                                      DC08CB11
+01069                                                                   DC08CB11
+01070      MOVE 430-TRT-RA2-DATE TO WS-UNFORMATTED-DATE.                DC08CB11
+01071      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+01072      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+01073      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+01074      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-TRTMNT-RA2-DT OF     DC08CB11
+01075           OUT-MTDSTRATA-REC.                                      DC08CB11
+01076                                                                   DC08CB11
+01077      MOVE 430-TRT-RB-DATE TO WS-UNFORMATTED-DATE.                 DC08CB11
+01078      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+01079      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+01080      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+01081      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-TRTMNT-RB-DT OF      DC08CB11
+01082           OUT-MTDSTRATA-REC.                                      DC08CB11
+01083                                                                   DC08CB11
+01084      MOVE 430-CRED-CLAS-CURRENT TO STRATAEXT-CREDIT-CLASS-CD OF   DC08CB11
+01085           OUT-MTDSTRATA-REC.                                      DC08CB11
+01086      MOVE 430-DELQ-STAT  TO STRATAEXT-DELINQUENT-STAT OF          DC08CB11
+01087           OUT-MTDSTRATA-REC.                                      DC08CB11
+01088      MOVE 430-R-STA  TO STRATAEXT-R-STA OF                        DC08CB11
+01089           OUT-MTDSTRATA-REC.                                      DC08CB11
+01090                                                                   DC08CB11
+01091      MOVE 430-SUS-SVC-DATE TO WS-UNFORMATTED-DATE.                DC08CB11
+01092      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+01093      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+01094      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+01095      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-SUSPEND-SVC-DT OF    DC08CB11
+01096           OUT-MTDSTRATA-REC.                                      DC08CB11
+01097                                                                   DC08CB11
+01098      MOVE 430-CLS-SVC-3 TO STRATAEXT-CLASS-SVC-3 OF               DC08CB11
+01099           OUT-MTDSTRATA-REC.                                      DC08CB11
+01100      MOVE 430-NUM-OF-BILLS TO STRATAEXT-NBR-BILLS OF              DC08CB11
+01101           OUT-MTDSTRATA-REC.                                      DC08CB11
+01102      MOVE 430-PERM-CRED-CLS TO STRATAEXT-PERM-CREDIT-CLASS OF     DC08CB11
+01103           OUT-MTDSTRATA-REC.                                      DC08CB11
+01104      MOVE 430-POLITICAL-CODE-1 TO STRATAEXT-POLITICAL-CD OF       DC08CB11
+01105           OUT-MTDSTRATA-REC.                                      DC08CB11
+01106      MOVE 430-CUST-SVC-GRP  TO STRATAEXT-GOVMNT-ACCT-CD OF        DC08CB11
+01107           OUT-MTDSTRATA-REC.                                      DC08CB11
+01108      MOVE ZEROS  TO STRATAEXT-APPLICATION-SCORE OF                DC08CB11
+01109           OUT-MTDSTRATA-REC.                                      DC08CB11
+01110      MOVE ZEROS TO STRATAEXT-BMI-SCORE OF OUT-MTDSTRATA-REC.      DC08CB11
+01111      MOVE 430-ESSNTL-SVC-ACCT TO STRATAEXT-ESSENTIAL-SVC-ACCT OF  DC08CB11
+01112           OUT-MTDSTRATA-REC.                                      DC08CB11
+01113      MOVE SPACES TO STRATAEXT-EXCHANGE-CO-CD OF                   DC08CB11
+01114           OUT-MTDSTRATA-REC.                                      DC08CB11
+01115      MOVE SPACES TO STRATAEXT-EXCHANGE-HIT OF OUT-MTDSTRATA-REC.  DC08CB11
+01116      MOVE ZEROS TO STRATAEXT-EXCHANGE-UNPAID-BAL OF               DC08CB11
+01117           OUT-MTDSTRATA-REC.                                      DC08CB11
+01118      MOVE 430-PERM-HB TO STRATAEXT-PERM-HOLD-BILL OF              DC08CB11
+01119           OUT-MTDSTRATA-REC.                                      DC08CB11
+01120      MOVE 430-PERM-NOTRT TO STRATAEXT-PERM-NO-TRTMNT OF           DC08CB11
+01121           OUT-MTDSTRATA-REC.                                      DC08CB11
+01122      MOVE ZEROS TO STRATAEXT-RECOVERY-SCORE OF OUT-MTDSTRATA-REC. DC08CB11
+01123      MOVE SPACES TO STRATAEXT-SAFESCAN-WC OF OUT-MTDSTRATA-REC.   DC08CB11
+01124      MOVE ZEROS TO STRATAEXT-TELCO-SCORE OF OUT-MTDSTRATA-REC.    DC08CB11
+01125      MOVE 430-YELLOW-PAGE-HEADER TO STRATAEXT-YELLOW-PAGE-HDR OF  DC08CB11
+01126           OUT-MTDSTRATA-REC.                                      DC08CB11
+01127      MOVE 430-TBLK-REST-IND TO STRATAEXT-TBLK-REST-IND OF         DC08CB11
+01128           OUT-MTDSTRATA-REC.                                      DC08CB11
+01129      MOVE 430-BDN-SAN-IND  TO STRATAEXT-BDN-SAN-CD OF             DC08CB11
+01130           OUT-MTDSTRATA-REC.                                      DC08CB11
+01131      MOVE 430-BOC-CALL-CARDS TO STRATAEXT-NBR-BOC-CALL-CARD OF    DC08CB11
+01132           OUT-MTDSTRATA-REC.                                      DC08CB11
+01133      MOVE 430-BTN-IND TO STRATAEXT-BTN-CD OF OUT-MTDSTRATA-REC.   DC08CB11
+01134      MOVE 430-CALL-WAIT-IND TO STRATAEXT-CALL-WAIT-IND OF         DC08CB11
+01135           OUT-MTDSTRATA-REC.                                      DC08CB11
+01136      MOVE 430-CALLER-ID-IND TO STRATAEXT-CALLER-ID-IND OF         DC08CB11
+01137           OUT-MTDSTRATA-REC.                                      DC08CB11
+01138      MOVE 430-CALL-FRWARD-IND TO STRATAEXT-CALL-FORWARD-IND OF    DC08CB11
+01139           OUT-MTDSTRATA-REC.                                      DC08CB11
+01140      MOVE 430-CLUB-EDIBILL-IND TO STRATAEXT-CLUB-EDI-IND OF       DC08CB11
+01141           OUT-MTDSTRATA-REC.                                      DC08CB11
+01142      MOVE SPACES TO STRATAEXT-COMPL-CHOICE-IND OF                 DC08CB11
+01143           OUT-MTDSTRATA-REC.                                      DC08CB11
+01144      MOVE 430-CSTCDE-RSTR-IND TO STRATAEXT-CUSTOM-CD-RESTR-IND OF DC08CB11
+01145           OUT-MTDSTRATA-REC.                                      DC08CB11
+01146      MOVE 430-LISTED-ADDR-IND TO STRATAEXT-LIST-ADDR-IND OF       DC08CB11
+01147           OUT-MTDSTRATA-REC.                                      DC08CB11
+01148      MOVE 430-MEMORYCALL-IND TO STRATAEXT-MEMORYCALL-IND OF       DC08CB11
+01149           OUT-MTDSTRATA-REC.                                      DC08CB11
+01150      MOVE 430-NNLIST-NNPUB-IND TO STRATAEXT-NON-LIST-PUB-IND OF   DC08CB11
+01151           OUT-MTDSTRATA-REC.                                      DC08CB11
+01152      MOVE 430-PRESTIGE-IND  TO STRATAEXT-PRESTIGE-IND OF          DC08CB11
+01153           OUT-MTDSTRATA-REC.                                      DC08CB11
+01154      MOVE 430-RINGMASTER-IND TO STRATAEXT-RINGMASTER-IND OF       DC08CB11
+01155           OUT-MTDSTRATA-REC.                                      DC08CB11
+01156      MOVE  430-RMT-CLL-FRWD-IND TO STRATAEXT-RMT-CALL-FRWD-IND OF DC08CB11
+01157           OUT-MTDSTRATA-REC.                                      DC08CB11
+01158      MOVE 430-SPEEDCALL-IND TO STRATAEXT-SPEED-CALL-IND OF        DC08CB11
+01159           OUT-MTDSTRATA-REC.                                      DC08CB11
+01160      MOVE 430-SSN-EQ-ZERO-IND  TO  STRATAEXT-SSN-EQUAL-ZERO-IND   DC08CB11
+01161           OF OUT-MTDSTRATA-REC.                                   DC08CB11
+01162      MOVE 430-SUM-BILL-ST-IND TO STRATAEXT-SUMMARY-BILL-SITE OF   DC08CB11
+01163           OUT-MTDSTRATA-REC.                                      DC08CB11
+01164      MOVE 430-T3-WAY-CALL-IND TO STRATAEXT-T3-WAY-CALL-IND OF     DC08CB11
+01165           OUT-MTDSTRATA-REC.                                      DC08CB11
+01166      MOVE 430-T3WAY-CALFWD-IND TO STRATAEXT-T3-WAY-CALL-FRWD OF   DC08CB11
+01167           OUT-MTDSTRATA-REC.                                      DC08CB11
+01168      MOVE 430-TOUCHSTAR-IND TO STRATAEXT-TOUCHSTAR-IND OF         DC08CB11
+01169           OUT-MTDSTRATA-REC.                                      DC08CB11
+01170      MOVE 430-TOUCHTONE-IND TO STRATAEXT-TOUCHTONE-IND OF         DC08CB11
+01171           OUT-MTDSTRATA-REC.                                      DC08CB11
+01172      MOVE 430-LARGE-USER-LPC-IND TO STRATAEXT-LARGE-USER-LPC-IND  DC08CB11
+01173           OF OUT-MTDSTRATA-REC.                                   DC08CB11
+01174      MOVE 430-MAN-IND TO STRATAEXT-MAN-IND OF OUT-MTDSTRATA-REC.  DC08CB11
+01175      MOVE 430-NON-DENY-IND  TO STRATAEXT-NON-DENY-IND OF          DC08CB11
+01176           OUT-MTDSTRATA-REC.                                      DC08CB11
+01177      MOVE 430-DETRF-WIREMAIN-IND TO                               DC08CB11
+01178           STRATAEXT-DETRF-WIRE-MAINT-IND OF OUT-MTDSTRATA-REC.    DC08CB11
+01179      MOVE 430-DISKETTE-BILL-IND TO STRATAEXT-DISKETTE-BILL-IND OF DC08CB11
+01180           OUT-MTDSTRATA-REC.                                      DC08CB11
+01181      MOVE 430-DRAFT-PRNTD-IND TO STRATAEXT-DRAFT-PRINTED-IND OF   DC08CB11
+01182           OUT-MTDSTRATA-REC.                                      DC08CB11
+01183      MOVE 430-FRM-TEL-NBR-IND TO STRATAEXT-FROM-TEL-NO-IND OF     DC08CB11
+01184           OUT-MTDSTRATA-REC.                                      DC08CB11
+01185      MOVE 430-KEY-IND TO STRATAEXT-KEY-IND OF OUT-MTDSTRATA-REC.  DC08CB11
+01186      MOVE 430-OCA-IND TO STRATAEXT-OCA-IND OF OUT-MTDSTRATA-REC.  DC08CB11
+01187      MOVE 430-RESTORE-SVC-IND TO STRATAEXT-RESTORE-SVC-IND OF     DC08CB11
+01188           OUT-MTDSTRATA-REC.                                      DC08CB11
+01189      MOVE 430-SEQ1X-WMR-IND TO STRATAEXT-SEQ1X-WMR-CD OF          DC08CB11
+01190           OUT-MTDSTRATA-REC.                                      DC08CB11
+01191      MOVE 430-SERVICE-LOC-IND TO STRATAEXT-SERVICE-LOC-IND OF     DC08CB11
+01192           OUT-MTDSTRATA-REC.                                      DC08CB11
+01193      MOVE 430-SS-IND  TO STRATAEXT-SS-IND OF OUT-MTDSTRATA-REC.   DC08CB11
+01194      MOVE 430-SVC-LOC-LOT-IND TO STRATAEXT-SVC-LOC-LOT-IND OF     DC08CB11
+01195           OUT-MTDSTRATA-REC.                                      DC08CB11
+01196      MOVE 430-PIC-CODE TO STRATAEXT-PIC-CD OF OUT-MTDSTRATA-REC.  DC08CB11
+01197      MOVE  430-NT1-ACCOUNT-IND TO STRATAEXT-NT1-ACCT-IND OF       DC08CB11
+01198           OUT-MTDSTRATA-REC.                                      DC08CB11
+01199      MOVE 430-NT1-CHARGES-IND TO STRATAEXT-NT1-CHARGES-IND OF     DC08CB11
+01200           OUT-MTDSTRATA-REC.                                      DC08CB11
+01201      MOVE 430-NT1-HOTLINE-IND TO STRATAEXT-NT1-HOTLINE-CD OF      DC08CB11
+01202           OUT-MTDSTRATA-REC.                                      DC08CB11
+01203                                                                   DC08CB11
+01204      MOVE 430-DTV-DOI TO WS-UNFORMATTED-DATE.                     193027  
+01205      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+01206      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+01207      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+01208      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-BEI-DOI OF           DC08CB11
+01209           OUT-MTDSTRATA-REC.                                      DC08CB11
+01210                                                                   DC08CB11
+01211      MOVE 430-DTV-HOTLINE-IND TO STRATAEXT-BEI-HOTLINE-IND OF     193027  
+01212           OUT-MTDSTRATA-REC.                                      DC08CB11
+01213                                                                   DC08CB11
+01214      MOVE 430-BMI-DOI TO WS-UNFORMATTED-DATE.                     DC08CB11
+01215      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+01216      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+01217      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+01218      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-BMI-DOI OF           DC08CB11
+01219           OUT-MTDSTRATA-REC.                                      DC08CB11
+01220                                                                   DC08CB11
+01221      MOVE 430-BMI-HOTLINE-IND  TO STRATAEXT-BMI-HOTLINE-CD OF     DC08CB11
+01222           OUT-MTDSTRATA-REC.                                      DC08CB11
+01223                                                                   DC08CB11
+01224      MOVE 430-BS-NET-DOI  TO WS-UNFORMATTED-DATE.                 DC08CB11
+01225      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+01226      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+01227      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+01228      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-BS-NET-DOI OF        DC08CB11
+01229           OUT-MTDSTRATA-REC.                                      DC08CB11
+01230                                                                   DC08CB11
+01231      MOVE 430-BS-NET-HOTLINE-IND TO STRATAEXT-BS-NET-HOTLINE-CD   DC08CB11
+01232         OF OUT-MTDSTRATA-REC.                                     DC08CB11
+01233      MOVE SPACES TO STRATAEXT-DATE-OF-RELATION OF                 DC08CB11
+01234           OUT-MTDSTRATA-REC.                                      DC08CB11
+01235                                                                   DC08CB11
+01236      MOVE 430-DCS-DOI TO WS-UNFORMATTED-DATE.                     DC08CB11
+01237      PERFORM 8000-FORMAT-DATE.                                    DC08CB11
+01238      MOVE WS-FORMATTED-DATE TO STRATAEXT-INPUT-DATE.              DC08CB11
+01239      PERFORM 8500-EDIT-STRATA-DATES.                              DC08CB11
+01240      MOVE STRATAEXT-OUTPUT-DATE TO STRATAEXT-DCS-DOI OF           DC08CB11
+01241           OUT-MTDSTRATA-REC.                                      DC08CB11
+01242                                                                   DC08CB11
+01243      MOVE 430-DCS-HOTLINE-IND TO STRATAEXT-DCS-HOTLINE-CD OF      DC08CB11
+01244           OUT-MTDSTRATA-REC.                                      DC08CB11
+01245      MOVE 430-DIR-ADV-FNL  TO STRATAEXT-DIR-ADV-FINAL-IND OF      DC08CB11
+01246           OUT-MTDSTRATA-REC.                                      DC08CB11
+01247      MOVE 430-DEPOSIT-DECISION TO STRATAEXT-DEPOSIT-DECISION OF   DC08CB11
+01248           OUT-MTDSTRATA-REC.                                      DC08CB11
+01249      MOVE 430-DEP-REFUND-MO TO STRATAEXT-DEPOSIT-REFUND-MO OF     DC08CB11
+01250           OUT-MTDSTRATA-REC.                                      DC08CB11
+01251      MOVE 430-DEP-REFUND-YR TO STRATAEXT-DEPOSIT-REFUND-YR OF     DC08CB11
+01252           OUT-MTDSTRATA-REC.                                      DC08CB11
+01253      MOVE 430-FED-ID  TO STRATAEXT-FED-ID OF OUT-MTDSTRATA-REC.   DC08CB11
+01254                                                                   DC08CB11
+01255 *** FIND MATCHING 720 RECORD ***                                  DC08CB11
+01256      MOVE STRATAEXT-ACCOUNT-NO OF OUT-MTDSTRATA-REC TO            DC08CB11
+01257           WS-720-MATCHING-ACCT.                                   DC08CB11
+01258      MOVE 'N' TO MATCH-FOUND-IND.                                 DC08CB11
+01259      PERFORM 7000-FIND-720 UNTIL 720-MATCH-FOUND OR               DC08CB11
+01260         INPUT-BILLACT-EOF.                                        DC08CB11
+01261      IF INPUT-BILLACT-EOF                                         DC08CB11
+01262           DISPLAY '!--------------------------------!'            DC08CB11
+01263           DISPLAY '! NO 720 MATCH FOUND ON BILL     !'            DC08CB11
+01264           DISPLAY '! ACTIVITY FILE FOR 430 STRATA   !'            DC08CB11
+01265           DISPLAY '! EXT ACCT NUMBER. THIS CONDITION!'            DC08CB11
+01266           DISPLAY '! RESULTS IN USER ABEND CODE 912.!'            DC08CB11
+01267           DISPLAY '! ADDITIONAL INFO FOLLOWS        !'            DC08CB11
+01268           DISPLAY '!--------------------------------!'            DC08CB11
+01269           DISPLAY 'NO 720 MATCH FOR STRATA EXTRACT ACCOUNT-NO: '  DC08CB11
+01270                STRATAEXT-ACCOUNT-NO OF OUT-MTDSTRATA-REC          DC08CB11
+01271           CALL SN01AAB USING ABEND-CODE-912                       DC08CB11
+01272      END-IF.                                                      DC08CB11
+01273                                                                   DC08CB11
+01274      MOVE 720-OCFR-IND TO STRATAEXT-OCA-SKEL-CD OF                DC08CB11
+01275           OUT-MTDSTRATA-REC.                                      DC08CB11
+01276                                                                   DC08CB11
+01277      WRITE OUT-MTDSTRATA-REC.                                     DC08CB11
+01278                                                                   DC08CB11
+01279      ADD 1 TO TOT-STRATA-PROCESSED.                               DC08CB11
+01280                                                                   DC08CB11
+01281      EJECT                                                        DC08CB11
+01282                                                                   DC08CB11
+01283  4000-END-OF-JOB.                                                 DC08CB11
+01284 ***************************************************************** DC08CB11
+01285 * 4000-END-OF-JOB.                                              * DC08CB11
+01286 * THIS PARAGRAPH EVALUATES THE 29TH BILL PERIOD INDICATOR. IF   * DC08CB11
+01287 * THE INDICATOR IS SET TO N, RECORDS FROM THE PREVIOUS MTD      * DC08CB11
+01288 * STRATA AND BILL DAY FILES ARE WRITTEN TO THE CURRENT MTD      * DC08CB11
+01289 * STRATA AND BILL DAY FILES RESPECTIVELY.  THIS LOGIC           * DC08CB11
+01290 * ESSENTIALLY APPENDS THE RECORDS PROCESSED FROM ALL PREVIOUS   * DC08CB11
+01291 * CYCLES TO THE OUTPUT MTD FILES.                               * DC08CB11
+01292 * IF BP INDICATOR IS SET TO Y, NEW MTD FILES ARE CREATED.       * DC08CB11
+01293 * CALLED BY:  0000-MAIN-CONTROL                                 * DC08CB11
+01294 * CALLS: 9000-READ-PREV-STRATA-FILE                             * DC08CB11
+01295 *        5000-WRITE-PREV-STRATA-RECORDS                         * DC08CB11
+01296 ***************************************************************** DC08CB11
+01297                                                                   DC08CB11
+01298      IF STRATAEXT-29BP-IND OF IN-PREVSTRATA-REC = 'Y'             DC08CB11
+01299           NEXT SENTENCE                                           DC08CB11
+01300      ELSE                                                         DC08CB11
+01301           PERFORM 9000-READ-PREV-STRATA-FILE                      DC08CB11
+01302           PERFORM 5000-WRITE-PREV-STRATA-RECORDS UNTIL            DC08CB11
+01303                INPUT-PREVSTRATA-EOF                               DC08CB11
+01304      END-IF.                                                      DC08CB11
+01305                                                                   DC08CB11
+01306      EJECT                                                        DC08CB11
+01307                                                                   DC08CB11
+01308  5000-WRITE-PREV-STRATA-RECORDS.                                  DC08CB11
+01309 ***************************************************************** DC08CB11
+01310 * 5000-WRITE-PREV-STRATA-RECORDS.                               * DC08CB11
+01311 * THIS PARAGRAPH WRITES THE STRATA EXTRACT RECORDS FROM THE     * DC08CB11
+01312 * PREVIOUS STRATA MTD FILE TO THE CURRENT STRATA EXT MTD FILE.  * DC08CB11
+01313 * CALLED BY:  4000-END-OF-JOB                                   * DC08CB11
+01314 * CALLS: 9000-READ-PREV-STRATA-FILE                             * DC08CB11
+01315 ***************************************************************** DC08CB11
+01316      MOVE STRATAEXT-KEY OF IN-PREVSTRATA-REC TO                   DC08CB11
+01317          STRATAEXT-KEY OF OUT-MTDSTRATA-REC.                      DC08CB11
+01318                                                                   DC08CB11
+01319      MOVE STRATAEXT-DATAGRP-CONSTANT OF IN-PREVSTRATA-REC TO      DC08CB11
+01320          STRATAEXT-DATAGRP-CONSTANT OF OUT-MTDSTRATA-REC.         DC08CB11
+01321                                                                   DC08CB11
+01322      WRITE OUT-MTDSTRATA-REC.                                     DC08CB11
+01323                                                                   DC08CB11
+01324      ADD 1 TO TOT-PREV-STRATA-WRITTEN.                            DC08CB11
+01325                                                                   DC08CB11
+01326      PERFORM 9000-READ-PREV-STRATA-FILE.                          DC08CB11
+01327                                                                   DC08CB11
+01328      EJECT                                                        DC08CB11
+01329  7000-FIND-720.                                                   DC08CB11
+01330 ***************************************************************** DC08CB11
+01331 * 7000-FIND-720.                                                * DC08CB11
+01332 * THIS PARAGRAPH FINDS THE MATCHING 720 RECORD ON THE BILL      * DC08CB11
+01333 * ACTIVITY FILE FOR THE STRATA EXTRACT (420 AND 430) RECORDS.   * DC08CB11
+01334 * CALLED BY:  3100-PROCESS-420-RECORD                           * DC08CB11
+01335 *             3200-PROCESS-430-RECORD                           * DC08CB11
+01336 * CALLS: 9300-READ-BILLACT-FILE                                 * DC08CB11
+01337 ***************************************************************** DC08CB11
+01338      PERFORM 9300-READ-BILLACT-FILE.                              DC08CB11
+01339                                                                   DC08CB11
+01340      IF 720-REC                                                   DC08CB11
+01341            IF WS-720-MATCHING-ACCT = 720-ACCT-NUM                 DC08CB11
+01342                   MOVE 'Y' TO MATCH-FOUND-IND                     DC08CB11
+01343            END-IF                                                 DC08CB11
+01344      END-IF.                                                      DC08CB11
+01345                                                                   DC08CB11
+01346      EJECT                                                        DC08CB11
+01347                                                                   DC08CB11
+01348  8000-FORMAT-DATE.                                                DC08CB11
+01349 ***************************************************************** DC08CB11
+01350 * 8000-FORMAT-DATE.                                             * DC08CB11
+01351 * THIS PARAGRAPH FORMATS ALL INPUT DATES THAT ARE IN FORMAT     * DC08CB11
+01352 * MM/DD/YYYY TO FORMAT YYYYMMDD.                                * DC08CB11
+01353 * CALLED BY:  3100-PROCESS-420-RECORD                           * DC08CB11
+01354 *             3200-PROCESS-430-RECORD                           * DC08CB11
+01355 * CALLS: NONE                                                   * DC08CB11
+01356 ***************************************************************** DC08CB11
+01357      MOVE SPACES   TO WS-FORMATTED-DATE.                          DC08CB11
+01358                                                                   DC08CB11
+01359      MOVE WS-YEAR  TO WS-FORMAT-YEAR.                             DC08CB11
+01360      MOVE WS-MONTH TO WS-FORMAT-MONTH.                            DC08CB11
+01361      MOVE WS-DAY   TO WS-FORMAT-DAY.                              DC08CB11
+01362                                                                   DC08CB11
+01363      MOVE SPACES   TO WS-UNFORMATTED-DATE.                        DC08CB11
+01364                                                                   DC08CB11
+01365      EJECT                                                        DC08CB11
+01366                                                                   DC08CB11
+01367  8500-EDIT-STRATA-DATES.                                          DC08CB11
+01368 ***************************************************************** DC08CB11
+01369 * 8500-EDIT-STRATA-DATES.                                       * DC08CB11
+01370 * THIS PARAGRAPH EDITS FOR VALID DATES. IF DATE IS INVALID,     * DC08CB11
+01371 * SPACES WILL BE MOVED TO THE DATE FIELD ON THE OUTPUT FILE.    * DC08CB11
+01372 * CALLED BY:  3100-PROCESS-420-RECORD                           * DC08CB11
+01373 *             3200-PROCESS-430-RECORD                           * DC08CB11
+01374 * CALLS: NONE                                                   * DC08CB11
+01375 ***************************************************************** DC08CB11
+01376      IF STRATAEXT-INPUT-DATE NUMERIC                              DC08CB11
+01377           MOVE STRATAEXT-INPUT-DATE TO STRATAEXT-OUTPUT-DATE      DC08CB11
+01378           EVALUATE TRUE                                           DC08CB11
+01379             WHEN STRATAEXT-MONTH31                                DC08CB11
+01380               IF STRATAEXT-INPUT-DATE-DD < 01 OR > 31             DC08CB11
+01381                  MOVE SPACES TO STRATAEXT-OUTPUT-DATE             DC08CB11
+01382               END-IF                                              DC08CB11
+01383             WHEN STRATAEXT-MONTH30                                DC08CB11
+01384               IF STRATAEXT-INPUT-DATE-DD < 01 OR > 30             DC08CB11
+01385                  MOVE SPACES TO STRATAEXT-OUTPUT-DATE             DC08CB11
+01386               END-IF                                              DC08CB11
+01387             WHEN STRATAEXT-MONTH28                                DC08CB11
+01388               IF STRATAEXT-OUTPUT-DATE-YY = 00                    DC08CB11
+01389                  DIVIDE STRATAEXT-OUTPUT-DATE-YYYY BY 400 GIVING  DC08CB11
+01390                       STRATAEXT-QUOTIENT REMAINDER                DC08CB11
+01391                       STRATAEXT-REMAINDER                         DC08CB11
+01392               ELSE                                                DC08CB11
+01393                  DIVIDE STRATAEXT-OUTPUT-DATE-YYYY BY 4 GIVING    DC08CB11
+01394                       STRATAEXT-QUOTIENT REMAINDER                DC08CB11
+01395                       STRATAEXT-REMAINDER                         DC08CB11
+01396               END-IF                                              DC08CB11
+01397               IF STRATAEXT-REMAINDER = 0                          DC08CB11
+01398                    IF STRATAEXT-INPUT-DATE-DD < 01 OR > 29        DC08CB11
+01399                         MOVE SPACES TO STRATAEXT-OUTPUT-DATE      DC08CB11
+01400                    END-IF                                         DC08CB11
+01401               ELSE                                                DC08CB11
+01402                    IF STRATAEXT-INPUT-DATE-DD < 01 OR > 28        DC08CB11
+01403                         MOVE SPACES TO STRATAEXT-OUTPUT-DATE      DC08CB11
+01404                    END-IF                                         DC08CB11
+01405               END-IF                                              DC08CB11
+01406             WHEN OTHER                                            DC08CB11
+01407                  MOVE SPACES TO STRATAEXT-OUTPUT-DATE             DC08CB11
+01408           END-EVALUATE                                            DC08CB11
+01409      ELSE                                                         DC08CB11
+01410           MOVE SPACES TO STRATAEXT-OUTPUT-DATE                    DC08CB11
+01411      END-IF.                                                      DC08CB11
+01412                                                                   DC08CB11
+01413      EJECT                                                        DC08CB11
+01414                                                                   DC08CB11
+01415  9000-READ-PREV-STRATA-FILE.                                      DC08CB11
+01416 ***************************************************************** DC08CB11
+01417 * 9000-READ-PREV-STRATA-FILE                                    * DC08CB11
+01418 * CALLED BY:  1000-INITIALIZE                                   * DC08CB11
+01419 *             4000-END-OF-JOB                                   * DC08CB11
+01420 *             5000-WRITE-PREV-STRATA-RECORDS                    * DC08CB11
+01421 ***************************************************************** DC08CB11
+01422      READ IN-PREVSTRATA-FILE AT END                               DC08CB11
+01423           MOVE 'Y' TO INPUT-PREVSTRATA-EOF-IND.                   DC08CB11
+01424                                                                   DC08CB11
+01425      EJECT                                                        DC08CB11
+01426  9200-READ-STRATA-FILE.                                           DC08CB11
+01427 ***************************************************************** DC08CB11
+01428 * 9200-READ-STRATA-FILE.                                        * DC08CB11
+01429 * CALLED BY: 1000-INITIALIZE                                    * DC08CB11
+01430 *            3000-PROCESS-RECORDS                               * DC08CB11
+01431 ***************************************************************** DC08CB11
+01432      READ IN-STRATAEXT-FILE AT END                                DC08CB11
+01433           MOVE 'Y' TO INPUT-STRATA-EOF-IND.                       DC08CB11
+01434                                                                   DC08CB11
+01435      MOVE HDR-RCD-TYPE OF STRATA-HDR-REC TO STRATA-MY-REC-NUM.    DC08CB11
+01436                                                                   DC08CB11
+01437      IF NOT INPUT-STRATA-EOF                                      DC08CB11
+01438           ADD 1 TO TOT-STRATA-RECS-READ                           DC08CB11
+01439      END-IF.                                                      DC08CB11
+01440                                                                   DC08CB11
+01441      EJECT                                                        DC08CB11
+01442                                                                   DC08CB11
+01443  9300-READ-BILLACT-FILE.                                          DC08CB11
+01444 ***************************************************************** DC08CB11
+01445 * 9300-READ-BILLACT-FILE.                                       * DC08CB11
+01446 * CALLED BY: 1000-INITIALIZE                                    * DC08CB11
+01447 *            7000-FIND-720                                      * DC08CB11
+01448 ***************************************************************** DC08CB11
+01449      READ IN-BILLACT-FILE AT END                                  DC08CB11
+01450          MOVE 'Y' TO INPUT-BILLACT-EOF-IND.                       DC08CB11
+01451                                                                   DC08CB11
+01452      MOVE HDR-RCD-TYPE OF BILL-HDR-REC TO BILL-MY-REC-NUM.        DC08CB11
+01453                                                                   DC08CB11
+01454      IF NOT INPUT-BILLACT-EOF                                     DC08CB11
+01455           ADD 1 TO TOT-BILL-RECS-READ                             DC08CB11
+01456      END-IF.                                                      DC08CB11
+01457                                                                   DC08CB11
+01458 ************** END OF PROGRAM DC08CB11 ************************** DC08CB11
+  

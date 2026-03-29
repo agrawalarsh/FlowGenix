@@ -1,0 +1,1419 @@
+//**********************************************************************        
+//**                                                                   *        
+//**  D C 0 8 J 1 0                                                    *        
+//**                                                                   *        
+//**  ACAD-C PROCESSING                                                *        
+//**                                                                   *        
+//**  CREATE ACAD-C LOAD FILES                                         *        
+//**                                                                   *        
+//**  021699 FS - INCREASE CIRCFILE BLKSIZE FOR XPOI                   *        
+//**  030199 FS - DELETE CODE FILE                                     *        
+//**  090399 FS - RATCHETING CHANGES                                   *        
+//**              REVISE LRECL ON CIRC AND USOC FILES,                 *        
+//**              REVISE SORT CRITERIA, ET AL                          *        
+//**  041000 FS - BILL PERIOD EDIT                                     *        
+//**  042100 FS - INCREASE CIRC FILE (HBAN)                            *        
+//**  010201 FS - FLEXIBLE PRICING : ADD FLEXUSOC AND MSA TERADATA     *        
+//**                                     LOOKUP AND PROCESSING         *        
+//**                                 INCREASE USOC FILE TO 250         *        
+//**                                 ADD CEO FILE                      *        
+//**                                 ADD PGM DC08J13-MERGE LSO/CEO     *        
+//**                                 ADD PGM DC08J19-MULTIPOINT EXTRACT*        
+//**                                 ADD PGM DC08J21-MULTIPOINT MATCH  *        
+//**  060101 FS - CFA : INCREASE SIZE OF CIRCFILE 1000 TO 1200         *        
+//**  061501 FS - WACD, PR, RHI, RD : INCREASE USOC FILE 250 TO 350    *        
+//**  070101 FS - REMOVE STEPS S005 AND S010 THAT SORTS CABS CSR       *        
+//**              CHANGE S012, S090, S170 TO READ CABS CSR DIRECTLY    *        
+//**  11/02  PWB  WR#0201102-E                                         *        
+//**              CLEANUP PROC TO AID NEW DEVELOPER TESTING            *        
+//**  12/03  PWB  WR#0312181-I                                         *        
+//**              CHANGE LENGTH OF LERG6 FILE                          *        
+//**  01/04  PWB  WR#0302201-E                                         *        
+//**              ADD TAR CODE FIELDS TO USOC AND CIRCUIT FILES        *        
+//**  10/04  PWB  WR#0307221-E                                         *        
+//**              ADDED STEPS S136, S137, S138, AND S139 TO ASSIGN     *        
+//**              RATE ZONE VALUES TO USOC FILE FROM MRC DATA          *        
+//**  01/05  PWB  WR#0501101-E                                         *        
+//**              ADDED STEPS S140-S145 TO ASSIGN PRODUCT CODE VALUE   *        
+//**              TO THE USOC RECORDS. RENAME EXISTING STEP S140 TO    *        
+//**              S149.                                                *        
+//**  01/05  PWB  WR#0501201-E                                         *        
+//**              REMOVED STEPS S046-S047. MODIFY STEP S090 TO CHANGE  *        
+//**              DSN FOR INFILE6 TO DC08&RMTHOST..PFJ09.DUALUSOC.     *        
+//**              NEW JOB DC08J09 NOW CREATES/SORTS DUAL USOC FILE.    *        
+//**  02/05  PWB  WR#0501261-E                                         *        
+//**              CHANGE LENGTH OF LERG6 FILE FROM 150 TO 170          *        
+//**  07/05  PWB  WR#02578                                             *        
+//**              MODIFY STEP S090 TO ADD BILL NAME ADDRESS (BNAFILE)  *        
+//**              OUTPUT FILE                                          *        
+//**  06/06  PWB  WR#02931                                             *        
+//**              MODIFY STEP S090 TO CHANGE LENGTH OF CIRCUIT FILE    *        
+//**              FROM 1200 TO 1400.  ADD NEW STEP S095 TO COPY NEW    *        
+//**              CIRCUIT FILE BACK TO OLD CIRCFILE GDG DATASET NAME   *        
+//**              WITH 1200 BYTE LENGTH FOR MABS.  THE NEW 1400 BYTE   *        
+//**              CIRCUIT FILE WILL BE RETAINED AS CIRCDET GDG WHICH   *        
+//**              IS CREATED IN JOB DC08K19.                           *        
+//**  12/2006 CDS  WR#03018                                                     
+//**      PGM DC08J10 WAS CHANGED TO ASSIGN FP-DISC-IND OF L FOR                
+//**      USOCS/COS/MSA'S THAT ARE LIMITED RELIEF.                              
+//**      THE FILE WITH THE LIMITED RELIEF (USOC REV) SHOULD BE                 
+//**      LOADED TO ACAD C USOC TABLE BUT THE                                   
+//**      USOCSRTD GDG CAN ONLY HAVE FP-DISC-IND OF Y OR N SO THAT              
+//**      MABS DOESN'T HAVE TO CHANGE.                                          
+//**  1.  CHG STEP S151 TO WRITE TO THE FILE THAT WILL BE USED                  
+//**      TO LOAD ACAD C_USOC: DC08D.PFJ10.USOCACAD                             
+//**      THIS FILE CONTAINS FP-DISC-IND OF L FOR LIMITED RELIEF USOCS.         
+//**  2.  ADD STEP S152  TO CHANGE THE FP DISC IND IN THE USOC FILE             
+//**      (DC08D.PFJ10.USOCACAD - COL 215) FROM L TO N.  THE OUTPUT             
+//**      FILE DC08D.PFJ10.USOCSRTD(+1) IS READ THE ONE READ BY MABS.           
+//**      USE THE WS07 FILE UTILITY.                                            
+//**                                                                   *        
+//**  12/2007 CDS  WR#03297-ADD CUST TYPE IND TO BNA FILE                       
+//**    CHGD LRECL OF BNA FILE IN S090 FROM 187 TO 208                 *        
+//**                                                                            
+//**  06/2008 CDS WR-03352 - ADD ACCOUNT CODES FROM CABS MRC TO                 
+//**   ACAD C USOC DATA (SEE DETAILS IN THE STEPS ADDED FOR THIS WR)            
+//**                                                                            
+//**  12/23/2012 CS6266 - I SOMEHOW WAS ABLE TO SAVE THIS PROC                  
+//**  IN LP.PROCLIB (PROD LIB) IN SITE D WHEN I HAD IT OPEN TO COPY SOME        
+//**  SOME DATASETS TO A TEST PLAN. WHEN THIS HAPPENED, THE CIRCACAD            
+//**  DATASET NAME IN S090 GOT MESSED UP IN S090.  I FIXED MANUALLY             
+//**  AND SAVED PROC AGAIN IN PROD AND NOTIFIED EPAS TO RESTART.                
+//**                                                                            
+//**                                                                            
+//**                                                                            
+//**********************************************************************        
+//*                                                                             
+//DC08J10 PROC DUMP='D,HOLD=YES',                                               
+//            LPL=LP,                                                           
+//            LTL=LP,                                                           
+//            MSG='*',                                                          
+//            PRMDYN=$ORTPRM6,                                                  
+//            RMTHOST='D'                                                       
+//*          SIWLPL=LP                                                          
+//*                                                                             
+//*#####################################################################        
+//*###  DETERMINE ALOC CLLI FOR MULTIPOINT CIRCUITS                  ###        
+//*#####################################################################        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S011  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S011     EXEC PGM=IEFBR14                                                     
+//OLD011   DD  DSN=DC08&RMTHOST..PFJ10.CIRCC,                                   
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S012  PROCESS CABS CSR FILE TO CREATE CIRCC FILE                            
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S012     EXEC PGM=DC08J19,REGION=40M,COND=(0,NE)                              
+//STEPLIB  DD  DSN=D000.&LTL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//         DD  DSN=D000.&LPL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//* ================ SORTED MONTHLY CABS CSR FILE =================             
+//INFILE1  DD  DSN=DC08&RMTHOST..PFJ08.CABSCSR.WKLY(0),                         
+//             DISP=SHR                                                         
+//* ===================      CIRCC FILE      ======================             
+//OUTFILE1 DD  DSN=DC08&RMTHOST..PFJ10.CIRCC,                                   
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(100,(300,100),RLSE),                                      
+//             AVGREC=K,                                                        
+//             DCB=(RECFM=FB,LRECL=100,BLKSIZE=0,DSORG=PS)                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSPUNCH DD  SYSOUT=&MSG                                                      
+//SYSTSIN  DD  DUMMY                                                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSDBOUT DD  SYSOUT=&MSG                                                      
+//SYSABOUT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S013  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S013     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD13A   DD  DSN=DC08&RMTHOST..PFJ10.CIRCC.SRTD1,                             
+//             DISP=(MOD,DELETE)                                                
+//OLD13B   DD  DSN=DC08&RMTHOST..PFJ10.CIRCC.SRTD2,                             
+//             DISP=(MOD,DELETE)                                                
+//OLD13C   DD  DSN=DC08&RMTHOST..PFJ10.CIRCD,                                   
+//             DISP=(MOD,DELETE)                                                
+//OLD13D   DD  DSN=DC08&RMTHOST..PFJ10.CIRCD.SRTD,                              
+//             DISP=(MOD,DELETE)                                                
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S014  SORT CIRCC FILE BY BAN, CIRCUIT, XR FOR SUBSEQUENT MATCHING           
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S014      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SORTIN   DD  DSN=DC08&RMTHOST..PFJ10.CIRCC,                                   
+//             DISP=OLD                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ10.CIRCC.SRTD1,                             
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(100,(100,100),RLSE),                                      
+//             DCB=(RECFM=FB,LRECL=100,BLKSIZE=0,DSORG=PS),                     
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J104),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S015  SORT CIRCC FILE BY BAN, CIRCUIT, CKL/CKLT FOR MATCHING                
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S015      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SORTIN   DD  DSN=DC08&RMTHOST..PFJ10.CIRCC,                                   
+//             DISP=OLD                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ10.CIRCC.SRTD2,                             
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(73,(100,100),RLSE),                                       
+//             DCB=(RECFM=FB,LRECL=73,BLKSIZE=0,DSORG=PS),                      
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J105),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S016  ASSIGN ALOC CLLI TO END OFFICE CKLS                                   
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S016     EXEC PGM=DC08J21,COND=(0,NE)                                         
+//STEPLIB  DD  DSN=D000.&LTL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//         DD  DSN=D000.&LPL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//* ================ CIRCC SRTD1  FILE   ========================               
+//INFILE1  DD  DSN=DC08&RMTHOST..PFJ10.CIRCC.SRTD1,                             
+//             DISP=SHR                                                         
+//* ================ CIRCC SRTD2 FILE     =======================               
+//INFILE2  DD  DSN=DC08&RMTHOST..PFJ10.CIRCC.SRTD2,                             
+//             DISP=SHR                                                         
+//* ================= CIRCD FILE - MULTIPOINT WITH ALOC  ========               
+//OUTFILE1 DD  DSN=DC08&RMTHOST..PFJ10.CIRCD,                                   
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(100,(100,100),RLSE),                                      
+//             AVGREC=K,                                                        
+//             DCB=(RECFM=FB,LRECL=100,BLKSIZE=0,DSORG=PS)                      
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSPUNCH DD  SYSOUT=&MSG                                                      
+//SYSTSIN  DD  DUMMY                                                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSDBOUT DD  SYSOUT=&MSG                                                      
+//SYSABOUT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S017  SORT CIRCD FILE BY BAN, CIRCUIT, AND CLLI                             
+//*       FOR INPUT INTO PROGRAM DC08J10 TABLE                                  
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S017      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//SORTIN   DD  DSN=DC08&RMTHOST..PFJ10.CIRCD,                                   
+//             DISP=OLD                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ10.CIRCD.SRTD,                              
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(100,(100,100),RLSE),                                      
+//             DCB=(RECFM=FB,LRECL=100,BLKSIZE=0,DSORG=PS),                     
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J106),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*#####################################################################        
+//*###  SORT INPUT LOCAL CHANNEL FILE                                ###        
+//*#####################################################################        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S019  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S019     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD015   DD  DSN=DC08&RMTHOST..PFJ10.LCHAN.SRTD,                              
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S020  SORT LOCAL CHANNEL FILE                                               
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S020      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=D000.&LPL..PARMLIB(DC08J10H),                                
+//             DISP=SHR                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ10.LCHAN.SRTD,                              
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(80,(10,10),RLSE),                                         
+//             DCB=(LRECL=80,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J10B),                                
+//             DISP=SHR                                                         
+//SORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*#####################################################################        
+//*###  SORT INPUT LERG6 FILE BY SWITCH                              ###        
+//*#####################################################################        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S025  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S025     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD025   DD  DSN=DC08&RMTHOST..PFJ10.LERG6.SRTD,                              
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S030  SORT MONTHLY LERG FILE                                                
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S030      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=MP30.XFALERG.PS.LERG6(0),                                    
+//             DISP=SHR                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ10.LERG6.SRTD,                              
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(170,(100,100),RLSE),                                      
+//             DCB=(LRECL=170,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J10F),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*#####################################################################        
+//*###  SORT INPUT LERG7 FILE BY SWITCH                              ###        
+//*#####################################################################        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S035  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S035     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD035   DD  DSN=DC08&RMTHOST..PFJ10.LERG7.SRTD,                              
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S040  SORT MONTHLY LERG FILE                                                
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S040      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=MP30.XFALERG.PS.LERG7(0),                                    
+//             DISP=SHR                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ10.LERG7.SRTD,                              
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(312,(100,100),RLSE),                                      
+//             DCB=(LRECL=312,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J10G),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*#####################################################################        
+//*###  COMBINE LERG6 / LERG7 FILES                                  ###        
+//*#####################################################################        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S049  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S049     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD049   DD  DSN=DC08&RMTHOST..PFJ10.CLRG1,                                   
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S050  EXECUTE PROGRAM DC08J12                                               
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S050     EXEC PGM=DC08J12,COND=(0,NE)                                         
+//STEPLIB  DD  DSN=D000.&LTL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//         DD  DSN=D000.&LPL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//* ================ SRTD LERG6 FILE ============================               
+//INFILE1  DD  DSN=DC08&RMTHOST..PFJ10.LERG6.SRTD,                              
+//             DISP=SHR                                                         
+//* ================= SRTD LERG7 FILE ===========================               
+//INFILE2  DD  DSN=DC08&RMTHOST..PFJ10.LERG7.SRTD,                              
+//             DISP=SHR                                                         
+//* ================= COMBINE LERG FILE ===========================             
+//OUTFILE1 DD  DSN=DC08&RMTHOST..PFJ10.CLRG1,                                   
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(92,(300,100),RLSE),                                       
+//             AVGREC=K,                                                        
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=92,BLKSIZE=0)                       
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSPUNCH DD  SYSOUT=&MSG                                                      
+//SYSTSIN  DD  DUMMY                                                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSDBOUT DD  SYSOUT=&MSG                                                      
+//SYSABOUT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//*#####################################################################        
+//*###  SORT INPUT CEO FILE BY SWITCH                                ###        
+//*#####################################################################        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S051  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S051     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD051   DD  DSN=DC08&RMTHOST..PFJ10.CEO.SRTD,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S052  SORT CEO FILE                                                         
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S052      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=MP05.PFA67.REGIONAL.CEOMST,                                  
+//             DISP=SHR                                                         
+//*                                                                             
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ10.CEO.SRTD,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(150,(100,100),RLSE),                                      
+//             DCB=(LRECL=150,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J103),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S053  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S053     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD053   DD  DSN=DC08&RMTHOST..PFJ10.COMBLERG,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*#####################################################################        
+//*###  ADD LERG DATA TO CEO DATA                                    ###        
+//*#####################################################################        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S054  EXECUTE PROGRAM DC08J13                                               
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S054     EXEC PGM=DC08J13,COND=(0,NE)                                         
+//STEPLIB  DD  DSN=D000.&LTL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//         DD  DSN=D000.&LPL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//* ================ SRTD CEO FILE   ============================               
+//INFILE1  DD  DSN=DC08&RMTHOST..PFJ10.CEO.SRTD,                                
+//             DISP=SHR                                                         
+//* ================= SRTD CLRG1 FILE ===========================               
+//INFILE2  DD  DSN=DC08&RMTHOST..PFJ10.CLRG1,                                   
+//             DISP=SHR                                                         
+//* ================= COMBINE LERG FILE =========================               
+//OUTFILE1 DD  DSN=DC08&RMTHOST..PFJ10.COMBLERG,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(92,(300,100),RLSE),                                       
+//             AVGREC=K,                                                        
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=92,BLKSIZE=0)                       
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSPUNCH DD  SYSOUT=&MSG                                                      
+//SYSTSIN  DD  DUMMY                                                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSDBOUT DD  SYSOUT=&MSG                                                      
+//SYSABOUT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//*#####################################################################        
+//*###  SORT COMBINED LERG/CEO FILE BY NPA NXX (LSO)                 ###        
+//*#####################################################################        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S055  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S055     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD055   DD  DSN=DC08&RMTHOST..PFJ10.LERGLSO.SRTD,                            
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S060  SORT LERG FILE BY NPA NXX                                             
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S060      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFJ10.COMBLERG,                                
+//             DISP=SHR                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ10.LERGLSO.SRTD,                            
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(92,(100,100),RLSE),                                       
+//             DCB=(LRECL=92,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J10J),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*#####################################################################        
+//*###  SORT COMBINED LERG/CEO FILE BY CLLI                          ###        
+//*#####################################################################        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S065  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S065     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD065   DD  DSN=DC08&RMTHOST..PFJ10.LERGCITY.SRTD,                           
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S070  SORT LERG FILE BY NPA NXX                                             
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S070      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFJ10.COMBLERG,                                
+//             DISP=SHR                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ10.LERGCITY.SRTD,                           
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(92,(100,100),RLSE),                                       
+//             DCB=(LRECL=92,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J10K),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*#####################################################################        
+//*###  SORT COMBINED LERG/CEO FILE BY LATA                          ###        
+//*#####################################################################        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S075  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S075     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD075   DD  DSN=DC08&RMTHOST..PFJ10.LERGLATA.SRTD,                           
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S080  SORT LERG FILE BY LATA                                                
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S080      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFJ10.COMBLERG,                                
+//             DISP=SHR                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ10.LERGLATA.SRTD,                           
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(92,(100,100),RLSE),                                       
+//             DCB=(LRECL=92,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J10L),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*#####################################################################        
+//*###  EXPORT FLEX USOCS FROM TERADATA TABLE                        ###        
+//*#####################################################################        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S0810  DELETE PREVIOUS                                                      
+//*---------------------------------------------------------------------        
+//STEP21A  EXEC PGM=IEBGENER                                                    
+//SYSPRINT DD SYSOUT=*                                                          
+//SYSUT1   DD DSN=DC08&RMTHOST..PFJ10.FLEXUSOC,DISP=SHR                         
+//SYSUT2   DD DSN=&&TEMP,                                                       
+//         DISP=(,PASS),                                                        
+//         UNIT=SYSDA,                                                          
+//         SPACE=(80,(100,100),RLSE),                                           
+//         DCB=(LRECL=80,BLKSIZE=0,RECFM=FB,DSORG=PS),                          
+//         AVGREC=K                                                             
+//*                                                                             
+//S0810    EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD0810  DD  DSN=DC08&RMTHOST..PFJ10.FLEXUSOC,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//STEP24A  EXEC PGM=IEBGENER                                                    
+//SYSPRINT DD SYSOUT=*                                                          
+//SYSUT1   DD DSN=&&TEMP,DISP=SHR                                               
+//SYSUT2   DD DSN=DC08&RMTHOST..PFJ10.FLEXUSOC,                                 
+//           DISP=(NEW,CATLG,DELETE)                                            
+//SYSIN    DD DUMMY                                                             
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S0811  EXPORT FLEX_USOC DATA FROM ICD VICSMABS                              
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S0811    EXEC PGM=XPORT,COND=(0,NE)                                          
+//*STEPLIB  DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                      
+//*             DISP=SHR                                                        
+//*         DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                       
+//*             DISP=SHR                                                        
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//*SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J10X),                               
+//*             DISP=SHR                                                        
+//* DATA1    DD  DSN=DC08&RMTHOST..PFJ10.FLEXUSOC,                              
+//*             DISP=(NEW,CATLG,DELETE),                                        
+//*             UNIT=SYSDA,                                                     
+//*             SPACE=(80,(100,100),RLSE),                                      
+//*             DCB=(LRECL=80,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//*             AVGREC=K                                                        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S0815  DELETE PREVIOUS FILES                                                
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S0815    EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD081   DD  DSN=DC08&RMTHOST..PFJ10.FLEXUSOC.SRTD,                           
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S082  SORT FLEXUSOC FILE                                                    
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S082      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFJ10.FLEXUSOC,                                
+//             DISP=SHR                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ10.FLEXUSOC.SRTD,                           
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(80,(10,10),RLSE),                                         
+//             DCB=(LRECL=80,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.LP.PARMLIB(DC08J101),                                   
+//             DISP=SHR                                                         
+//SORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*#####################################################################        
+//*###  EXPORT FLEX MSA DATA FROM TERADATA TABLE                     ###        
+//*#####################################################################        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S0830  DELETE PREVIOUS                                                      
+//*---------------------------------------------------------------------        
+//STEP21A  EXEC PGM=IEBGENER                                                    
+//SYSPRINT DD SYSOUT=*                                                          
+//SYSUT1   DD DSN=DC08&RMTHOST..PFJ10.MSA,DISP=SHR                              
+//SYSUT2   DD DSN=&&TEMP,                                                       
+//         DISP=(,PASS),                                                        
+//         UNIT=SYSDA,                                                          
+//         SPACE=(80,(100,100),RLSE),                                           
+//         DCB=(LRECL=80,BLKSIZE=0,RECFM=FB,DSORG=PS),                          
+//         AVGREC=K                                                             
+//*                                                                             
+//S0830    EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD0830  DD  DSN=DC08&RMTHOST..PFJ10.MSA,                                     
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//STEP24A  EXEC PGM=IEBGENER                                                    
+//SYSPRINT DD SYSOUT=*                                                          
+//SYSUT1   DD DSN=&&TEMP,DISP=SHR                                               
+//SYSUT2   DD DSN=DC08&RMTHOST..PFJ10.MSA,                                      
+//           DISP=(NEW,CATLG,DELETE)                                            
+//SYSIN    DD DUMMY                                                             
+//*                                                                             
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S0831  EXPORT FLEX_MSA DATA FROM ICD VICSMABS                               
+//*---------------------------------------------------------------------        
+//*                                                                             
+//*S0831    EXEC PGM=XPORT,COND=(0,NE)                                          
+//*STEPLIB  DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                      
+//*            DISP=SHR                                                         
+//*        DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//*            DISP=SHR                                                         
+//*SYSPRINT DD  SYSOUT=&MSG                                                     
+//*SYSTERM  DD  SYSOUT=&MSG                                                     
+//*SYSOUT   DD  SYSOUT=&MSG                                                     
+//*SYSABEND DD  SYSOUT=&DUMP                                                    
+//*                                                                             
+//*SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J10Y),                               
+//*            DISP=SHR                                                         
+//*DATA1    DD  DSN=DC08&RMTHOST..PFJ10.MSA,                                    
+//*             DISP=(NEW,CATLG,DELETE),                                        
+//*            UNIT=SYSDA,                                                      
+//*            SPACE=(80,(100,100),RLSE),                                       
+//*            DCB=(LRECL=80,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//*            AVGREC=K                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S0835  DELETE PREVIOUS FILES                                                
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S0835    EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD0835  DD  DSN=DC08&RMTHOST..PFJ10.MSA.SRTD,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S084  SORT MSA FILE                                                         
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S084      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFJ10.MSA,                                     
+//             DISP=SHR                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ10.MSA.SRTD,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(80,(10,10),RLSE),                                         
+//             DCB=(LRECL=80,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J102),                                
+//             DISP=SHR                                                         
+//SORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*#####################################################################        
+//*###  CREATE FILES FROM CSR DATA                                   ###        
+//*#####################################################################        
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S085  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S085     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD085B  DD  DSN=DC08&RMTHOST..PFJ10.USOCFILE,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//OLD085C  DD  DSN=DC08&RMTHOST..PFJ10.GEOFILE,                                 
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//OLD085E  DD  DSN=DC08&RMTHOST..PFJ10.AGEOFILE,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//OLD085F  DD  DSN=DC08&RMTHOST..PFJ10.ZGEOFILE,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//OLD085G  DD  DSN=DC08&RMTHOST..PFJ10.TSCFILE,                                 
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//OLD085H  DD  DSN=DC08&RMTHOST..PFJ10.ERRFILE,                                 
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//OLD085I  DD  DSN=DC08&RMTHOST..PFJ10.CIRCACAD,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S090  EXECUTE PROGRAM DC08J10                                               
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S090     EXEC PGM=DC08J10,REGION=40K,COND=(0,NE)                              
+//STEPLIB  DD  DSN=D000.&LTL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//         DD  DSN=D000.&LPL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//* ================ SORTED MONTHLY CABS CSR FILE =================             
+//INFILE1  DD  DSN=DC08&RMTHOST..PFJ08.CABSCSR.WKLY(0),                         
+//             DISP=SHR                                                         
+//* ================ SORTED LOCAL CHANNEL FILE ====================             
+//INFILE2  DD  DSN=DC08&RMTHOST..PFJ10.LCHAN.SRTD,                              
+//             DISP=SHR                                                         
+//* ==================== SORTED LERG FILE (LSO) ===================             
+//INFILE3  DD  DSN=DC08&RMTHOST..PFJ10.LERGLSO.SRTD,                            
+//             DISP=SHR                                                         
+//* ==================== SORTED LERG FILE (CITY) ==================             
+//INFILE4  DD  DSN=DC08&RMTHOST..PFJ10.LERGCITY.SRTD,                           
+//             DISP=SHR                                                         
+//* ==================== SORTED LERG FILE (LATA) ==================             
+//INFILE5  DD  DSN=DC08&RMTHOST..PFJ10.LERGLATA.SRTD,                           
+//             DISP=SHR                                                         
+//* ==================== SORTED DUAL USOC FILE ====================             
+//INFILE6  DD  DSN=DC08&RMTHOST..PFJ09.DUALUSOC,                                
+//             DISP=SHR                                                         
+//* ==================== SORTED FLEXUSOC FILE =====================             
+//INFILE7  DD  DSN=DC08&RMTHOST..PFJ10.FLEXUSOC.SRTD,                           
+//             DISP=SHR                                                         
+//* =====================  SORTED MSA FILE ========================             
+//INFILE8  DD  DSN=DC08&RMTHOST..PFJ10.MSA.SRTD,                                
+//             DISP=SHR                                                         
+//* =====================  SORTED CIRCD FILE ======================             
+//INFILE9  DD  DSN=DC08&RMTHOST..PFJ10.CIRCD.SRTD,                              
+//             DISP=SHR                                                         
+//* ================ CIRCUIT ACADC FILE ===========================             
+//OUTFILE1 DD  DSN=DC08&RMTHOST..PFJ10.CIRCACAD,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(1400,(300,100),RLSE),                                     
+//             AVGREC=K,                                                        
+//             DCB=(RECFM=FB,LRECL=1400,BLKSIZE=0,DSORG=PS)                     
+//* =================== USOC ACADC LOAD FILE ======================             
+//OUTFILE2 DD  DSN=DC08&RMTHOST..PFJ10.USOCFILE,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(350,(300,100),RLSE),                                      
+//             AVGREC=K,                                                        
+//             DCB=(RECFM=FB,LRECL=350,BLKSIZE=0,DSORG=PS)                      
+//* =================== GEO ACADC LOAD FILE ======================              
+//OUTFILE3 DD  DSN=DC08&RMTHOST..PFJ10.GEOFILE,                                 
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(84,(300,100),RLSE),                                       
+//             AVGREC=K,                                                        
+//             DCB=(RECFM=FB,LRECL=84,BLKSIZE=0,DSORG=PS)                       
+//* ================== AGEO ACADC LOAD FILE ======================              
+//OUTFILE5 DD  DSN=DC08&RMTHOST..PFJ10.AGEOFILE,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(94,(300,100),RLSE),                                       
+//             AVGREC=K,                                                        
+//             DCB=(RECFM=FB,LRECL=94,BLKSIZE=0,DSORG=PS)                       
+//* ================== ZGEO ACADC LOAD FILE ======================              
+//OUTFILE6 DD  DSN=DC08&RMTHOST..PFJ10.ZGEOFILE,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(94,(300,100),RLSE),                                       
+//             AVGREC=K,                                                        
+//             DCB=(RECFM=FB,LRECL=94,BLKSIZE=0,DSORG=PS)                       
+//* ================== TSC ACADC LOAD FILE =======================              
+//OUTFILE7 DD  DSN=DC08&RMTHOST..PFJ10.TSCFILE,                                 
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(78,(300,100),RLSE),                                       
+//             AVGREC=K,                                                        
+//             DCB=(RECFM=FB,LRECL=78,BLKSIZE=0,DSORG=PS)                       
+//* ================== CABS DATA ERROR FILE ======================              
+//OUTFILE8 DD  DSN=DC08&RMTHOST..PFJ10.ERRFILE,                                 
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(130,(300,100),RLSE),                                      
+//             AVGREC=K,                                                        
+//             DCB=(RECFM=FB,LRECL=130,BLKSIZE=0,DSORG=PS)                      
+//* ================== REJECTED DUAL USOC FILE ===================              
+//OUTFILE9 DD  DSN=DC08&RMTHOST..PFJ10.USOCERR(+1),                             
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(350,(300,100),RLSE),                                      
+//             AVGREC=K,                                                        
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=350,BLKSIZE=0)                      
+//* ================== BILL NAME ADDRESS FILE ====================              
+//OUTFLE10 DD  DSN=DC08&RMTHOST..PFJ10.BNAFILE(+1),                             
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(208,(300,100),RLSE),                                      
+//             AVGREC=K,                                                        
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=208,BLKSIZE=0)                      
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSPUNCH DD  SYSOUT=&MSG                                                      
+//SYSTSIN  DD  DUMMY                                                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSDBOUT DD  SYSOUT=&MSG                                                      
+//SYSABOUT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S095  COPY 1400 BYTE CIRCACAD INTO 1200 BYTE CIRCFILE                       
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S095      EXEC PGM=IEBGENER,COND=(0,NE)                                       
+//SYSIN    DD  DUMMY                                                            
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//*                                                                             
+//SYSUT1   DD  DSN=DC08&RMTHOST..PFJ10.CIRCACAD,                                
+//             DISP=SHR                                                         
+//SYSUT2   DD  DSN=DC08&RMTHOST..PFJ10.CIRCFILE(+1),                            
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(1200,(300,100),RLSE),                                     
+//             AVGREC=K,                                                        
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=1200,BLKSIZE=0)                     
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S100  SORT AGEOFILE TO ELIMINATE DUPES                                      
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S100      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFJ10.AGEOFILE,                                
+//             DISP=SHR                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ10.AGEOSRTD(+1),                            
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(94,(100,100),RLSE),                                       
+//             DCB=(SYS2.GDG,LRECL=94,BLKSIZE=0,RECFM=FB,DSORG=PS),             
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J10D),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S110  SORT ZGEOFILE TO ELIMINATE DUPES                                      
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S110      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFJ10.ZGEOFILE,                                
+//             DISP=SHR                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ10.ZGEOSRTD(+1),                            
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(94,(100,100),RLSE),                                       
+//             DCB=(SYS2.GDG,LRECL=94,BLKSIZE=0,RECFM=FB,DSORG=PS),             
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J10D),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S130  SORT GEOFILE TO ELIMINATE DUPES                                       
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S130      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFJ10.GEOFILE,                                 
+//             DISP=SHR                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ10.GEOSRTD(+1),                             
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(84,(100,100),RLSE),                                       
+//             DCB=(SYS2.GDG,LRECL=84,BLKSIZE=0,RECFM=FB,DSORG=PS),             
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J10M),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S136  DELETE PREVIOUS FILE                                                  
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S136     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD136   DD  DSN=DC08&RMTHOST..PFJ10.USOCFLE2,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S137  SORT USOCFILE TO MATCH TO RATE ZONE FILE                              
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S137      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFJ10.USOCFILE,                                
+//             DISP=SHR                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ10.USOCFLE2,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(350,(300,100),RLSE),                                      
+//             DCB=(LRECL=350,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J10P),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S138  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S138     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD138   DD  DSN=DC08&RMTHOST..PFJ10.USOCFLE3,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S139  EXECUTE PROGRAM DC08J105 (ASSIGN RATE ZONE VALUES TO USOCFILE)        
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S139     EXEC PGM=DC08J105,REGION=40K,COND=(0,NE)                             
+//STEPLIB  DD  DSN=D000.&LTL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//         DD  DSN=D000.&LPL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//*                                                                             
+//INFILE1  DD  DSN=DC08&RMTHOST..PFJ10.USOCFLE2,                                
+//             DISP=SHR                                                         
+//*                                                                             
+//INFILE2  DD  DSN=DC08&RMTHOST..PFK31.RATEZONE.WKLY(0),                        
+//             DISP=SHR                                                         
+//*                                                                             
+//OUTFILE  DD  DSN=DC08&RMTHOST..PFJ10.USOCFLE3,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(350,(300,100),RLSE),                                      
+//             AVGREC=K,                                                        
+//             DCB=(RECFM=FB,LRECL=350,BLKSIZE=0,DSORG=PS)                      
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSPUNCH DD  SYSOUT=&MSG                                                      
+//SYSTSIN  DD  DUMMY                                                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSDBOUT DD  SYSOUT=&MSG                                                      
+//SYSABOUT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S140  DELETE PREVIOUS FILE                                                  
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S140     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD140   DD  DSN=DC08&RMTHOST..PFJ10.PRODCODE,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S141  SORT CABSUPDT FILE BY BAN, USOC, CLASS OF SERVICE                     
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S141      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFK15.CABSUPDT(0),                             
+//             DISP=SHR                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ10.PRODCODE,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(84,(300,100),RLSE),                                       
+//             DCB=(LRECL=84,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08K16D),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S142  DELETE PREVIOUS FILE                                                  
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S142     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD142   DD  DSN=DC08&RMTHOST..PFJ10.USOCFLE4,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S143  SORT USOCFILE TO MATCH TO PRODUCT CODE FILE                           
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S143      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFJ10.USOCFLE3,                                
+//             DISP=SHR                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ10.USOCFLE4,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(350,(300,100),RLSE),                                      
+//             DCB=(LRECL=350,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J10Z),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S144  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S144     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLDUSOC  DD  DSN=DC08&RMTHOST..PFJ10.USOCFLE5,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S145  EXECUTE PROGRAM DC08J106 (ASSIGN PROD CODE VALUES TO USOCFILE)        
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S145     EXEC PGM=DC08J106,REGION=40K,COND=(0,NE)                             
+//STEPLIB  DD  DSN=D000.&LTL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//         DD  DSN=D000.&LPL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//*                                                                             
+//INFILE1  DD  DSN=DC08&RMTHOST..PFJ10.PRODCODE,                                
+//             DISP=SHR                                                         
+//*                                                                             
+//INFILE2  DD  DSN=DC08&RMTHOST..PFJ10.USOCFLE4,                                
+//             DISP=SHR                                                         
+//*                                                                             
+//OUTFILE  DD  DSN=DC08&RMTHOST..PFJ10.USOCFLE5,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(350,(300,100),RLSE),                                      
+//             DCB=(LRECL=350,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//             AVGREC=K                                                         
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSPUNCH DD  SYSOUT=&MSG                                                      
+//SYSTSIN  DD  DUMMY                                                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSDBOUT DD  SYSOUT=&MSG                                                      
+//SYSABOUT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//*---------------------------------------------------------------------        
+//*  DELETE PREVIOUS FILE (WR-03352)                                            
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S146     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD136   DD  DSN=DC08&RMTHOST..PFJ10.USOCFLE6,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//*  SORT USOCFILE TO MATCH SORT IN ACCOUNT CODE FILE FROM DC08K31              
+//*  THAT ORIGINATED FROM CABS MRC FILE.                                        
+//*  (WR-03352)                                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S147      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFJ10.USOCFLE5,                                
+//             DISP=SHR                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ10.USOCFLE6,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(350,(300,100),RLSE),                                      
+//             DCB=(LRECL=350,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J108),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//*       DELETE PREVIOUS FILES  (WR-03352)                                     
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S148     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLDUSOC  DD  DSN=DC08&RMTHOST..PFJ10.USOCFLE7,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* ASSIGN ACCOUNT CODE TO USOCFILE                                             
+//* BASED ON ACCOUNT CODES FROM CABS MRC DATA FROM DC08K31.                     
+//* THE DATA IN THIS FILE IS ALSO IN REAP.CABS.MQ5552TB                         
+//* (MATCH ON BD, BAN10, CIRCUIT, CIRC LOC, BCS, USOC) (WR-03352)               
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S149     EXEC PGM=DC08J107,REGION=40K,COND=(0,NE)                             
+//STEPLIB  DD  DSN=D000.&LTL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//         DD  DSN=D000.&LPL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//*                                                                             
+//INFILE1  DD  DSN=DC08&RMTHOST..PFJ10.USOCFLE6,                                
+//             DISP=SHR                                                         
+//*                                                                             
+//INFILE2  DD  DSN=DC08&RMTHOST..PFK31.ACCTCODE.MRCWKLY(0),                     
+//             DISP=SHR                                                         
+//*                                                                             
+//OUTFILE  DD  DSN=DC08&RMTHOST..PFJ10.USOCFLE7,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(350,(300,100),RLSE),                                      
+//             AVGREC=K,                                                        
+//             DCB=(RECFM=FB,LRECL=350,BLKSIZE=0,DSORG=PS)                      
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSPUNCH DD  SYSOUT=&MSG                                                      
+//SYSTSIN  DD  DUMMY                                                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSDBOUT DD  SYSOUT=&MSG                                                      
+//SYSABOUT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* DELETE PREVIOUS FILE                                                        
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S150     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//DELUSAC  DD  DSN=DC08&RMTHOST..PFJ10.USOCACAD,                                
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*---------------------------------------------------------------------        
+//*   SORT USOCFILE TO COMBINE DUPES (ADD QUANTITY AND REVENUE)                 
+//*    2006/12 CDS - CHANGED OUT FILE TO USOCACAD. THIS FILE IS USED            
+//*    DURING LOAD OF ACAD C TABLES VIA DC08K19.                                
+//*    (THE NEXT STEP CREATES THE FILE THAT IS READ BY CABS/MABS, IT            
+//*    IS DIFFERENT CAUSE CABS USES A DIFFERENT FILE LAYOUT)                    
+//*    (WR-03352 - CHANGED FILE TO DC08J107 OUTPUT FILE)                        
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S151     EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                             
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFJ10.USOCFLE7,                                
+//             DISP=SHR                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ10.USOCACAD,                                
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(350,(300,100),RLSE),                                      
+//             DCB=(LRECL=350,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J10C),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* 12/2006 CDS WR-03018 - CHANGE ALL THE FP-DISC OF 'L' TO 'N'                 
+//* IN THE USOC FILE TO CREATE THE USOC FILE THAT IS USED BY MABS.              
+//* THE WS07 SYSIN CARD READS AS FOLLOWS:                                       
+//* (IN COL 215 FOR 2 BYTES, IF CHAR = L THEN CHANGE TO N. THE                  
+//*  'K' IN THE LAST CONTROL CARD INDICATES THAT ALL RECORDS SHOULD             
+//*  BE WRITTEN TO THE OUTFILE).                                                
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S152     EXEC PGM=WS070000,REGION=40M,COND=(0,NE)                             
+//STEPLIB  DD  DSN=D000.&LTL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//         DD  DSN=D000.&LPL..LOADLIB,                                          
+//             DISP=SHR                                                         
+//*                                                                             
+//INFILE   DD  DSN=DC08&RMTHOST..PFJ10.USOCACAD,                                
+//             DISP=SHR                                                         
+//OUTFILE  DD  DSN=DC08&RMTHOST..PFJ10.USOCSRTD(+1),                            
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(350,(100,100),RLSE),                                      
+//             DCB=(SYS2.GDG,LRECL=350,BLKSIZE=0,RECFM=FB,DSORG=PS),            
+//             AVGREC=K                                                         
+//DELFILE  DD  DUMMY                                                            
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J107),                                
+//             DISP=SHR                                                         
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S155  SORT TSCFILE TO ELIMINATE DUPLICATES                                  
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S155      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFJ10.TSCFILE,                                 
+//             DISP=SHR                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ10.TSCSRTD(+1),                             
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(78,(100,100),RLSE),                                       
+//             DCB=(SYS2.GDG,LRECL=78,BLKSIZE=0,RECFM=FB,DSORG=PS),             
+//*            DCB=(LRECL=78,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J10I),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S160  SORT ERRFILE TO ELIMINATE DUPLICATES                                  
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S160      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFJ10.ERRFILE,                                 
+//             DISP=SHR                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ10.ERRSRTD(+1),                             
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(130,(100,100),RLSE),                                      
+//             DCB=(SYS2.GDG,LRECL=130,BLKSIZE=0,RECFM=FB,DSORG=PS),            
+//*           DCB=(LRECL=130,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J10N),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S165  DELETE PREVIOUS FILES                                                 
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S165     EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//OLD165   DD  DSN=DC08&RMTHOST..PFJ10.CABSRAO,                                 
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//*---------------------------------------------------------------------        
+//* S170  SORT AND SUM CABS RECORDS TO FILE OF BILL PERIOD AND RAO              
+//*---------------------------------------------------------------------        
+//*                                                                             
+//S170      EXEC PGM=SYNCSORT,REGION=40M,COND=(0,NE)                            
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSOUC   DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSUDUMP DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//SORTIN   DD  DSN=DC08&RMTHOST..PFJ08.CABSCSR.WKLY(0),                         
+//             DISP=SHR                                                         
+//SORTOUT  DD  DSN=DC08&RMTHOST..PFJ10.CABSRAO,                                 
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(11,(100,100),RLSE),                                       
+//             DCB=(LRECL=11,BLKSIZE=0,RECFM=FB,DSORG=PS),                      
+//             AVGREC=K                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J10W),                                
+//             DISP=SHR                                                         
+//$ORTPARM DD  DSN=D000.&LPL..PARMLIB(&PRMDYN),                                 
+//             DISP=SHR                                                         
+//**********************************************************************        
+//*        END OF PROC DC08J10                                                  
+//**********************************************************************        
+  

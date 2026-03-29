@@ -1,0 +1,464 @@
+                                                                        02/13/08
+                                                                        DC08J562
+                                                                           LV025
+000100 IDENTIFICATION DIVISION.                                                 
+000200 PROGRAM-ID.    DC08J562.                                                 
+000300 AUTHOR.  CARLA SIMPSON.                                                  
+000400 INSTALLATION.  ATT.                                                      
+000500 DATE-WRITTEN.  FEB 2008.                                                 
+000600 DATE-COMPILED.                                                           
+000700                                                                          
+000800********************* N O T I C E ****************************            
+000900**    NOT FOR DISCLOSURE OUTSIDE THE ATT COMPANIES          **            
+001000**************************************************************            
+001100**************************************************************            
+001200* THIS IS A GENERIC PROGRAM THAT SENDS REPORTS TO                         
+001201* EMAILS LISTED IN THE INPUT REPORT FILE.                                 
+001202* THIS PROGRAM CAN BE USED FOR ANY REPORT THAT NEEDS TO                   
+001203* BE EMAILED TO INDIVIDUAL USERS.                                         
+001204* THIS ELIMINATES THE NEED FOR HARD CODED REPORT                          
+001205* FIELDS (AS IN DC08J561 PGM) THAT REQUIRES A NEW PROGRAM FOR EACH        
+001206* REPORT.                                                                 
+001207* EACH RECORD OF THE INPUT FILE SHOULD CONTAIN AN EMAIL ADDRESS,          
+001208* THE REPORT SORTING FIELDS (RPT NUM, LINE TYPE AND LINE NUM)             
+001209* THEN THE DETAIL RECORD (INCLUDING HEADINGS).                            
+001210* THE FILE SHOULD BE SORTED BY EMAIL ADDRESS AND RPT SORTING FIELDS.      
+001211* THE FILE WAS CREATED BY POPULATING A TABLE OF REPORT LINES VIA          
+001212* BTEQ/SQL (IN PREVIOUS STEP) THEN EXPORTING THE TABLE TO A FILE          
+001213* IN SORTED ORDER.                                                        
+001214*                                                                         
+001215* THE SUBJECT AND 'FROM' ADDRESS FOR THE EMAIL RESIDES IN PARMS.          
+001430*                                                                         
+001500* INPUT:  DC08D.PFJ56.MAILRPT                                *            
+001510*         PARM CONTAINING THE 'FROM' EMAIL ADDRESS                        
+001520*         PARM CONTAINING THE EMAIL SUBJECT                               
+001600*                                                            *            
+001700* OUTPUT: DC08D.PFJ56.ADDROUT                                *            
+001800*         DC08D.PFJ56.RPTOUT                                 *            
+001900*                                                            *            
+002000* NOTE: THIS PROGRAM USES THE SUBROUTINE SN01ADA TO          *            
+002100*       DYNAMICALLY ALLOCATE AND DEALLOCATE THE ADDROUT      *            
+002200*       AND THE RPTOUT DATA SETS USED BY THE SUBROUTINE      *            
+002300*       SN07OM3 WHICH SENDS EACH EMAIL MESSAGE.              *            
+002400*       THESE TWO DATA SETS ARE NOT REFERENCED IN THE JCL    *            
+002500*       BUT MUST ALREADY EXIST ON THE MAINFRAME BEFORE THIS  *            
+002600*       PROGRAM IS EXECUTED. AT THE END OF PROGRAM EXECUTION *            
+002700*       THESE DATA SETS CONTAIN THE INFORMATION FROM THE     *            
+002800*       LAST EMAIL MESSAGE SENT.  DOCUMENTATION ON HOW TO    *            
+002900*       USE PROCEDURES SN01ADA AND SN07OM3 CAN BE FOUND ON   *            
+003000*       THE MVS PROGRAMMER SUPPORT WEBSITE:                  *            
+003100*  HTTP://TE.BST.BLS.COM/~MAINFRME/PGMRSUPT/STDFRAME.HTM     *            
+003200**************************************************************            
+003300*------------------------------------------------------------*            
+003400* CHANGES:                                                   *            
+003500*                                                            *            
+003600**************************************************************            
+003700 ENVIRONMENT DIVISION.                                                    
+003800 CONFIGURATION SECTION.                                                   
+003900 OBJECT-COMPUTER. IBM-370.                                                
+004000 INPUT-OUTPUT SECTION.                                                    
+004100 FILE-CONTROL.                                                            
+004200     SELECT I-EMAIL-RPT-FILE  ASSIGN TO RPTIN.                            
+004201     SELECT I-EMAIL-FROM-FILE ASSIGN TO EMAILFRM.                         
+004202     SELECT I-EMAIL-SUBJ-FILE ASSIGN TO EMAILSUB.                         
+004203                                                                          
+004210*----(THESE 2 FILES ARE DYNAMICALLY ALLOCATED IN PGM                      
+004220*--- BUT MUST ALREADY EXIST)                                              
+004300     SELECT O-ADDR-FILE  ASSIGN TO  ADDROUT.                              
+004400     SELECT O-RPTOUT-FILE ASSIGN TO RPTOUT.                               
+004500                                                                          
+004600 DATA DIVISION.                                                           
+004700 FILE SECTION.                                                            
+004800                                                                          
+004900***************                                                           
+005000* INPUT FILES *                                                           
+005001***************                                                           
+005002*--------------------                                                     
+005010* THIS FILE CONTAINS ALL THE LINES OF EACH REPORT INCLUDING HEADINGS      
+005020* AND SORTED BY EMAIL ADDRESS                                             
+005100*_________________                                                        
+005200                                                                          
+005300 FD  I-EMAIL-RPT-FILE                                                     
+005400     LABEL RECORDS ARE STANDARD                                           
+005500     RECORDING MODE IS F                                                  
+005600     DATA RECORD IS I-EMAIL-REC.                                          
+005700                                                                          
+005800 01  I-EMAIL-REC                 PIC X(220).                              
+005810                                                                          
+005811*--------------------                                                     
+005812* THIS FILE CONTAINS THE FROM ADDRESS TO USE WHEN SENDING THE EMAIL       
+005814*_________________                                                        
+005820 FD  I-EMAIL-FROM-FILE                                                    
+005830     LABEL RECORDS ARE STANDARD                                           
+005840     RECORDING MODE IS F                                                  
+005850     DATA RECORD IS I-EMAIL-FROM-REC.                                     
+005860                                                                          
+005870 01  I-EMAIL-FROM-REC            PIC X(80).                               
+005900                                                                          
+005920*--------------------                                                     
+005930* THIS FILE CONTAINS THE SUBJECT TO USE WHEN SENDING THE EMAIL            
+005940*_________________                                                        
+005950 FD  I-EMAIL-SUBJ-FILE                                                    
+005960     LABEL RECORDS ARE STANDARD                                           
+005970     RECORDING MODE IS F                                                  
+005980     DATA RECORD IS I-EMAIL-SUBJ-REC.                                     
+005990                                                                          
+005991 01  I-EMAIL-SUBJ-REC            PIC X(80).                               
+005992                                                                          
+006000****************                                                          
+006100* OUTPUT FILES *                                                          
+006200****************                                                          
+006300                                                                          
+006310*--CONTAINS EMAIL ADDRESS TO BE USED BY SN07OM3 SUBROUTINE                
+006400 FD  O-ADDR-FILE                                                          
+006500     RECORDING MODE IS F                                                  
+006600     LABEL RECORDS ARE STANDARD                                           
+006700     BLOCK CONTAINS 0 RECORDS                                             
+006800     DATA RECORD IS O-ADDR-REC.                                           
+006900                                                                          
+007000 01  O-ADDR-REC                  PIC X(80).                               
+007100                                                                          
+007110*------ CONTAINS THE REPORT THAT WILL BE EMAILED                          
+007200 FD  O-RPTOUT-FILE                                                        
+007300     RECORDING MODE IS F                                                  
+007400     LABEL RECORDS ARE STANDARD                                           
+007500     BLOCK CONTAINS 0 RECORDS                                             
+007600     DATA RECORD IS O-RPTOUT-REC.                                         
+007700                                                                          
+007800 01  O-RPTOUT-REC                PIC X(170).                              
+007900                                                                          
+008000 EJECT                                                                    
+008100 WORKING-STORAGE SECTION.                                                 
+008200                                                                          
+008300 01  FILLER                              PIC X(27) VALUE                  
+008400            'WORKING STORAGE STARTS HERE'.                                
+008410                                                                          
+008420**************************************************************            
+008430***              INPUT RECORD                              ***            
+008440**************************************************************            
+008450 01  EMAIL-REC-IN.                                                        
+008460     05  IN-EMAIL-ADDRESS             PIC X(45).                          
+008470     05  IN-EMAIL-RPT-NUM             PIC 9(3).                           
+008480     05  IN-EMAIL-RPT-LINE-NUM        PIC 9(3).                           
+008490     05  IN-EMAIL-RPT-LINE-TYPE       PIC X(8).                           
+008491     05  IN-EMAIL-RPT-LINE            PIC X(161).                         
+008492                                                                          
+008493 01  EMAIL-FROM-REC-IN.                                                   
+008494     05  IN-EMAIL-FROM-ADDR           PIC X(25).                          
+008495     05  FILLER                       PIC X(55).                          
+008496                                                                          
+008497 01  EMAIL-SUBJ-REC-IN.                                                   
+008498     05  IN-EMAIL-SUBJECT             PIC X(27).                          
+008499     05  FILLER                       PIC X(55).                          
+008500**************************************************************            
+008501***             OUTPUT RECORDS                             ***            
+008502**************************************************************            
+008503                                                                          
+008504 01  OUT-EMAIL-ADDR-REC.                                                  
+008505     05  OUT-EMAIL-ADDRESS       PIC X(45).                               
+008506     05  FILLER                  PIC X(35) VALUE SPACES.                  
+008507                                                                          
+008510                                                                          
+008600**************************************************************            
+008700***                   INDICATORS                           ***            
+008800**************************************************************            
+008900 01  WS010-EMAIL-EOF-IND                 PIC X(1)  VALUE 'N'.             
+009000     88  WS010-EMAIL-EOF                           VALUE 'Y'.             
+009100                                                                          
+009200**************************************************************            
+009300***                    STORAGE AREAS                       ***            
+009400**************************************************************            
+009900 01  WS030-PREV-EMAIL-ADDRESS     PIC X(45).                              
+010000                                                                          
+010100 01  WS030-STAT-DATE                  PIC 9(9).                           
+010200                                                                          
+010300**************************************************************            
+010400***              EMAIL PARM AREA                           ***            
+010500**************************************************************            
+010600 01  SN07OM3               PIC X(8)  VALUE 'SN07OM3'.                     
+010700                                                                          
+010800 01  SN07OM3-PARM-AREA.                                                   
+010900     05  PARM-LENGTH                  PIC 9(4) COMP.                      
+011000     05  OM3-PARMS.                                                       
+011100         10 ADDR-PARM                 PIC X(16)                           
+011200            VALUE 'CUID=DD:ADDROUT'.                                      
+011300         10 FILLER                    PIC X(1)                            
+011400            VALUE ','.                                                    
+011500         10 FILLER                    PIC X(4)                            
+011600            VALUE 'DSN='.                                                 
+011700         10 DSN-PARM                  PIC X(20)                           
+011800            VALUE 'DC08D.PFJ56.RPTOUT'.                                   
+011900         10 FILLER                    PIC X(1)                            
+012000            VALUE ','.                                                    
+012100         10 FILLER                    PIC X(8)                            
+012200            VALUE 'SUBJECT='.                                             
+012300         10 SUBJ-PARM                 PIC X(27)                           
+012400            VALUE SPACES.                                                 
+012500         10 FILLER                    PIC X(1)                            
+012600            VALUE ','.                                                    
+012610         10 FILLER                    PIC X(5)                            
+012620            VALUE 'FROM='.                                                
+012700         10 FROM-PARM                 PIC X(25).                          
+012900                                                                          
+013000 01  EMAIL-SUBJECT.                                                       
+013100     05  FILLER                       PIC X(27)                           
+013200         VALUE 'ACAD-CNUM STATUS'.                                        
+013300                                                                          
+014400                                                                          
+014500**************************************************************            
+014600***       DYNAMIC FILE ALLOCATION AREA                     ***            
+014700**************************************************************            
+014800 01  PROGRAM-HOLD-AREAS.                                                  
+014900     05  ADDROUT-DD        PIC X(8)  VALUE 'ADDROUT'.                     
+015000     05  RPTOUT-DD         PIC X(8)  VALUE 'RPTOUT'.                      
+015100     05  DDNAME            PIC X(8)  VALUE SPACES.                        
+015200     05  DATASETNAME       PIC X(44) VALUE SPACES.                        
+015300                                                                          
+015400 01  ADDROUT-DSN.                                                         
+015500     05  FILLER            PIC X(44)                                      
+015600         VALUE 'DC08D.PFJ56.ADDROUT'.                                     
+015700                                                                          
+015800 01  RPTOUT-DSN.                                                          
+015900     05  FILLER            PIC X(44)                                      
+016000         VALUE 'DC08D.PFJ56.RPTOUT'.                                      
+016100                                                                          
+016200 01  SN01ADA               PIC X(8)  VALUE 'SN01ADA'.                     
+016300                                                                          
+016400 01  REQUEST-BLOCK.                                                       
+016500     COPY SN01ADA1.                                                       
+016600                                                                          
+016700 01  DSNAME-ALLOCATION-BLOCK.                                             
+016800     COPY SN01ADA2.                                                       
+016900                                                                          
+017000 01  DEALLOCATION-BLOCK.                                                  
+017100     COPY SN01ADA4.                                                       
+025800                                                                          
+025900**************************************************************            
+026000***                  PROCESSING DATA                       ***            
+026100**************************************************************            
+026200 01  SN01APD                    PIC X(8)  VALUE 'SN01APD '.               
+026300 01  SN01APD-AREA.                                                        
+026400     COPY SN01APD.                                                        
+026500                                                                          
+026600 EJECT                                                                    
+026700 PROCEDURE DIVISION.                                                      
+026800                                                                          
+026900******************************************************************        
+027000***                0000-MAIN-PROCESS                           ***        
+027100***                *****************                           ***        
+027200******************************************************************        
+027300 0000-MAIN-PROCESS.                                                       
+027400                                                                          
+027510     PERFORM 1000-OPEN-INFILES.                                           
+027511     PERFORM 1050-READ-FROM-ADDR-AND-SUBJ.                                
+027600                                                                          
+027610     PERFORM 1100-GET-EMAIL-REC.                                          
+027700     PERFORM 2000-PROCESS-EMAIL-FILE                                      
+027800         UNTIL WS010-EMAIL-EOF.                                           
+027900                                                                          
+028000     CLOSE I-EMAIL-RPT-FILE.                                              
+028010     CLOSE I-EMAIL-FROM-FILE.                                             
+028020     CLOSE I-EMAIL-SUBJ-FILE.                                             
+028100                                                                          
+028200     GOBACK.                                                              
+028400******************************************************************        
+028500***                1000-OPEN-INFILES                           ***        
+028600***                ********************                        ***        
+028700******************************************************************        
+028800 1000-OPEN-INFILES.                                                       
+028900                                                                          
+029000     OPEN INPUT  I-EMAIL-RPT-FILE.                                        
+029010     OPEN INPUT  I-EMAIL-FROM-FILE.                                       
+029020     OPEN INPUT  I-EMAIL-SUBJ-FILE.                                       
+029100                                                                          
+029200     CALL SN01APD USING SN01APD-AREA.                                     
+029300     MOVE PD-EXT-CALENDAR-DATE  TO  WS030-STAT-DATE.                      
+029910                                                                          
+029920******************************************************************        
+029930***  POPULATE THE FROM EMAIL ADDRESS FROM DATA IN PARM                    
+029940***  POPULATE THE EMAIL SUBJECT FROM DATA IN PARM                         
+029950***  (THESE VALUES WILL BE USED WHEN SENDING THE EMAILS)                  
+029960******************************************************************        
+029970 1050-READ-FROM-ADDR-AND-SUBJ.                                            
+029980                                                                          
+029990     READ I-EMAIL-FROM-FILE                                               
+029991        INTO EMAIL-FROM-REC-IN.                                           
+029992      DISPLAY 'FROM EMAIL ADDRESS = ' EMAIL-FROM-REC-IN.                  
+029993                                                                          
+029994     READ I-EMAIL-SUBJ-FILE                                               
+029995        INTO EMAIL-SUBJ-REC-IN.                                           
+029996      DISPLAY 'EMAIL SUBJECT = ' EMAIL-SUBJ-REC-IN.                       
+029997                                                                          
+029998      DISPLAY ' '.                                                        
+030000******************************************************************        
+030100***                1100-GET-EMAIL-REC                          ***        
+030200***                ******************                          ***        
+030300******************************************************************        
+030400 1100-GET-EMAIL-REC.                                                      
+030500                                                                          
+030600     READ I-EMAIL-RPT-FILE                                                
+030700        INTO EMAIL-REC-IN                                                 
+030800            AT END                                                        
+030900               MOVE 'Y' TO WS010-EMAIL-EOF-IND.                           
+031000                                                                          
+031500******************************************************************        
+031600***                2000-PROCESS-EMAIL-FILE                     ***        
+031610***  LOOP THROUGH INPUT FILE THAT HAS EMAIL ADDRESS AND                   
+031611***  REPORT LINES FOR EACH EMAIL.  THIS CODE RUNS EVERYTIME               
+031620***  A NEW EMAIL ADDRESS HAS BEEN READ. IT WILL REALLOCATE THE            
+031630***  OUTPUT FILE TO START A NEW REPORT FOR THE EMAIL ADDRESS.             
+031800******************************************************************        
+031900 2000-PROCESS-EMAIL-FILE.                                                 
+032000                                                                          
+032100     IF NOT WS010-EMAIL-EOF                                               
+032200         MOVE IN-EMAIL-ADDRESS TO WS030-PREV-EMAIL-ADDRESS                
+032300     END-IF.                                                              
+032400                                                                          
+032500     PERFORM 2100-ALLOC-OPEN-FILES.                                       
+032600                                                                          
+032700     PERFORM 2200-WRITE-EMAIL-ADDRESS.                                    
+032800                                                                          
+032810*---LOOP THRU REPORT RECORDS FOR CURRENT EMAIL ADDRESS                    
+032820*---WRITING THE REPORT LINES TO THE OUTPUT FILE                           
+032900     PERFORM 2300-WRITE-RPT-LINES                                         
+033000        UNTIL WS010-EMAIL-EOF OR                                          
+033100              (IN-EMAIL-ADDRESS NOT =                                     
+033200                           WS030-PREV-EMAIL-ADDRESS).                     
+033201                                                                          
+033202*--- THE OUTPUT FILES HAVE TO BE CLOSED TO SEND VIA EMAIL                 
+033203     CLOSE O-ADDR-FILE,                                                   
+033204           O-RPTOUT-FILE.                                                 
+033210                                                                          
+033300     PERFORM 2400-SEND-EMAIL-MSG.                                         
+033310                                                                          
+033320     MOVE ADDROUT-DD       TO DDNAME.                                     
+033330     PERFORM 2450-FREE-FILE.                                              
+033340                                                                          
+033350     MOVE RPTOUT-DD        TO DDNAME.                                     
+033360     PERFORM 2450-FREE-FILE.                                              
+033370                                                                          
+033400                                                                          
+033500******************************************************************        
+033600***                2100-ALLOC-OPEN-FILES                       ***        
+033700***                *********************                       ***        
+033800******************************************************************        
+033900 2100-ALLOC-OPEN-FILES.                                                   
+034000                                                                          
+034100     MOVE ADDROUT-DD       TO DDNAME.                                     
+034200     MOVE ADDROUT-DSN      TO DATASETNAME.                                
+034300     PERFORM 2150-ALLOCATE-FILE.                                          
+034400                                                                          
+034500     MOVE RPTOUT-DD        TO DDNAME.                                     
+034600     MOVE RPTOUT-DSN       TO DATASETNAME.                                
+034700     PERFORM 2150-ALLOCATE-FILE.                                          
+034800                                                                          
+034900     OPEN OUTPUT O-ADDR-FILE,                                             
+035000                 O-RPTOUT-FILE.                                           
+035100                                                                          
+035200******************************************************************        
+035300***                2150-ALLOCATE-FILE                          ***        
+035400***                ******************                          ***        
+035500******************************************************************        
+035600 2150-ALLOCATE-FILE.                                                      
+035700                                                                          
+035800* CLEAR THE REQUEST BLOCK AND SET THE RELEASE LEVEL                       
+035900     MOVE LOW-VALUES       TO REQUEST-BLOCK.                              
+036000     SET SRB-REL-CURRENT   TO TRUE.                                       
+036100* INDICATE THE DSNAME ALLOCATION FUNCTION                                 
+036200     SET SRB-VRBAL         TO TRUE.                                       
+036300                                                                          
+036400* CLEAR THE DSNAME ALLOCATION BLOCK AND SET THE RELEASE LEVEL             
+036500     MOVE LOW-VALUES       TO DSNAME-ALLOCATION-BLOCK.                    
+036600     SET SDA-2-REL-CURRENT TO TRUE.                                       
+036700* SET THE DDNAME                                                          
+036800     MOVE DDNAME           TO SDA-DDNAM.                                  
+036900* SPECIFY DISP=SHR                                                        
+037000     SET SDA-STATS-SHR     TO TRUE.                                       
+037100* SET THE DATA SET NAME                                                   
+037200     MOVE DATASETNAME      TO SDA-DSNAM.                                  
+037300                                                                          
+037400* ALLOCATE THE DATA SET                                                   
+037500     CALL SN01ADA USING REQUEST-BLOCK                                     
+037600                        DSNAME-ALLOCATION-BLOCK.                          
+037700                                                                          
+037800     IF RETURN-CODE NOT = ZERO                                            
+037900        DISPLAY 'BAD RC FROM ALLOCATE CALL - RC= ', RETURN-CODE           
+038000     END-IF.                                                              
+038100                                                                          
+038200******************************************************************        
+038300***                2200-WRITE-EMAIL-ADDRESS                    ***        
+038400***     UPDATE THE 'TO' EMAIL ADDRESS FILE EVERYTIME A NEW EMAIL          
+038410***     ADDRESS IN READ FROM INPUT FILE                        ***        
+038500******************************************************************        
+038600 2200-WRITE-EMAIL-ADDRESS.                                                
+038700                                                                          
+038800     MOVE IN-EMAIL-ADDRESS TO OUT-EMAIL-ADDRESS.                          
+038900                                                                          
+039000     WRITE O-ADDR-REC FROM OUT-EMAIL-ADDR-REC.                            
+039100                                                                          
+039200     DISPLAY OUT-EMAIL-ADDRESS.                                           
+040400                                                                          
+040500******************************************************************        
+040600***                2300-WRITE-RPT-LINES                        ***        
+040700***  (LOOP TO PROCESS INPUT RECORD UNTIL EMAIL ADDRESS CHANGES)           
+040800******************************************************************        
+040900 2300-WRITE-RPT-LINES.                                                    
+041600                                                                          
+041700     WRITE O-RPTOUT-REC FROM IN-EMAIL-RPT-LINE.                           
+041800     DISPLAY IN-EMAIL-RPT-LINE.                                           
+042000                                                                          
+042100     PERFORM 1100-GET-EMAIL-REC.                                          
+042200                                                                          
+042300******************************************************************        
+042400***                2400-SEND-EMAIL-MSG                         ***        
+042500***                *******************                         ***        
+042600******************************************************************        
+042700 2400-SEND-EMAIL-MSG.                                                     
+043100                                                                          
+043101*--- THE FROM ADDRESS AND SUBJECT WERE READ FROM PARMS---                 
+043110     MOVE IN-EMAIL-FROM-ADDR TO FROM-PARM.                                
+043200     MOVE IN-EMAIL-SUBJECT   TO  SUBJ-PARM.                               
+043300                                                                          
+043400     MOVE LENGTH OF OM3-PARMS TO PARM-LENGTH.                             
+043500     CALL SN07OM3 USING SN07OM3-PARM-AREA.                                
+043600     IF RETURN-CODE = ZERO                                                
+043700        DISPLAY 'EMAIL TO ', OUT-EMAIL-ADDRESS ' RC=' RETURN-CODE         
+043800     ELSE                                                                 
+043900        DISPLAY 'BAD RC FROM EMAIL CALL - RC= ', RETURN-CODE              
+044000        DISPLAY 'EMAIL NOT SENT TO ', OUT-EMAIL-ADDRESS                   
+044100     DISPLAY 'PARM AREA ' SN07OM3-PARM-AREA                               
+044200     END-IF.                                                              
+044210     DISPLAY '***********************************************'            
+044220     DISPLAY ' '                                                          
+044300                                                                          
+044400     MOVE ZERO TO RETURN-CODE.                                            
+045200******************************************************************        
+045300***                2450-FREE-FILE                              ***        
+045400***                **************                              ***        
+045500******************************************************************        
+045600 2450-FREE-FILE.                                                          
+045700                                                                          
+045800* CLEAR THE REQUEST BLOCK AND SET THE RELEASE LEVEL                       
+045900     MOVE LOW-VALUES       TO REQUEST-BLOCK.                              
+046000     SET SRB-REL-CURRENT   TO TRUE.                                       
+046100* INDICATE THE DEALLOCATION FUNCTION                                      
+046200     SET SRB-VRBUN         TO TRUE.                                       
+046300                                                                          
+046400* CLEAR THE DEALLOCATION BLOCK AND SET THE RELEASE LEVEL                  
+046500     MOVE LOW-VALUES       TO DEALLOCATION-BLOCK.                         
+046600     SET SUN-REL-CURRENT   TO TRUE.                                       
+046700* SET THE DDNAME                                                          
+046800     MOVE DDNAME           TO SUN-DDNAM.                                  
+046900                                                                          
+047000* DEALLOCATE THE DATA SET                                                 
+047100     CALL SN01ADA USING REQUEST-BLOCK                                     
+047200                        DEALLOCATION-BLOCK.                               
+047300                                                                          
+047400     IF RETURN-CODE NOT = ZERO                                            
+047500        DISPLAY 'BAD RC FROM DEALLOCATE CALL - RC= ', RETURN-CODE         
+047600     END-IF.                                                              
+047700                                                                          
+047800******************************************************************        
+047900***   END OF PROGRAM DC08J562                                  ***        
+048000******************************************************************        
+  

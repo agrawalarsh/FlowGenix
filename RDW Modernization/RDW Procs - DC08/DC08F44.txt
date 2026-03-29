@@ -1,0 +1,236 @@
+//********************************************************************          
+//*****        S T A R T   O F   P R O C   D C 0 8 F 4 4        ******          
+//********************************************************************          
+//****************    M O D I F I C A T I O N S    *******************          
+//********************************************************************          
+//* 08/28/98  BRIGHT   INCREASE LRECL FROM 95 TO 98 IN S010          *          
+//*                    REMOVE S070                                   *          
+//* 12/01/98  BRIGHT   INCLUDE STEPS TO LOAD TRANSFER PRICE TABLE    *          
+//* 05/31/99  BRIGHT   ACCESS MAREVS EXPORT FILE INSTEAD OF MAREVS   *          
+//*                     TERADATA TABLE (MAREVS MIGRATION TO ORACLE)  *          
+//* 07/31/99  BRIGHT   INCLUDE REVISIONS TO SUPPORT PRODUCT LEVEL    *          
+//*                     INDUSTRIAL REVENUE/COGS DATA                 *          
+//* 09/30/99  BRIGHT   REVISE PARMLIB MEMBER CALLED BY S100          *          
+//*                    ADD S110 AND S120                             *          
+//* 02/01/00  BRIGHT   REVISE PARMLIB MEMBER CALLED BY S100 AND S120 *          
+//*                    ADD S115 (FOR ROA ENHANCEMENTS)               *          
+//* 05/01/00  BRIGHT   REVISE PARMLIB MEMBER CALLED BY S100 AND S120 *          
+//*                    REMOVE S115 DUE TO SWA AGENCY FEE CHANGE      *          
+//*                    REVISE S010 FOR NEW INPUT DSN                 *          
+//* 01/16/02  LILLY    REWORK ENTIRE JOB TO LOAD NEW TRANSFER PRICE  *          
+//*                    DATA TO IFD TERADATA AND ORACLE.              *          
+//* 05/28/02  CARTER   MODIFIED STEPS 140 THROUGH 230 TO LOAD DATA   *          
+//*                    TO IFD ORACLE.                                *          
+//* 08/20/02  CARTER   REMOVED  STEPS 140 THROUGH 230 TO LOAD DATA   *          
+//*                    TO IFD ORACLE. ADDED STEP S000 TO CALL IFD    *          
+//*                    PROCEDURE UPDATE_CURRENT LOAD TO TRIGGER THE  *          
+//*                    STANDARD PRICE LOAD ORACLE PROCESS ON IFD     *          
+//* 10/25/02  CARTER   REMOVED STEP 000 TO PERFORM ORACLE LOAD TO IFD*          
+//*                    (WR-2011)                                     *          
+//********************************************************************          
+//DC08F44  PROC RMTHOST='D',             /* REMOTE HOST NODE        */          
+//             CLASSA='A',               /* SYSOUT PRINT CLASS      */          
+//             CLASSD='D,HOLD=YES',      /* DUMP PRINT CLASS        */          
+//             LPL=LP,                   /* TEST PARMLIB NODE       */          
+//             TNODE=,                   /* TEST NODE               */          
+//             SIWLIB=LP,                /* TERADATA LIBS           */          
+//             GDG0='0'                  /* GDG PARAMETER DEFAULT   */          
+//*                                                                  *          
+//********************************************************************          
+//* S010 : PROGRAM IEBGENER - COPY INPUT TO GDG                      *          
+//********************************************************************          
+//S010   EXEC PGM=IEBGENER                                                      
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSIN    DD  DUMMY                                                            
+//SYSPRINT DD  SYSOUT=&CLASSA                                                   
+//SYSUT1   DD  DSN=AB01&TNODE..PFV80.TPIFD,                                     
+//             DISP=SHR                                                         
+//SYSUT2   DD  DSN=DC08&RMTHOST..PFF44.INDREV(+1),                              
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(99,(50,20),RLSE),                                         
+//             AVGREC=K,                                                        
+//             DCB=(SYS2.GDG,RECFM=FB,LRECL=99,DSORG=PS)                        
+//*                                                                             
+//********************************************************************          
+//* S020 : DELETE PREVIOUS OUTPUT FILES                              *          
+//********************************************************************          
+//S020   EXEC  PGM=IEFBR14,COND=(0,NE)                                          
+//DD1      DD  DSN=DC08&RMTHOST..PFF44.DATEMAX,                                 
+//             DISP=(MOD,DELETE,DELETE),                                        
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//********************************************************************          
+//* S030 : CREATE TEMPORARY TRANSFER PRICE LOAD TABLE                *          
+//********************************************************************          
+//S030     EXEC PGM=BTQMAIN,COND=(0,NE)                                         
+//STEPLIB  DD  DSN=SN90.&SIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08F44A),                                
+//             DISP=SHR                                                         
+//SYSTERM  DD  SYSOUT=&CLASSA                                                   
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSABEND DD  SYSOUT=&CLASSD                                                   
+//*                                                                             
+//********************************************************************          
+//* S040 : MULTILOAD ENTRIES TO TEMPORARY LOAD TABLE                 *          
+//********************************************************************          
+//S040     EXEC PGM=MLOAD,COND=(0,NE)                                           
+//STEPLIB  DD  DSN=SN90.&SIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//DATAIN   DD  DSN=DC08&RMTHOST..PFF44.INDREV(&GDG0),                           
+//             DISP=SHR                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08F44B),                                
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=*                                                         
+//*                                                                             
+//********************************************************************          
+//* S050 : ASSIGN LOCATION, ORGANIZATION, PRODUCT VALUES             *          
+//********************************************************************          
+//S050     EXEC PGM=BTQMAIN,COND=(0,NE)                                         
+//STEPLIB  DD  DSN=SN90.&SIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08F44C),                                
+//             DISP=SHR                                                         
+//SYSTERM  DD  SYSOUT=&CLASSA                                                   
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSABEND DD  SYSOUT=&CLASSD                                                   
+//*                                                                             
+//********************************************************************          
+//* S060 : DELETE TRANSFER PRICE ENTRIES FOR TIME PERIOD PROCESSED   *          
+//********************************************************************          
+//S060     EXEC PGM=BTQMAIN,COND=(0,NE)                                         
+//STEPLIB  DD  DSN=SN90.&SIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08F44D),                                
+//             DISP=SHR                                                         
+//SYSTERM  DD  SYSOUT=&CLASSA                                                   
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSABEND DD  SYSOUT=&CLASSD                                                   
+//*                                                                             
+//********************************************************************          
+//* S070 : EXTRACT MAXIMUM TRANSFER PRICE TIME PERIOD                *          
+//********************************************************************          
+//S070     EXEC PGM=BTQMAIN,COND=(0,NE)                                         
+//STEPLIB  DD  DSN=SN90.&SIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08F44E),                                
+//             DISP=SHR                                                         
+//DATEMAX  DD  DSN=DC08&RMTHOST..PFF44.DATEMAX,                                 
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             DCB=(RECFM=FB,LRECL=008,DSORG=PS),                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(008,(1,1),RLSE),                                          
+//             AVGREC=U                                                         
+//SYSTERM  DD  SYSOUT=&CLASSA                                                   
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSABEND DD  SYSOUT=&CLASSD                                                   
+//*                                                                             
+//********************************************************************          
+//* S080 : MULTILOAD DELETE IND REV ENTRIES OLDER THAN 25 MONTHS     *          
+//********************************************************************          
+//S080     EXEC PGM=MLOAD,COND=(0,NE)                                           
+//STEPLIB  DD  DSN=SN90.&SIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//DATAIN   DD  DSN=DC08&RMTHOST..PFF44.DATEMAX,                                 
+//             DISP=SHR                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08F44F),                                
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=*                                                         
+//*                                                                             
+//********************************************************************          
+//* S090 : MLOAD DELETE TRANSFER PRICE ENTRIES OLDER THAN 25 MONTHS  *          
+//********************************************************************          
+//S090     EXEC PGM=MLOAD,COND=(0,NE)                                           
+//STEPLIB  DD  DSN=SN90.&SIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//DATAIN   DD  DSN=DC08&RMTHOST..PFF44.DATEMAX,                                 
+//             DISP=SHR                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08F44G),                                
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=*                                                         
+//*                                                                             
+//********************************************************************          
+//* S100 : INSERT NEW VALUES INTO IFDPPS.TP_COGS                     *          
+//********************************************************************          
+//S100     EXEC PGM=BTQMAIN,COND=(0,NE)                                         
+//STEPLIB  DD  DSN=SN90.&SIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08F44H),                                
+//             DISP=SHR                                                         
+//SYSTERM  DD  SYSOUT=&CLASSA                                                   
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSABEND DD  SYSOUT=&CLASSD                                                   
+//*                                                                             
+//********************************************************************          
+//* S110 : DROP TEMPORARY WORKING TABLE                              *          
+//********************************************************************          
+//S110     EXEC PGM=BTQMAIN,COND=(0,NE)                                         
+//STEPLIB  DD  DSN=SN90.&SIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08F44I),                                
+//             DISP=SHR                                                         
+//SYSTERM  DD  SYSOUT=&CLASSA                                                   
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSABEND DD  SYSOUT=&CLASSD                                                   
+//*                                                                             
+//********************************************************************          
+//* S120 : COLLECT STATISTICS ON SECONDARY INDEXES                   *          
+//*      : UPDATE CURRENT LOAD TABLE ENTRIES                         *          
+//*      : REPLACE VIEWS                                             *          
+//********************************************************************          
+//S120     EXEC PGM=BTQMAIN,COND=(0,NE)                                         
+//STEPLIB  DD  DSN=SN90.&SIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08F44J),                                
+//             DISP=SHR                                                         
+//SYSTERM  DD  SYSOUT=&CLASSA                                                   
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSABEND DD  SYSOUT=&CLASSD                                                   
+//*                                                                             
+//********************************************************************          
+//* S130 : BUILD THE BUYER/SUPPLIER HIERARCHY FOR TRANSFER PRICE     *          
+//********************************************************************          
+//S130     EXEC PGM=BTQMAIN,COND=(0,NE)                                         
+//STEPLIB  DD  DSN=SN90.&SIWLIB..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLIB..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//SYSPRINT DD  SYSOUT=*                                                         
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08F44K),                                
+//             DISP=SHR                                                         
+//SYSTERM  DD  SYSOUT=&CLASSA                                                   
+//SYSOUT   DD  SYSOUT=&CLASSA                                                   
+//SYSABEND DD  SYSOUT=&CLASSD                                                   
+//*                                                                             
+//********************************************************************          
+//*****          E N D   O F   P R O C   D C 0 8 F 4 4          ******          
+//********************************************************************          
+  

@@ -1,0 +1,1265 @@
+                                                                        05/25/95
+                                                                        DC08B20E
+                                                                           LV015
+000010 PROCESS NOCMPR2,NOFLAGMIG                                        11/18/94
+000020 IDENTIFICATION DIVISION.                                         DC08B20D
+000030 PROGRAM-ID.  DC08B20.                                               LV006
+000040 AUTHOR.  KEVIN M. GREIF.                                                 
+000050 INSTALLATION.  BST.                                                      
+000060 DATE-WRITTEN.  05 JULY 94.                                               
+000070 DATE-COMPILED.                                                           
+000080*****************************************************************         
+000090*                M O D I F I C A T I O N S                      *         
+000100*****************************************************************         
+000110* 08/18/94 - 1)  ADDED LOGIC TO CORRECT INVALID DOI DATES       *         
+000120*            2)  ADDED LOGIC TO CORRECT INVALID LAST BILL DATES *         
+000130*            3)  REVISED BILLING NAME AND ADDRESS LOGIC TO CARRY*         
+000140*                BILLING NAME AND ADDRESS LINE 5 INSTEAD OF     *         
+000150*                PARSING IT INTO CITY, STATE AND ZIP            *         
+000160* 09/22/94 - 1)  RECOMPILED USING RELEASE 94.2 COPYLIBS         *         
+000170* 09/27/94 - 1)  ADDED LOGIC FOR PIC AND TBE ON THE USOC RECORDS*         
+000180*            2)  ADDED ZWC AND RESH TO THE ACCOUNT FID RECORDS  *         
+000190*            3)  ADDED ZLT, ZLM AND CAS TO THE USOC FID RECORDS *         
+000200*            4)  ADDED RES/BUS INDICATOR TO ALL RECORDS         *         
+000210*            5)  EXTRACT ALL ACCOUNTS (RES & BUS)               *         
+000220*            6)  ADDED CPNI INDICATORS TO ALL RECORDS           *         
+000230*            7)  ADDED SUPPRESSION INDICATORS TO ALL RECORDS    *         
+000240*            8)  ADDED BUSINESS UNIT INDICATOR TO ALL RECORDS   *         
+000250* 11/18/94 - 1)  ADDED LOGIC TO EXTRACT MCSR FID # 5390 - SPC   *         
+000260*                THE DATA FROM THIS FID IS USED TO POPULATE THE *         
+000270*                SUPPRESSION INDICATOR.                         *         
+000271* 03/17/95 - 1)  ADD BTN, MAN, TAX INDICATORS AND RESELLER TAX  *         
+000272*                INDICATORS TO THE ACCOUNT RECORD.              *         
+000273*            2)  ADD CIRCUIT NUMBER (CLS) TO USOC RECORD        *         
+000274*            3)  ADD BN&A INDICATORS TO ADDRESS RECORD          *         
+000275*            4)  ADD CALC TO CHARGES RECORD                     *         
+000276*            5)  ADD ZSUF FID TO USOC FID RECORD                *         
+000277* 05/24/95 - 1)  INCLUDE ALL CIRCUIT ID NUM TYPES (F,D,P,N,T).  *         
+000280*****************************************************************         
+000290 ENVIRONMENT DIVISION.                                                    
+000300 CONFIGURATION SECTION.                                                   
+000310 SOURCE-COMPUTER.  IBM-370.                                               
+000320 OBJECT-COMPUTER.  IBM-370.                                               
+000330 INPUT-OUTPUT SECTION.                                                    
+000340 FILE-CONTROL.                                                            
+000350     SELECT DATA-BASE-UNLOAD    ASSIGN TO UT-S-INPUT.                     
+000360     SELECT DATA-BASE-21-UNLOAD ASSIGN TO UT-S-INPUT21.                   
+000370     SELECT ACCT-TBL-FILE       ASSIGN TO ACCTFILE.                       
+000380     SELECT USOC-TBL-FILE       ASSIGN TO USFILE.                         
+000390     SELECT USOC-FID-TBL-FILE   ASSIGN TO USOCFID.                        
+000400     SELECT MCSR-FID-TBL-FILE   ASSIGN TO MCSRFID.                        
+000410     SELECT ADDR-TBL-FILE       ASSIGN TO ADDRFILE.                       
+000420     SELECT CHARGES-TBL-FILE    ASSIGN TO CHRGFILE.                       
+000430                                                             EJECT        
+000440 DATA DIVISION.                                                           
+000450 FILE SECTION.                                                            
+000460                                                                          
+000470********************                                                      
+000480********************                                                      
+000490*  CRIS DATA BASE  *                                                      
+000500********************                                                      
+000510********************                                                      
+000520                                                                          
+000530 FD  DATA-BASE-UNLOAD                                                     
+000540     RECORD IS VARYING IN SIZE FROM 1 TO 32752                            
+000550     DEPENDING ON UNLOAD-REC-LENGTH                                       
+000560     LABEL RECORDS ARE STANDARD                                           
+000570     RECORDING IS V                                                       
+000580     BLOCK CONTAINS 0 RECORDS.                                            
+000590                                                             SKIP3        
+000600 01  UNLOAD-DB-RECORD.                                                    
+000610     03  FILLER                        PIC X(8).                          
+000620     03  SEG-UL                        PIC X(6).                          
+000630         88 CRID-UL                    VALUE 'ID    '.                    
+000640         88 CRCOMD-UL                  VALUE 'COMD  '.                    
+000650         88 CRBILLPG-UL                VALUE 'BILLPG'.                    
+000660         88 CRMDATA-UL                 VALUE 'MDATA '.                    
+000670         88 CRLIST-UL                  VALUE 'LIST  '.                    
+000680         88 CREQCXID-UL                VALUE 'EQCXID'.                    
+000690         88 CRUSOC-UL                  VALUE 'USOC  '.                    
+000700         88 CRMCSR-UL                  VALUE 'MCSR  '.                    
+000710         88 CRDIRADV-UL                VALUE 'DIRADV'.                    
+000720     03  FILLER                        PIC X(21).                         
+000730     03  NPA-NNX-UL                    PIC X(6).                          
+000740     03  REST-OF-REC-UL                PIC X(32711).                      
+000750 01  UNLOAD-REC.                                                          
+000760     05  FILLER                        PIC X                              
+000770                                       OCCURS 32752 TIMES                 
+000780                                       DEPENDING ON                       
+000790                                       UNLOAD-REC-LENGTH.                 
+000800                                                                          
+000810                                                             EJECT        
+000820 FD  DATA-BASE-21-UNLOAD                                                  
+000830     RECORD IS VARYING IN SIZE FROM 1 TO 32752                            
+000840     DEPENDING ON UNLOAD-21-REC-LENGTH                                    
+000850     LABEL RECORDS ARE STANDARD                                           
+000860     RECORDING IS V                                                       
+000870     BLOCK CONTAINS 0 RECORDS.                                            
+000880                                                             SKIP3        
+000890 01  UNLOAD-21-RECORD.                                                    
+000900     03  FILLER                        PIC X(8).                          
+000910     03  SEG-21                        PIC X(6).                          
+000920         88 CRID-21                    VALUE 'ID    '.                    
+000930         88 CRCOMD-21                  VALUE 'COMD  '.                    
+000940         88 CRBILLPG-21                VALUE 'BILLPG'.                    
+000950         88 CRMDATA-21                 VALUE 'MDATA '.                    
+000960         88 CRLIST-21                  VALUE 'LIST  '.                    
+000970         88 CREQCXID-21                VALUE 'EQCXID'.                    
+000980         88 CRUSOC-21                  VALUE 'USOC  '.                    
+000990         88 CRMCSR-21                  VALUE 'MCSR  '.                    
+001000         88 CRDIRADV-21                VALUE 'DIRADV'.                    
+001010     03  FILLER                        PIC X(21).                         
+001020     03  NPA-NNX-21                    PIC X(6).                          
+001030     03  REST-OF-REC-21                PIC X(32711).                      
+001040 01  UNLOAD-21-REC.                                                       
+001050     05  FILLER                        PIC X                              
+001060                                       OCCURS 32752 TIMES                 
+001070                                       DEPENDING ON                       
+001080                                       UNLOAD-21-REC-LENGTH.              
+001090                                                                          
+001100                                                             EJECT        
+001110************************                                                  
+001120************************                                                  
+001130*   ACCOUNT TABLE FILE *                                                  
+001140************************                                                  
+001150************************                                                  
+001160                                                                          
+001170 FD  ACCT-TBL-FILE                                                        
+001180     LABEL RECORDS ARE STANDARD                                           
+001190     BLOCK CONTAINS 0 RECORDS                                             
+001200     DATA RECORDS ARE ACCOUNT-TBL-REC.                                    
+001210                                                             SKIP3        
+001220 01  ACCOUNT-TBL-REC.                                                     
+001230     COPY DC08B201.                                                       
+001240                                                             EJECT        
+001250 FD  USOC-TBL-FILE                                                        
+001260     LABEL RECORDS ARE STANDARD                                           
+001270     BLOCK CONTAINS 0 RECORDS                                             
+001280     DATA RECORDS ARE USOC-TBL-REC.                                       
+001290                                                             SKIP3        
+001300 01  USOC-TBL-REC.                                                        
+001310     COPY DC08B202.                                                       
+001320                                                             SKIP3        
+001330 FD  USOC-FID-TBL-FILE                                                    
+001340     LABEL RECORDS ARE STANDARD                                           
+001350     BLOCK CONTAINS 0 RECORDS                                             
+001360     DATA RECORDS ARE USOC-FID-TBL-REC.                                   
+001370                                                             SKIP3        
+001380 01  USOC-FID-TBL-REC.                                                    
+001390     COPY DC08B203.                                                       
+001400                                                             SKIP3        
+001410 FD  MCSR-FID-TBL-FILE                                                    
+001420     LABEL RECORDS ARE STANDARD                                           
+001430     BLOCK CONTAINS 0 RECORDS                                             
+001440     DATA RECORDS ARE MCSR-FID-TBL-REC.                                   
+001450                                                             SKIP3        
+001460 01  MCSR-FID-TBL-REC.                                                    
+001470     COPY DC08B204.                                                       
+001480                                                             SKIP3        
+001490 FD  ADDR-TBL-FILE                                                        
+001500     LABEL RECORDS ARE STANDARD                                           
+001510     BLOCK CONTAINS 0 RECORDS                                             
+001520     DATA RECORDS ARE ADDR-TBL-REC.                                       
+001530                                                             SKIP3        
+001540 01  ADDR-TBL-REC.                                                        
+001550     COPY DC08B205.                                                       
+001560                                                             SKIP3        
+001570 FD  CHARGES-TBL-FILE                                                     
+001580     LABEL RECORDS ARE STANDARD                                           
+001590     BLOCK CONTAINS 0 RECORDS                                             
+001600     DATA RECORDS ARE CHARGES-TBL-REC.                                    
+001610                                                             SKIP3        
+001620 01  CHARGES-TBL-REC.                                                     
+001630     COPY DC08B206.                                                       
+001640                                                             EJECT        
+001650 WORKING-STORAGE SECTION.                                                 
+001660 01  WS-MARKER                         PIC X(23) VALUE                    
+001670                                       'WORKING STORAGE HERE***'.         
+001680 01  SITE-RAO            PIC S9(3)    COMP.                               
+001690 01  DATE-WORK-1.                                                         
+001700     05  YEAR-WORK       PIC 9(2).                                        
+001710     05  MONTH-WORK      PIC 9(2).                                        
+001720     05  DAY-WORK        PIC 9(2).                                        
+001730 01  DATE-WORK-2 REDEFINES DATE-WORK-1.                                   
+001740     05  DATE-WORK       PIC 9(6).                                        
+001750 01  WS-ESTABLISH-DATE-WORK.                                              
+001760     05  SEPARATE-DATE                 PIC 9(6) VALUE ZERO.               
+001770     05  SEPARATE-DATE-2 REDEFINES SEPARATE-DATE.                         
+001780         10  SEPARATE-DATE-YY          PIC 9(2).                          
+001790             88  LEAP-YEAR             VALUE 96                           
+001800                                             92                           
+001810                                             88                           
+001820                                             84                           
+001830                                             80                           
+001840                                             76                           
+001850                                             72                           
+001860                                             68                           
+001870                                             64                           
+001880                                             60                           
+001890                                             56                           
+001900                                             52                           
+001910                                             48                           
+001920                                             44                           
+001930                                             40.                          
+001940         10  SEPARATE-DATE-MM          PIC 9(2).                          
+001950             88  MONTH-31              VALUE 01                           
+001960                                             03                           
+001970                                             05                           
+001980                                             07                           
+001990                                             08                           
+002000                                             10                           
+002010                                             12.                          
+002020             88  MONTH-30              VALUE 04                           
+002030                                             06                           
+002040                                             09                           
+002050                                             11.                          
+002060             88  MONTH-28              VALUE 02.                          
+002070         10  SEPARATE-DATE-DD          PIC 9(2).                          
+002080 01  SN01APD                           PIC X(8)  VALUE 'SN01APD '.        
+002090 01  SN01APD-AREA.                                                        
+002100     COPY SN01APD.                                                        
+002110                                                                          
+002120 01  HOLD-ACCT.                                                           
+002130     05  HOLD-ACCT-NPA-NUM             PIC X(3)   VALUE SPACES.           
+002140     05  HOLD-ACCT-NXX-NUM             PIC X(3)   VALUE SPACES.           
+002150     05  HOLD-ACCT-LINE-NUM            PIC X(4)   VALUE SPACES.           
+002160     05  HOLD-ACCT-CUST-CODE           PIC X(3)   VALUE SPACES.           
+002170 01  HOLD-EQ-SVC-CODE                  PIC X(3)   VALUE SPACES.           
+002180 01  WS-USOC-SEQ-NUMBER                PIC 9(7)  VALUE ZERO.              
+002190 01  ACCEPTED-ACCT-TYPE-DATA           PIC X.                             
+002200     88 ACCEPTED-ACCT-TYPE             VALUE ' ' 'N' '*' 'E'.             
+002210 01  HOLD-RES-BUS-IND                  PIC X VALUE SPACES.                
+002220 01  HOLD-BUS-UNIT-IND                 PIC X(3) VALUE SPACES.             
+002230 01  HOLD-CPNI-CPE                     PIC X VALUE SPACES.                
+002240 01  HOLD-CPNI-ESP                     PIC X VALUE SPACES.                
+002250 01  HOLD-CPNI-GEN                     PIC X VALUE SPACES.                
+002260 01  HOLD-CPNI-LTR                     PIC X VALUE SPACES.                
+002270 01  HOLD-CPNI-MCH                     PIC X VALUE SPACES.                
+002280 01  HOLD-SUPPRESSION-IND              PIC X VALUE SPACES.                
+002290 01  EXTRACT-DATE-GROUP.                                                  
+002300     05  EXTRACT-DATE                  PIC S9(6) COMP.                    
+002310 01  ONE                               PIC S9(5) COMP SYNC                
+002320                                       VALUE +1.                          
+002330 01  UNLOAD-REC-LENGTH                 PIC 9(4) COMP.                     
+002340 01  UNLOAD-21-REC-LENGTH              PIC 9(4) COMP.                     
+002350 01  ONE-CON                           PIC S9(5) COMP VALUE +1.           
+002360 01  PACKED-ONE                        PIC S9(1) COMP-3 VALUE +1.         
+002370 01  PACKED-ZERO                       PIC S9(1) COMP-3 VALUE +0.         
+002380 01  BAD-EXPAND-CODE                   PIC S9(5) COMP SYNC.               
+002390 01  ERROR-CODE                        PIC X.                             
+002400 01  SN01AAB                           PIC X(8)  VALUE 'SN01AAB '.        
+002410 01  SN01A60                           PIC X(8)  VALUE 'SN01A60 '.        
+002420 01  FID-LENGTH                        PIC S9(4) COMP.                    
+002430 01  SLASH-POS                         PIC S9(4) COMP.                    
+002440 01  FID-POS                           PIC S9(4) COMP.                    
+002450 01  FID-DATA-POS                      PIC S9(4) COMP.                    
+002460 01  FID-DATA-LENGTH                   PIC S9(4) COMP.                    
+002470 01  ACTION-CODE                       PIC X     VALUE 'G'.               
+002480 01  FID-FINDER-VERSION                PIC XX    VALUE '24'.              
+002490 01  FID-FINDER-BUFFER-01              PIC X(9000).                       
+002500 01  FID-FINDER-BUFFER-02              PIC X(9000).                       
+002510 01  EXPAND                            PIC X(8)  VALUE 'R000XPND'.        
+002520 01  DB-VERSION                        PIC X(8)  VALUE 'R94.2   '.        
+002530 01  WS-SSN.                                                              
+002540     15  WS-SSN-3                      PIC X(03).                         
+002550     15  WS-SSN-2                      PIC X(02).                         
+002560     15  WS-SSN-4                      PIC X(04).                         
+002570 01  ERROR-FID                         PIC X(4)  VALUE SPACES.            
+002580 01  WRITE-ACCOUNT-IND                 PIC X     VALUE 'N'.               
+002590 01  WRITE-USOC-IND-1                  PIC X     VALUE 'N'.               
+002600 01  UNLOAD-DB-PROCESS-IND             PIC X     VALUE 'N'.               
+002610     88  UNLOAD-DB-PROCESS                       VALUE 'Y'.               
+002620 01  UNLOAD-21-PROCESS-IND             PIC X     VALUE 'N'.               
+002630     88  UNLOAD-21-PROCESS                       VALUE 'Y'.               
+002640 01  ALL-RECS-PROCESSED-IND            PIC X     VALUE 'N'.               
+002650     88 ALL-RECS-PROCESSED                       VALUE 'Y'.               
+002660     88 NOT-ALL-RECS-PROCESSED                   VALUE 'N'.               
+002670 01  BOTH-CRIDS-FOUND-IND              PIC X     VALUE 'N'.               
+002680     88 BOTH-CRIDS-FOUND                         VALUE 'Y'.               
+002690 01  UNLOAD-DB-EOF-IND                 PIC X     VALUE 'N'.               
+002700     88 UNLOAD-DB-EOF                            VALUE 'Y'.               
+002710 01  UNLOAD-21-EOF-IND                 PIC X     VALUE 'N'.               
+002720     88 UNLOAD-21-EOF                            VALUE 'Y'.               
+002730 01  FIRST-CRBILLPG-IND                PIC X     VALUE 'Y'.               
+002740     88  FIRST-CRBILLPG                          VALUE 'Y'.               
+002750 01  CRBILLPG-COUNTER                  PIC 9     VALUE ZERO.              
+002760 01  FIRST-LIVE-ACCOUNT-IND            PIC X     VALUE 'Y'.               
+002770     88  NOT-FIRST-LIVE-ACCOUNT                  VALUE 'N'.               
+002780 01  FID-ERRORS-FOUND-IND              PIC X     VALUE '0'.               
+002790     88  FID-ERRORS-FOUND                        VALUE '1'.               
+002800 01  BNA-INDEX-IN                      PIC S9    COMP SYNC.               
+002810 01  ABEND-CODE-901                    PIC S9(9) COMP VALUE +901.         
+002820 01  ABEND-CODE-902                    PIC S9(9) COMP VALUE +902.         
+002830 01  ABEND-CODE-903                    PIC S9(9) COMP VALUE +903.         
+002840 01  ABEND-CODE-904                    PIC S9(9) COMP VALUE +904.         
+002850 01  ABEND-CODE-905                    PIC S9(9) COMP VALUE +905.         
+002860 01  ABEND-CODE-906                    PIC S9(9) COMP VALUE +906.         
+002870 01  ABEND-CODE-907                    PIC S9(9) COMP VALUE +907.         
+002880 01  ABEND-CODE-908                    PIC S9(9) COMP VALUE +908.         
+002890 01  ABEND-CODE-909                    PIC S9(9) COMP VALUE +909.         
+002900 01  ABEND-CODE-910                    PIC S9(9) COMP VALUE +910.         
+002910 01  ABEND-CODE-911                    PIC S9(9) COMP VALUE +911.         
+002920 01  ABEND-CODE-912                    PIC S9(9) COMP VALUE +912.         
+002930 01  ABEND-CODE-913                    PIC S9(9) COMP VALUE +913.         
+002940 01  ABEND-CODE-914                    PIC S9(9) COMP VALUE +914.         
+002950 01  ABEND-CODE-915                    PIC S9(9) COMP VALUE +915.         
+002960 01  ABEND-RETURN-CODE                 PIC S9(9) COMP VALUE +0.           
+002970 01  HOLD-RETURN-CODE                  PIC S9(9) COMP VALUE +0.           
+002980 01  SEG-LENGTH                    PIC S9(4) COMP      VALUE +0.          
+002990 01  VARIABLE-LISTING.                                                    
+003000     05  VARIABLE-LIST-CHAR            PIC X                              
+003010                                       OCCURS 0 TO 1000 TIMES             
+003020                                       DEPENDING ON SEG-LENGTH.           
+003030 01  FILLER                            PIC X(20) VALUE                    
+003040                                      'CRID-REC-START'.                   
+003050                                                             EJECT        
+003060 01  PROCESS-REC-AREA                  PIC X(32752).                      
+003070                                                             SKIP3        
+003080*******************                                                       
+003090* SUPER FID FINDER WORK AREA                                              
+003100*******************                                                       
+003110 01  FID-FINDER-REC REDEFINES PROCESS-REC-AREA.                           
+003120     05  FILLER                        PIC X(35).                         
+003130     05  FID-INFO                      PIC X(32717).                      
+003140                                                             SKIP3        
+003150*******************                                                       
+003160* C R I D                                                                 
+003170*******************                                                       
+003180 01  CRID-REC REDEFINES PROCESS-REC-AREA.                                 
+003190     05  FILLER                        PIC X(8).                          
+003200     05  SEG                           PIC X(6).                          
+003210         88 CRID                       VALUE 'ID    '.                    
+003220         88 CRCOMD                     VALUE 'COMD  '.                    
+003230         88 CRBILLPG                   VALUE 'BILLPG'.                    
+003240         88 CRMDATA                    VALUE 'MDATA '.                    
+003250         88 CRLIST                     VALUE 'LIST  '.                    
+003260         88 CREQCXID                   VALUE 'EQCXID'.                    
+003270         88 CRUSOC                     VALUE 'USOC  '.                    
+003280         88 CRMCSR                     VALUE 'MCSR  '.                    
+003290         88 CRDIRADV                   VALUE 'DIRADV'.                    
+003300         88 CRBTREV                    VALUE 'BTREV '.                    
+003310     05  FILLER                        PIC X(21).                         
+003320     COPY RF01A000 REPLACING 'R94.2' BY ====.                             
+003330                                                             EJECT        
+003340********************                                                      
+003350* C R C O M D                                                             
+003360*******************                                                       
+003370 01  CRCOMD-REC REDEFINES PROCESS-REC-AREA.                               
+003380     05  FILLER                        PIC X(35).                         
+003390     COPY RF01A001 REPLACING 'R94.2' BY ====.                             
+003400                                                             EJECT        
+003410*******************                                                       
+003420* C R E Q C X I D                                                         
+003430*******************                                                       
+003440 01  CREQCXID-REC REDEFINES PROCESS-REC-AREA.                             
+003450     05  FILLER                        PIC X(35).                         
+003460     COPY RF01A016 REPLACING 'R94.2' BY ====.                             
+003470                                                             EJECT        
+003480***************************                                               
+003490*W O R K I N G  T A B L E S                                               
+003500***************************                                               
+003510                                                             SKIP3        
+003520*******************                                                       
+003530*******************                                                       
+003540* E X P A N D E D                                                         
+003550* A C C O U N T                                                           
+003560* R E C O R D                                                             
+003570*******************                                                       
+003580*******************                                                       
+003590 01  EXPANDED-RECORD-STORAGE-AREA.                                        
+003600     05  FILLER                        PIC X(2).                          
+003610     05  EXPANDED-ACCOUNT-RECORD       PIC X(32752).                      
+003620                                                             EJECT        
+003630*******************                                                       
+003640*******************                                                       
+003650 01  FID-FIND-EXPAND-REC REDEFINES EXPANDED-RECORD-STORAGE-AREA.          
+003660     05  FILLER                        PIC X(35).                         
+003670     05  FID-INFO-EXPAND               PIC X(32717).                      
+003680                                                             EJECT        
+003690*******************                                                       
+003700* C R M D A T A                                                           
+003710*******************                                                       
+003720 01  CRMDATA-REC REDEFINES EXPANDED-RECORD-STORAGE-AREA.                  
+003730     05  FILLER                        PIC X(35).                         
+003740     COPY RF01A008 REPLACING 'R94.2' BY ====.                             
+003750                                                             EJECT        
+003760*******************                                                       
+003770* C R L I S T                                                             
+003780*******************                                                       
+003790 01  CRLIST-REC REDEFINES EXPANDED-RECORD-STORAGE-AREA.                   
+003800     05  FILLER                        PIC X(35).                         
+003810     COPY RF01A009 REPLACING 'R94.2' BY ====.                             
+003820                                                             EJECT        
+003830*******************                                                       
+003840* C R M S C R                                                             
+003850*******************                                                       
+003860 01  CRMCSR-REC REDEFINES EXPANDED-RECORD-STORAGE-AREA.                   
+003870     05  FILLER                    PIC X(35).                             
+003880     COPY RF01A010 REPLACING 'R94.2' BY ====.                             
+003890     05  CPNI-DATA REDEFINES CSR-DATA.                                    
+003900         10  CPNI-FID              PIC X(03).                             
+003910         10  CPNI-SPACE            PIC X(01).                             
+003920         10  CPNI-FID-IND          PIC X(01).                             
+003930         10  CPNI-DATE-SPACE       PIC X(01).                             
+003940         10  CPNI-FID-DATE-MM      PIC X(02).                             
+003950         10  CPNI-FID-DATE-HP-1    PIC X(01).                             
+003960         10  CPNI-FID-DATE-DD      PIC X(02).                             
+003970         10  CPNI-FID-DATE-HP-1    PIC X(01).                             
+003980         10  CPNI-FID-DATE-YY      PIC X(02).                             
+003990                                                             EJECT        
+004000*******************                                                       
+004010* C R U S O C                                                             
+004020*******************                                                       
+004030 01  CRUSOC-REC REDEFINES EXPANDED-RECORD-STORAGE-AREA.                   
+004040     02  FILLER                        PIC X(35).                         
+004050     02  CRUSOC-MINUS-PREFIX.                                             
+004060     COPY RF01A018 REPLACING 'R94.2' BY ====.                             
+004070*******************                                                       
+004080* F I D  D A T A                                                          
+004090*******************                                                       
+004100 01  FILLER                   PIC X(9) VALUE 'FID DATA'.                  
+004110 01  FID-CONSTANTS.                                                       
+004120     05  GU                  PIC X(4)  VALUE 'GU  '.                      
+004130     05  RA08SRTA            PIC X(8)  VALUE 'RA08SRTA'.                  
+004140     05  RA08SSFF            PIC X(8)  VALUE 'RA08SSFF'.                  
+004150                                                             SKIP2        
+004160 01  FIDCB-CRUSOC.                                                        
+004170     COPY RA08AFCB REPLACING 'FIDCB' BY ==MYFIDCB==.                      
+004180                                                             EJECT        
+004190 01  ZLL-FSA.                                                             
+004200     COPY RA08AFSA REPLACING 'FID' BY ==ZLL-FID==                         
+004210                             'LLL' BY ==12==.                             
+004220 01  ZLT-FSA.                                                             
+004230     COPY RA08AFSA REPLACING 'FID' BY ==ZLT-FID==                         
+004240                             'LLL' BY ==01==.                             
+004250 01  ZLM-FSA.                                                             
+004260     COPY RA08AFSA REPLACING 'FID' BY ==ZLM-FID==                         
+004270                             'LLL' BY ==01==.                             
+004280 01  CAS-FSA.                                                             
+004290     COPY RA08AFSA REPLACING 'FID' BY ==CAS-FID==                         
+004300                             'LLL' BY ==19==.                             
+004310 01  TN-FSA.                                                              
+004320     COPY RA08AFSA REPLACING 'FID' BY ==TN-FID==                          
+004330                             'LLL' BY ==12==.                             
+004340 01  TRAK-FSA.                                                            
+004350     COPY RA08AFSA REPLACING 'FID' BY ==TRAK-FID==                        
+004360                             'LLL' BY ==15==.                             
+004361 01  ZSUF-FSA.                                                            
+004362     COPY RA08AFSA REPLACING 'FID' BY ==ZSUF-FID==                        
+004363                             'LLL' BY ==01==.                             
+004370                                                             SKIP1        
+004380 LINKAGE SECTION.                                                         
+004390 01  PARM-DATA.                                                           
+004400     05  PARM-LENGTH         PIC 9(4) COMP.                               
+004410     05  UNLOAD-SITE         PIC X.                                       
+004420 PROCEDURE DIVISION USING PARM-DATA.                                      
+004430 MAINLINE.                                                                
+004440*---------                                                                
+004450     IF UNLOAD-SITE NOT EQUAL ZERO                                        
+004460         PERFORM 000000-HOUSEKEEPING                                      
+004470                                                             SKIP1        
+004480         PERFORM 100000-GET-CRID                                          
+004490             UNTIL ALL-RECS-PROCESSED                                     
+004500                                                             SKIP1        
+004510         PERFORM 200000-CLOSE                                             
+004520     END-IF.                                                              
+004530                                                             SKIP1        
+004540     STOP RUN.                                                            
+004550                                                             EJECT        
+004560 000000-HOUSEKEEPING.                                                     
+004570*--------------------                                                     
+004580     OPEN INPUT DATA-BASE-UNLOAD                                          
+004590                DATA-BASE-21-UNLOAD                                       
+004600          OUTPUT ACCT-TBL-FILE                                            
+004610                 USOC-TBL-FILE                                            
+004620                 USOC-FID-TBL-FILE                                        
+004630                 MCSR-FID-TBL-FILE                                        
+004640                 ADDR-TBL-FILE                                            
+004650                 CHARGES-TBL-FILE.                                        
+004660                                                             SKIP1        
+004670     ACCEPT DATE-WORK FROM DATE.                                          
+004680     EVALUATE TRUE                                                        
+004690        WHEN MONTH-WORK = '01' AND DAY-WORK LESS THAN '21'                
+004700            MOVE '01' TO MONTH-WORK                                       
+004710        WHEN MONTH-WORK = '01' AND DAY-WORK GREATER THAN '20'             
+004720            MOVE '02' TO MONTH-WORK                                       
+004730        WHEN MONTH-WORK = '02' AND DAY-WORK LESS THAN '21'                
+004740            MOVE '02' TO MONTH-WORK                                       
+004750        WHEN MONTH-WORK = '02' AND DAY-WORK GREATER THAN '20'             
+004760            MOVE '03' TO MONTH-WORK                                       
+004770        WHEN MONTH-WORK = '03' AND DAY-WORK LESS THAN '21'                
+004780            MOVE '03' TO MONTH-WORK                                       
+004790        WHEN MONTH-WORK = '03' AND DAY-WORK GREATER THAN '20'             
+004800            MOVE '04' TO MONTH-WORK                                       
+004810        WHEN MONTH-WORK = '04' AND DAY-WORK LESS THAN '21'                
+004820            MOVE '04' TO MONTH-WORK                                       
+004830        WHEN MONTH-WORK = '04' AND DAY-WORK GREATER THAN '20'             
+004840            MOVE '05' TO MONTH-WORK                                       
+004850        WHEN MONTH-WORK = '05' AND DAY-WORK LESS THAN '21'                
+004860            MOVE '05' TO MONTH-WORK                                       
+004870        WHEN MONTH-WORK = '05' AND DAY-WORK GREATER THAN '20'             
+004880            MOVE '06' TO MONTH-WORK                                       
+004890        WHEN MONTH-WORK = '06' AND DAY-WORK LESS THAN '21'                
+004900            MOVE '06' TO MONTH-WORK                                       
+004910        WHEN MONTH-WORK = '06' AND DAY-WORK GREATER THAN '20'             
+004920            MOVE '07' TO MONTH-WORK                                       
+004930        WHEN MONTH-WORK = '07' AND DAY-WORK LESS THAN '21'                
+004940            MOVE '07' TO MONTH-WORK                                       
+004950        WHEN MONTH-WORK = '07' AND DAY-WORK GREATER THAN '20'             
+004960            MOVE '08' TO MONTH-WORK                                       
+004970        WHEN MONTH-WORK = '08' AND DAY-WORK LESS THAN '21'                
+004980            MOVE '08' TO MONTH-WORK                                       
+004990        WHEN MONTH-WORK = '08' AND DAY-WORK GREATER THAN '20'             
+005000            MOVE '09' TO MONTH-WORK                                       
+005010        WHEN MONTH-WORK = '09' AND DAY-WORK LESS THAN '21'                
+005020            MOVE '09' TO MONTH-WORK                                       
+005030        WHEN MONTH-WORK = '09' AND DAY-WORK GREATER THAN '20'             
+005040            MOVE '10' TO MONTH-WORK                                       
+005050        WHEN MONTH-WORK = '10' AND DAY-WORK LESS THAN '21'                
+005060            MOVE '10' TO MONTH-WORK                                       
+005070        WHEN MONTH-WORK = '10' AND DAY-WORK GREATER THAN '20'             
+005080            MOVE '11' TO MONTH-WORK                                       
+005090        WHEN MONTH-WORK = '11' AND DAY-WORK LESS THAN '21'                
+005100            MOVE '11' TO MONTH-WORK                                       
+005110        WHEN MONTH-WORK = '11' AND DAY-WORK GREATER THAN '20'             
+005120            MOVE '12' TO MONTH-WORK                                       
+005130        WHEN MONTH-WORK = '12' AND DAY-WORK LESS THAN '21'                
+005140            MOVE '12' TO MONTH-WORK                                       
+005150        WHEN MONTH-WORK = '12' AND DAY-WORK GREATER THAN '20'             
+005160            MOVE '01' TO MONTH-WORK                                       
+005170            ADD 1 TO YEAR-WORK                                            
+005180     END-EVALUATE.                                                        
+005190     MOVE '01' TO DAY-WORK.                                               
+005200     MOVE DATE-WORK TO EXTRACT-DATE.                                      
+005210     CALL SN01APD USING SN01APD-AREA.                                     
+005220     EVALUATE TRUE                                                        
+005230         WHEN PD-STATE-SITE-CODE = '11'                                   
+005240             MOVE +54       TO SITE-RAO                                   
+005250         WHEN PD-STATE-SITE-CODE = '41'                                   
+005260             MOVE +48       TO SITE-RAO                                   
+005270         WHEN PD-STATE-SITE-CODE = '51'                                   
+005280             MOVE +46       TO SITE-RAO                                   
+005290         WHEN PD-STATE-SITE-CODE = '61'                                   
+005300             MOVE +59       TO SITE-RAO                                   
+005310         WHEN PD-STATE-SITE-CODE = '91'                                   
+005320             MOVE +47       TO SITE-RAO                                   
+005330         WHEN PD-STATE-SITE-CODE = '22'                                   
+005340             MOVE +56       TO SITE-RAO                                   
+005350         WHEN PD-STATE-SITE-CODE = '23'                                   
+005360             MOVE +44       TO SITE-RAO                                   
+005370         WHEN PD-STATE-SITE-CODE = '24'                                   
+005380             MOVE +180      TO SITE-RAO                                   
+005390         WHEN PD-STATE-SITE-CODE = '31'                                   
+005400             MOVE +35       TO SITE-RAO                                   
+005410         WHEN PD-STATE-SITE-CODE = '32'                                   
+005420             MOVE +63       TO SITE-RAO                                   
+005430         WHEN PD-STATE-SITE-CODE = '71'                                   
+005440             MOVE +36       TO SITE-RAO                                   
+005450         WHEN PD-STATE-SITE-CODE = '81'                                   
+005460             MOVE +189      TO SITE-RAO                                   
+005470         WHEN OTHER                                                       
+005480             MOVE ZERO      TO SITE-RAO                                   
+005490     END-EVALUATE.                                                        
+005500     CALL RA08SRTA USING FID-INFO MYFIDCB-CRID-POINTER.                   
+005510     CALL RA08SRTA USING FID-INFO MYFIDCB-CRCOMD-POINTER.                 
+005520     CALL RA08SRTA USING FID-INFO-EXPAND MYFIDCB-CRMDATA-POINTER.         
+005530     CALL RA08SRTA USING FID-INFO MYFIDCB-CREQCXID-POINTER.               
+005540     CALL RA08SRTA USING FID-INFO-EXPAND MYFIDCB-CRUSOC-POINTER.          
+005550     SET MYFIDCB-VERSION-R23 TO TRUE.                                     
+005560                                                             SKIP1        
+005570     PERFORM 007000-FIND-FIRST-CRID-RECS                                  
+005580         UNTIL BOTH-CRIDS-FOUND OR                                        
+005590         UNLOAD-DB-EOF          OR                                        
+005600         UNLOAD-21-EOF.                                                   
+005610                                                             EJECT        
+005620 007000-FIND-FIRST-CRID-RECS.                                             
+005630*----------------------------                                             
+005640*                              /* THE PURPOSE OF THIS PARAGRAPH           
+005650*                                 IS TO POSITION BOTH THE                 
+005660*                                 DATA BASE UNLOAD FILE AND               
+005670*                                 DATA BASE 21 UNLOAD FILE ARE            
+005680*                                 POSITIONED TO THE FIRST CRID            
+005690*                                 RECORDS.                     /*         
+005700     IF CRID-21                                                           
+005710         IF CRID-UL                                                       
+005720             MOVE 'Y' TO BOTH-CRIDS-FOUND-IND                             
+005730         ELSE                                                             
+005740             NEXT SENTENCE                                                
+005750     ELSE                                                                 
+005760         READ DATA-BASE-21-UNLOAD                                         
+005770             AT END PERFORM 007100-DB-21-EOF-ABEND.                       
+005780     IF CRID-UL                                                           
+005790         IF CRID-21                                                       
+005800             MOVE 'Y' TO BOTH-CRIDS-FOUND-IND                             
+005810         ELSE                                                             
+005820             NEXT SENTENCE                                                
+005830     ELSE                                                                 
+005840         READ DATA-BASE-UNLOAD                                            
+005850             AT END PERFORM 007200-DB-EOF-ABEND.                          
+005860                                                             SKIP1        
+005870     IF BOTH-CRIDS-FOUND                                                  
+005880         IF NPA-NNX-21 > NPA-NNX-UL                                       
+005890             MOVE 'Y' TO UNLOAD-DB-PROCESS-IND                            
+005900             MOVE 'N' TO UNLOAD-21-PROCESS-IND                            
+005910             MOVE UNLOAD-REC TO PROCESS-REC-AREA                          
+005920         ELSE                                                             
+005930             MOVE 'Y' TO UNLOAD-21-PROCESS-IND                            
+005940             MOVE 'N' TO UNLOAD-DB-PROCESS-IND                            
+005950             MOVE UNLOAD-21-REC TO PROCESS-REC-AREA.                      
+005960                                                             SKIP3        
+005970 007100-DB-21-EOF-ABEND.                                                  
+005980*-----------------------                                                  
+005990     DISPLAY '*******************************************'                
+006000     DISPLAY '* WHEN PROCESSING DATABASE 21 AN EOF WAS  *'                
+006010     DISPLAY '* ENCOUNTERED BEFORE THE FIRST CRID REC   *'                
+006020     DISPLAY '* WAS FOUND.  DETERNINE WHY THERE IS NO   *'                
+006030     DISPLAY '* DATA ON DB-21.                          *'                
+006040     DISPLAY '* IF PROBLEM CAN NOT BE RESOLVED CALL     *'                
+006050     DISPLAY '* ANALYST.                                *'                
+006060     DISPLAY '*******************************************'                
+006070     CALL SN01AAB USING ABEND-CODE-909.                                   
+006080                                                             SKIP3        
+006090 007200-DB-EOF-ABEND.                                                     
+006100*--------------------                                                     
+006110     DISPLAY '*******************************************'                
+006120     DISPLAY '* WHEN PROCESSING INPUT AN EOF WAS        *'                
+006130     DISPLAY '* ENCOUNTERED BEFORE THE FIRST CRID REC   *'                
+006140     DISPLAY '* WAS FOUND.  DETERNINE WHY THERE IS NO   *'                
+006150     DISPLAY '* DATA ON THE INPUT FILE.                 *'                
+006160     DISPLAY '* IF PROBLEM CAN NOT BE RESOLVED CALL     *'                
+006170     DISPLAY '* ANALYST.                                *'                
+006180     DISPLAY '*******************************************'                
+006190     CALL SN01AAB USING ABEND-CODE-910.                                   
+006200                                                             EJECT        
+006210 100000-GET-CRID.                                                         
+006220*----------------                                                         
+006230     PERFORM 120000-PROCESS-CRID.                                         
+006240     PERFORM 100001-PROCESS-LIVE-ACCOUNTS                                 
+006250         UNTIL CRID OR                                                    
+006260               ALL-RECS-PROCESSED.                                        
+006270     PERFORM 110000-READ-UNLOAD                                           
+006280         UNTIL (CRID AND CUST-CODE-LIVE NOT EQUAL SPACES) OR              
+006290               ALL-RECS-PROCESSED.                                        
+006300 100001-PROCESS-LIVE-ACCOUNTS.                                            
+006310*-----------------------------                                            
+006320     PERFORM 110000-READ-UNLOAD                                           
+006330         UNTIL (CRCOMD AND ACCEPTED-ACCT-TYPE) OR                         
+006340               CRID                            OR                         
+006350               ALL-RECS-PROCESSED.                                        
+006360     IF CRCOMD                                                            
+006370          PERFORM 131000-SET-CRCOMD-DATA                                  
+006380          PERFORM 110000-READ-UNLOAD                                      
+006390     END-IF.                                                              
+006400     PERFORM 130000-PROCESS-ACCT-DATA                                     
+006410         UNTIL CREQCXID  OR                                               
+006420               CRCOMD    OR                                               
+006430               CRID      OR                                               
+006440               ALL-RECS-PROCESSED.                                        
+006450     PERFORM 140000-WRITE-ACCT-REC.                                       
+006460     PERFORM 150000-SET-EQUIP-DATA                                        
+006470         UNTIL CRID             OR                                        
+006480               CRCOMD           OR                                        
+006490               ALL-RECS-PROCESSED.                                        
+006500                                                             SKIP3        
+006510 110000-READ-UNLOAD.                                                      
+006520*-------------------                                                      
+006530     IF UNLOAD-DB-PROCESS                                                 
+006540         READ DATA-BASE-UNLOAD                                            
+006550             AT END PERFORM 110100-DB-UNLOAD-EOF                          
+006560     ELSE                                                                 
+006570     IF UNLOAD-21-PROCESS                                                 
+006580         READ DATA-BASE-21-UNLOAD                                         
+006590             AT END PERFORM 110200-21-UNLOAD-EOF                          
+006600     ELSE                                                                 
+006610         DISPLAY '*******************************************'            
+006620         DISPLAY '* INTERNAL PROGRAM LOGIC ERROR.  IT IS    *'            
+006630         DISPLAY '* NOT KNOWN WHICH FILE TO READ FROM       *'            
+006640         DISPLAY '* (INPUT) OR (DB-21).  ABORT FROM PARA    *'            
+006650         DISPLAY '* 110000.  HE INPUT FILE.                 *'            
+006660         DISPLAY '* IF PROBLEM CAN NOT BE RESOLVED CALL     *'            
+006670         DISPLAY '* ANALYST.                                *'            
+006680         DISPLAY '*******************************************'            
+006690         DISPLAY 'UNLOAD-DB-PROCESS-IND: ' UNLOAD-DB-PROCESS-IND          
+006700         DISPLAY 'UNLOAD-21-PROCESS-IND; ' UNLOAD-21-PROCESS-IND          
+006710         DISPLAY '-------------------------------------------'            
+006720         CALL SN01AAB USING ABEND-CODE-911.                               
+006730                                                             SKIP1        
+006740     IF NOT-ALL-RECS-PROCESSED                                            
+006750         PERFORM 111000-MOVE-DATA-TO-PROCESS.                             
+006760                                                             EJECT        
+006770 110100-DB-UNLOAD-EOF.                                                    
+006780*---------------------                                                    
+006790     MOVE 'Y' TO UNLOAD-DB-EOF-IND.                                       
+006800                                                             SKIP1        
+006810     IF UNLOAD-21-EOF                                                     
+006820         MOVE 'Y' TO ALL-RECS-PROCESSED-IND                               
+006830     ELSE                                                                 
+006840         MOVE 'Y' TO UNLOAD-21-PROCESS-IND                                
+006850         MOVE 'N' TO UNLOAD-DB-PROCESS-IND                                
+006860         MOVE '999999' TO NPA-NNX-UL.                                     
+006870                                                             SKIP3        
+006880 110200-21-UNLOAD-EOF.                                                    
+006890*---------------------                                                    
+006900     MOVE 'Y' TO UNLOAD-21-EOF-IND.                                       
+006910                                                             SKIP1        
+006920     IF UNLOAD-DB-EOF                                                     
+006930         MOVE 'Y' TO ALL-RECS-PROCESSED-IND                               
+006940     ELSE                                                                 
+006950         MOVE 'Y' TO UNLOAD-DB-PROCESS-IND                                
+006960         MOVE 'N' TO UNLOAD-21-PROCESS-IND                                
+006970         MOVE '999999' TO NPA-NNX-21.                                     
+006980                                                             EJECT        
+006990 111000-MOVE-DATA-TO-PROCESS.                                             
+007000*----------------------------                                             
+007010     IF CRID-UL AND CRID-21                                               
+007020         IF NPA-NNX-21 > NPA-NNX-UL                                       
+007030             MOVE 'Y' TO UNLOAD-DB-PROCESS-IND                            
+007040             MOVE 'N' TO UNLOAD-21-PROCESS-IND                            
+007050         ELSE                                                             
+007060             MOVE 'Y' TO UNLOAD-21-PROCESS-IND                            
+007070             MOVE 'N' TO UNLOAD-DB-PROCESS-IND.                           
+007080                                                             SKIP1        
+007090     IF UNLOAD-DB-PROCESS                                                 
+007100         MOVE UNLOAD-REC TO PROCESS-REC-AREA                              
+007110     ELSE                                                                 
+007120         MOVE UNLOAD-21-REC TO PROCESS-REC-AREA.                          
+007130     IF CRCOMD                                                            
+007140         MOVE ACCT-TYPE OF CRCOMD-REC TO ACCEPTED-ACCT-TYPE-DATA          
+007150     END-IF.                                                              
+007160                                                             EJECT        
+007170 120000-PROCESS-CRID.                                                     
+007180*--------------------                                                     
+007190     PERFORM 120001-RESET-FOR-NEW-ACCOUNT.                                
+007200     MOVE NPA-ID         TO HOLD-ACCT-NPA-NUM.                            
+007210     MOVE NNX-ID         TO HOLD-ACCT-NXX-NUM.                            
+007220     MOVE LINE-NUM       TO HOLD-ACCT-LINE-NUM.                           
+007230     PERFORM 110000-READ-UNLOAD.                                          
+007240 120001-RESET-FOR-NEW-ACCOUNT.                                            
+007250*-----------------------------                                            
+007260     MOVE ZERO TO WS-USOC-SEQ-NUMBER.                                     
+007270     MOVE 'N'           TO WRITE-ACCOUNT-IND.                             
+007280     MOVE 'Y' TO FIRST-LIVE-ACCOUNT-IND.                                  
+007290     MOVE SPACES TO ADDRESS-LISTED-NAME                                   
+007300                    ADDRESS-LISTED-ADDRESS                                
+007310                    ADDRESS-SERVICE-ADDRESS                               
+007320                    HOLD-SUPPRESSION-IND                                  
+007330                    HOLD-CPNI-CPE                                         
+007340                    HOLD-CPNI-ESP                                         
+007350                    HOLD-CPNI-GEN                                         
+007360                    HOLD-CPNI-LTR                                         
+007370                    HOLD-CPNI-MCH.                                        
+007380                                                             EJECT        
+007390 130000-PROCESS-ACCT-DATA.                                                
+007400*-------------------------                                                
+007410     IF CRMDATA                                                           
+007420         PERFORM 180000-EXPAND-IT                                         
+007430         PERFORM 133000-SET-CRMDATA-DATA                                  
+007440     ELSE                                                                 
+007450         IF CRLIST                                                        
+007460             PERFORM 180000-EXPAND-IT                                     
+007470             PERFORM 134000-SET-CRLIST-DATA                               
+007480         ELSE                                                             
+007490             IF CRMCSR                                                    
+007500                 PERFORM 180000-EXPAND-IT                                 
+007510                 PERFORM 135000-SET-CRMCSR-DATA.                          
+007520     PERFORM 110000-READ-UNLOAD.                                          
+007530                                                             EJECT        
+007540 131000-SET-CRCOMD-DATA.                                                  
+007550*-----------------------                                                  
+007560     IF NOT-FIRST-LIVE-ACCOUNT                                            
+007570         PERFORM 120001-RESET-FOR-NEW-ACCOUNT                             
+007580     END-IF.                                                              
+007590     MOVE HOLD-ACCT-NPA-NUM   TO ACCOUNT-NPA                              
+007600                                 ADDRESS-NPA                              
+007610                                 CHARGES-NPA.                             
+007620     MOVE HOLD-ACCT-NXX-NUM   TO ACCOUNT-NXX                              
+007630                                 ADDRESS-NXX                              
+007640                                 CHARGES-NXX.                             
+007650     MOVE HOLD-ACCT-LINE-NUM  TO ACCOUNT-LINE                             
+007660                                 ADDRESS-LINE                             
+007670                                 CHARGES-LINE.                            
+007680     MOVE CUST-CODE           TO ACCOUNT-CUSTCODE                         
+007690                                 ADDRESS-CUSTCODE                         
+007700                                 CHARGES-CUSTCODE                         
+007710                                 HOLD-ACCT-CUST-CODE.                     
+007720     MOVE 'N'                 TO FIRST-LIVE-ACCOUNT-IND.                  
+007730     MOVE RES-BUS-IND         TO ACCOUNT-RES-BUS-IND                      
+007740                                 ADDRESS-RES-BUS-IND                      
+007750                                 CHARGES-RES-BUS-IND                      
+007760                                 HOLD-RES-BUS-IND.                        
+007770     MOVE ACCT-TYPE           TO ACCOUNT-STATUS-CODE.                     
+007780     MOVE BASIC-CLASS-SVC     TO ACCOUNT-BASIC-CLASS-OF-SERVICE.          
+007790     MOVE SPACES              TO ACCOUNT-NON-PUB-INDICATOR.               
+007800     MOVE CSN-CODE            TO ACCOUNT-CSN-CODE.                        
+007810     MOVE SVC-CODE-3-DIGIT    TO ACCOUNT-SERVICE-CODE.                    
+007820     MOVE ZERO                TO ACCOUNT-NUMBER-CREDIT-CARDS.             
+007830     MOVE CC                  TO ACCOUNT-CREDIT-CLASS.                    
+007840     MOVE TRTMNT-HIST         TO ACCOUNT-TREATMENT-HISTORY.               
+007850     MOVE DISHONORED-CHK-HIST TO ACCOUNT-DISHONORED-CHECK-HIST.           
+007860     MOVE DOI                 TO SEPARATE-DATE.                           
+007870     IF SEPARATE-DATE-YY = 0                                              
+007880        MOVE 70 TO SEPARATE-DATE-YY                                       
+007890     END-IF.                                                              
+007900     IF SEPARATE-DATE-MM < 1 OR > 12                                      
+007910        MOVE 01 TO SEPARATE-DATE-MM                                       
+007920     END-IF.                                                              
+007930     EVALUATE TRUE                                                        
+007940        WHEN MONTH-31                                                     
+007950           IF SEPARATE-DATE-DD < 1 OR > 31                                
+007960              MOVE 01 TO SEPARATE-DATE-DD                                 
+007970           END-IF                                                         
+007980        WHEN MONTH-30                                                     
+007990           IF SEPARATE-DATE-DD < 1 OR > 30                                
+008000              MOVE 01 TO SEPARATE-DATE-DD                                 
+008010           END-IF                                                         
+008020        WHEN MONTH-28 AND NOT LEAP-YEAR                                   
+008030           IF SEPARATE-DATE-DD < 1 OR > 28                                
+008040              MOVE 01 TO SEPARATE-DATE-DD                                 
+008050           END-IF                                                         
+008060        WHEN MONTH-28 AND LEAP-YEAR                                       
+008070           IF SEPARATE-DATE-DD < 1 OR > 29                                
+008080              MOVE 01 TO SEPARATE-DATE-DD                                 
+008090           END-IF                                                         
+008100     END-EVALUATE.                                                        
+008110     MOVE SEPARATE-DATE       TO ACCOUNT-ESTABLISH-DATE.                  
+008120     MOVE CNTY-TAR-CODE       TO ACCOUNT-CNTY-TAR.                        
+008130     MOVE CITY-TAR-CODE       TO ACCOUNT-CITY-TAR.                        
+008140     MOVE SITE-RAO            TO ACCOUNT-RAO.                             
+008141     MOVE FED-TAX-CODE        TO ACCOUNT-FED-TAX-CODE.                    
+008142     MOVE STATE-TAX-CODE      TO ACCOUNT-STATE-TAX-CODE.                  
+008143     MOVE CNTY-TAX-CODE       TO ACCOUNT-CNTY-TAX-CODE.                   
+008144     MOVE CITY-TAX-CODE       TO ACCOUNT-CITY-TAX-CODE.                   
+008145     MOVE FRAN-TAX-CODE       TO ACCOUNT-FRAN-TAX-CODE.                   
+008146     MOVE TOLL-TAX-CODE       TO ACCOUNT-TOLL-TAX-CODE.                   
+008147     MOVE GROSS-RCPT-TAX-CODE TO ACCOUNT-GROSS-RCPT-TAX-CODE.             
+008148     MOVE RS-FED-TAX-CODE     TO ACCOUNT-RS-FED-TAX-CODE.                 
+008149     MOVE RS-STATE-TAX-CODE      TO ACCOUNT-RS-STATE-TAX-CODE.            
+008150     MOVE RS-CNTY-TAX-CODE       TO ACCOUNT-RS-CNTY-TAX-CODE.             
+008151     MOVE RS-CITY-TAX-CODE       TO ACCOUNT-RS-CITY-TAX-CODE.             
+008152     MOVE RS-FRAN-TAX-CODE       TO ACCOUNT-RS-FRAN-TAX-CODE.             
+008153     MOVE RS-GR-RCPT-TAX-CODE TO                                          
+008154                                 ACCOUNT-RS-GROSS-RCPT-TAX-CODE.          
+008155     MOVE EXTRACT-DATE        TO ACCOUNT-EXTRACT-DATE                     
+008160                                 CHARGES-EXTRACT-DATE.                    
+008170     MOVE SITE-RAO            TO CHARGES-RAO.                             
+008180     MOVE LAST-BILL-DATE      TO SEPARATE-DATE.                           
+008190     IF MONTH-28 AND SEPARATE-DATE-DD > 28 AND NOT LEAP-YEAR              
+008200         MOVE 03 TO SEPARATE-DATE-MM                                      
+008210         MOVE 01 TO SEPARATE-DATE-DD                                      
+008220     END-IF.                                                              
+008230     MOVE SEPARATE-DATE       TO CHARGES-LAST-BILL-DATE.                  
+008240     MOVE LCL-SVC-1           TO CHARGES-LOCAL-SERVICE.                   
+008250     MOVE LOCAL-USAGE-HIST-5  TO CHARGES-LOCAL-USAGE-CUR.                 
+008260     MOVE LOCAL-USAGE-HIST-4  TO CHARGES-LOCAL-USAGE-PREV1.               
+008270     MOVE LOCAL-USAGE-HIST-3  TO CHARGES-LOCAL-USAGE-PREV2.               
+008280                                                             EJECT        
+008290 133000-SET-CRMDATA-DATA.                                                 
+008300*------------------------                                                 
+008310     MOVE 'Y'                 TO WRITE-ACCOUNT-IND.                       
+008320     MOVE MULTI-LINE-IND      TO ACCOUNT-NUMBER-LINES.                    
+008330     MOVE NON-PUB-LIST-IND    TO ACCOUNT-NON-PUB-INDICATOR.               
+008340     MOVE CALLING-CARD-TOT-1  TO ACCOUNT-NUMBER-CREDIT-CARDS.             
+008350     MOVE BUS-UNIT-IND        TO ACCOUNT-BUS-UNIT-IND                     
+008360                                 ADDRESS-BUS-UNIT-IND                     
+008370                                 CHARGES-BUS-UNIT-IND                     
+008380                                 HOLD-BUS-UNIT-IND.                       
+008390     MOVE EXTRACT-DATE        TO ADDRESS-EXTRACT-DATE.                    
+008400     MOVE SPACES              TO ADDRESS-BNA-LINE(1)                      
+008410                                 ADDRESS-BNA-LINE(2)                      
+008420                                 ADDRESS-BNA-LINE(3)                      
+008430                                 ADDRESS-BNA-LINE(4)                      
+008440                                 ADDRESS-BNA-LINE(5).                     
+008441     MOVE ZERO                TO ADDRESS-BNA-IND(1)                       
+008442                                 ADDRESS-BNA-IND(2)                       
+008443                                 ADDRESS-BNA-IND(3)                       
+008444                                 ADDRESS-BNA-IND(4)                       
+008445                                 ADDRESS-BNA-IND(5).                      
+008450     SET ADDRESS-BNA-INDEX    TO +1.                                      
+008451     SET ADDR-BNA-IND-INDEX   TO +1.                                      
+008460     PERFORM 133100-SET-NAME-ADR VARYING                                  
+008470         BNA-INDEX-IN FROM 1 BY 1 UNTIL                                   
+008480         BNA-INDEX-IN GREATER THAN 5.                                     
+008481     IF BT-NUM EQUAL SPACES                                               
+008482        MOVE HOLD-ACCT-NPA-NUM   TO ACCOUNT-BTN-NPA                       
+008483        MOVE HOLD-ACCT-NXX-NUM   TO ACCOUNT-BTN-NXX                       
+008484        MOVE HOLD-ACCT-LINE-NUM  TO ACCOUNT-BTN-LINE                      
+008485        MOVE HOLD-ACCT-CUST-CODE TO ACCOUNT-BTN-CUST-CODE                 
+008486     ELSE                                                                 
+008487        MOVE BT-NUM-NPA          TO ACCOUNT-BTN-NPA                       
+008488        MOVE BT-NUM-NNX          TO ACCOUNT-BTN-NXX                       
+008489        MOVE BT-NUM-LINE         TO ACCOUNT-BTN-LINE                      
+008490        MOVE BT-NUM-CUS-CODE     TO ACCOUNT-BTN-CUST-CODE                 
+008491     END-IF.                                                              
+008492     MOVE MAN                    TO ACCOUNT-MAN.                          
+008493                                                             EJECT        
+008500 133100-SET-NAME-ADR.                                                     
+008510*--------------------                                                     
+008520     IF BNA-FID (BNA-INDEX-IN) NOT = ZERO                                 
+008530         MOVE BNA-LINE (BNA-INDEX-IN)                                     
+008540             TO ADDRESS-BNA-LINE (ADDRESS-BNA-INDEX)                      
+008541         MOVE BNA-FID (BNA-INDEX-IN)                                      
+008542             TO ADDRESS-BNA-IND (ADDR-BNA-IND-INDEX)                      
+008550         SET ADDRESS-BNA-INDEX UP BY +1                                   
+008551         SET ADDR-BNA-IND-INDEX UP BY +1                                  
+008560     END-IF.                                                              
+008570                                                             EJECT        
+008580 134000-SET-CRLIST-DATA.                                                  
+008590*-----------------------                                                  
+008600      COMPUTE SEG-LENGTH = CRLIST-SIZE - 11.                              
+008610      MOVE LISTING TO VARIABLE-LISTING.                                   
+008620      EVALUATE TRUE                                                       
+008630          WHEN LIST-CODE = 100                                            
+008640              MOVE VARIABLE-LISTING TO ADDRESS-LISTED-NAME                
+008650          WHEN LIST-CODE = 101                                            
+008660              MOVE VARIABLE-LISTING TO ADDRESS-LISTED-NAME                
+008670          WHEN LIST-CODE = 102                                            
+008680              MOVE VARIABLE-LISTING TO ADDRESS-LISTED-NAME                
+008690          WHEN LIST-CODE = 200                                            
+008700              MOVE VARIABLE-LISTING TO ADDRESS-LISTED-ADDRESS             
+008710          WHEN LIST-CODE = 201                                            
+008720              MOVE VARIABLE-LISTING TO ADDRESS-SERVICE-ADDRESS            
+008730     END-EVALUATE.                                                        
+008740                                                             EJECT        
+008750 135000-SET-CRMCSR-DATA.                                                  
+008760*-----------------------                                                  
+008770     IF CSR-FID = 0150                                                    
+008780         IF CPNI-FID = 'CPE'                                              
+008790             MOVE 'Y' TO HOLD-CPNI-CPE                                    
+008800         ELSE                                                             
+008810         IF CPNI-FID = 'ESP'                                              
+008820             MOVE 'Y' TO HOLD-CPNI-ESP                                    
+008830         ELSE                                                             
+008840         IF CPNI-FID = 'LTR'                                              
+008850             MOVE 'Y' TO HOLD-CPNI-LTR                                    
+008860         ELSE                                                             
+008870         IF CPNI-FID = 'MCH'                                              
+008880             MOVE 'Y' TO HOLD-CPNI-MCH                                    
+008890         ELSE                                                             
+008900         IF CPNI-FID = 'GEN'                                              
+008910             MOVE 'Y' TO HOLD-CPNI-GEN                                    
+008920         END-IF                                                           
+008930         END-IF                                                           
+008940         END-IF                                                           
+008950         END-IF                                                           
+008960         END-IF                                                           
+008970     END-IF.                                                              
+008980                                                             SKIP1        
+008990     IF CSR-FID = 5220                                                    
+009000         MOVE 'RESH'                TO ACCOUNT-FID-FID                    
+009010         MOVE CSR-DATA(1:20)        TO ACCOUNT-FID-DATA                   
+009020         PERFORM 135100-MOVE-COMMON-MCSR-DATA                             
+009030     END-IF.                                                              
+009040     IF CSR-FID = 5390                                                    
+009050         MOVE CSR-DATA(1:1)         TO HOLD-SUPPRESSION-IND               
+009060     END-IF.                                                              
+009070     IF CSR-FID = 5800                                                    
+009080         MOVE 'ZSTU'                TO ACCOUNT-FID-FID                    
+009090         MOVE CSR-DATA(1:5)         TO ACCOUNT-FID-DATA                   
+009100         PERFORM 135100-MOVE-COMMON-MCSR-DATA                             
+009110     END-IF.                                                              
+009120     IF CSR-FID = 5860                                                    
+009130         MOVE 'ZWC '                TO ACCOUNT-FID-FID                    
+009140         MOVE CSR-DATA(1:4)         TO ACCOUNT-FID-DATA                   
+009150         PERFORM 135100-MOVE-COMMON-MCSR-DATA                             
+009160     END-IF.                                                              
+009170                                                             EJECT        
+009180 135100-MOVE-COMMON-MCSR-DATA.                                            
+009190*-----------------------------                                            
+009200     MOVE HOLD-ACCT-NPA-NUM     TO ACCOUNT-FID-NPA.                       
+009210     MOVE HOLD-ACCT-NXX-NUM     TO ACCOUNT-FID-NXX.                       
+009220     MOVE HOLD-ACCT-LINE-NUM    TO ACCOUNT-FID-LINE.                      
+009230     MOVE HOLD-ACCT-CUST-CODE   TO ACCOUNT-FID-CUSTCODE.                  
+009240     MOVE EXTRACT-DATE          TO ACCOUNT-FID-EXTRACT-DATE.              
+009250     MOVE HOLD-RES-BUS-IND      TO ACCOUNT-FID-RES-BUS-IND.               
+009260******************************************************************        
+009270*  THE SUPPRESSION INDICATOR ON THE ACCOUNT FID RECORDS WILL ONLY*        
+009280*  BE POPULATED ON FIDS NUMBERED AFTER 5390.  FIDS NUMBERED      *        
+009290*  BEFORE 5390 WILL GET POPULATED  WITH SUPPRESSION INDICATOR    *        
+009300*  VIA A SQL UPDATE AFTER THE TABLE HAS BEEN LOADED              *        
+009310******************************************************************        
+009320     MOVE HOLD-SUPPRESSION-IND  TO ACCOUNT-FID-SUPPRESSION-IND.           
+009330******************************************************************        
+009340*  THE FOLLOWING LOGIC WILL WORK TO POPULATE THE CPNI INDICATORS *        
+009350*  ON THE ACCOUNT FID RECORDS AS LONG AS PCL (0150) IS THE FIRST *        
+009360*  FID FOUND.  IF FIDS STS, SPS OR PDN ARE ADDED, THIS LOGIC WILL*        
+009370*  NOT CORRECTLY POPULATE CPNI.                                  *        
+009380******************************************************************        
+009390     MOVE HOLD-CPNI-CPE         TO ACCOUNT-FID-CPNI-CPE.                  
+009400     MOVE HOLD-CPNI-ESP         TO ACCOUNT-FID-CPNI-ESP.                  
+009410     MOVE HOLD-CPNI-GEN         TO ACCOUNT-FID-CPNI-GEN.                  
+009420     MOVE HOLD-CPNI-LTR         TO ACCOUNT-FID-CPNI-LTR.                  
+009430     MOVE HOLD-CPNI-MCH         TO ACCOUNT-FID-CPNI-MCH.                  
+009440******************************************************************        
+009450     MOVE HOLD-BUS-UNIT-IND     TO ACCOUNT-FID-BUS-UNIT-IND.              
+009460     WRITE MCSR-FID-TBL-REC.                                              
+009470                                                                          
+009480 140000-WRITE-ACCT-REC.                                                   
+009490*----------------------                                                   
+009500     IF WRITE-ACCOUNT-IND = 'Y'                                           
+009510         MOVE HOLD-CPNI-CPE TO ACCOUNT-CPNI-CPE                           
+009520                               ADDRESS-CPNI-CPE                           
+009530                               CHARGES-CPNI-CPE                           
+009540         MOVE HOLD-CPNI-ESP TO ACCOUNT-CPNI-ESP                           
+009550                               ADDRESS-CPNI-ESP                           
+009560                               CHARGES-CPNI-ESP                           
+009570         MOVE HOLD-CPNI-GEN TO ACCOUNT-CPNI-GEN                           
+009580                               ADDRESS-CPNI-GEN                           
+009590                               CHARGES-CPNI-GEN                           
+009600         MOVE HOLD-CPNI-LTR TO ACCOUNT-CPNI-LTR                           
+009610                               ADDRESS-CPNI-LTR                           
+009620                               CHARGES-CPNI-LTR                           
+009630         MOVE HOLD-CPNI-MCH TO ACCOUNT-CPNI-MCH                           
+009640                               ADDRESS-CPNI-MCH                           
+009650                               CHARGES-CPNI-MCH                           
+009660         MOVE HOLD-SUPPRESSION-IND TO ACCOUNT-SUPPRESSION-IND             
+009670                                      ADDRESS-SUPPRESSION-IND             
+009680                                      CHARGES-SUPPRESSION-IND             
+009690         WRITE ACCOUNT-TBL-REC                                            
+009700         WRITE ADDR-TBL-REC                                               
+009710         WRITE CHARGES-TBL-REC                                            
+009720         MOVE 'N' TO WRITE-ACCOUNT-IND                                    
+009730     END-IF.                                                              
+009740                                                             SKIP3        
+009750 150000-SET-EQUIP-DATA.                                                   
+009760*----------------------                                                   
+009770     EVALUATE TRUE                                                        
+009780         WHEN CRUSOC                                                      
+009790             PERFORM 151000-PROCESS-CRUSOC                                
+009800         WHEN CREQCXID                                                    
+009810             MOVE SVC-CODE-C-3-DIGIT TO HOLD-EQ-SVC-CODE                  
+009820     END-EVALUATE.                                                        
+009830                                                             SKIP1        
+009840     PERFORM 110000-READ-UNLOAD.                                          
+009850                                                             EJECT        
+009860 151000-PROCESS-CRUSOC.                                                   
+009870*----------------------                                                   
+009880     PERFORM 180000-EXPAND-IT.                                            
+009890     MOVE HOLD-ACCT-NPA-NUM      TO USOC-NPA.                             
+009900     MOVE HOLD-ACCT-NXX-NUM      TO USOC-NXX.                             
+009910     MOVE HOLD-ACCT-LINE-NUM     TO USOC-LINE.                            
+009920     MOVE HOLD-ACCT-CUST-CODE    TO USOC-CUSTCODE.                        
+009930     MOVE USOC-C                 TO USOC-USOC.                            
+009940     MOVE USOC-QUAN-C            TO USOC-QUAN.                            
+009950     MOVE USOC-RATE-C            TO USOC-RATE.                            
+009960     MOVE ADDL-LINE-IND-C        TO USOC-ADDL-LINE-IND.                   
+009970     MOVE HOLD-EQ-SVC-CODE       TO USOC-SVC-CODE.                        
+009980     MOVE SITE-RAO               TO USOC-RAO.                             
+009990     MOVE TOLL-BILL-EXCEPT-IND-C TO USOC-TBE.                             
+010000     MOVE PIC-CODE-C             TO USOC-PIC.                             
+010010     MOVE HOLD-RES-BUS-IND       TO USOC-RES-BUS-IND.                     
+010020     MOVE HOLD-BUS-UNIT-IND      TO USOC-BUS-UNIT-IND.                    
+010030     MOVE HOLD-CPNI-CPE          TO USOC-CPNI-CPE.                        
+010040     MOVE HOLD-CPNI-ESP          TO USOC-CPNI-ESP.                        
+010050     MOVE HOLD-CPNI-GEN          TO USOC-CPNI-GEN.                        
+010060     MOVE HOLD-CPNI-LTR          TO USOC-CPNI-LTR.                        
+010070     MOVE HOLD-CPNI-MCH          TO USOC-CPNI-MCH.                        
+010080     MOVE HOLD-SUPPRESSION-IND   TO USOC-SUPPRESSION-IND.                 
+010090     EVALUATE TRUE                                                        
+010100         WHEN ID-NUM-TYPE-C = 'X' OR 'L' OR 'R'                           
+010110             MOVE ID-NUM-NPA-C    TO USOC-LINE-NPA                        
+010120             MOVE ID-NUM-NNX-C    TO USOC-LINE-NXX                        
+010130             MOVE ID-NUM-LINE-C   TO USOC-LINE-LINE                       
+010140         WHEN ID-NUM-TYPE-C = 'H' OR 'J' AND                              
+010150              TOLL-GUIDE-NUM-TYPE-C = 'A'                                 
+010160             MOVE TOLL-GUIDE-NUM-NPA-C   TO USOC-LINE-NPA                 
+010170             MOVE TOLL-GUIDE-NUM-NNX-C   TO USOC-LINE-NXX                 
+010180             MOVE TOLL-GUIDE-NUM-LINE-C  TO USOC-LINE-LINE                
+010190         WHEN OTHER                                                       
+010200             MOVE SPACES TO USOC-LINE-NPA                                 
+010210             MOVE SPACES TO USOC-LINE-NXX                                 
+010220             MOVE SPACES TO USOC-LINE-LINE                                
+010230     END-EVALUATE.                                                        
+010231     IF ID-NUM-TYPE-C = 'B' OR 'A' OR 'F' OR 'D' OR 'P' OR                
+010232                        'N' OR 'T'                                        
+010233         MOVE ID-NUM-C TO USOC-CIRCUIT-NUMBER                             
+010237     ELSE                                                                 
+010238         MOVE SPACES TO USOC-CIRCUIT-NUMBER                               
+010239     END-IF.                                                              
+010240     MOVE EXTRACT-DATE                   TO USOC-EXTRACT-DATE.            
+010250     ADD 1                               TO WS-USOC-SEQ-NUMBER.           
+010260     MOVE WS-USOC-SEQ-NUMBER TO USOC-SEQ-NUMBER.                          
+010270                                                             SKIP1        
+010280     IF DESCR-RMK-C-EXIST                                                 
+010290         IF DESCR-RMK-C NOT EQUAL SPACES                                  
+010300             PERFORM 151100-RTV-FIDS-FROM-RMKS                            
+010310         END-IF                                                           
+010320     END-IF.                                                              
+010330     PERFORM 160000-WRITE-USOC.                                           
+010340                                                             EJECT        
+010350 151100-RTV-FIDS-FROM-RMKS.                                               
+010360*--------------------------                                               
+010370     MOVE ZEROES TO ZLL-FID-LEN                                           
+010380                    ZLT-FID-LEN                                           
+010390                    ZLM-FID-LEN                                           
+010400                    CAS-FID-LEN                                           
+010410                    TN-FID-LEN                                            
+010420                    TRAK-FID-LEN                                          
+010421                    ZSUF-FID-LEN.                                         
+010430     MOVE SPACES TO ZLL-FID-STATUS-CODE                                   
+010440                    ZLT-FID-STATUS-CODE                                   
+010450                    ZLM-FID-STATUS-CODE                                   
+010460                    CAS-FID-STATUS-CODE                                   
+010470                    TN-FID-STATUS-CODE                                    
+010480                    TRAK-FID-STATUS-CODE                                  
+010481                    ZSUF-FID-STATUS-CODE.                                 
+010490     MOVE SPACES TO ZLL-FID-DATA                                          
+010500                    ZLT-FID-DATA                                          
+010510                    ZLM-FID-DATA                                          
+010520                    CAS-FID-DATA                                          
+010530                    TN-FID-DATA                                           
+010540                    TRAK-FID-DATA                                         
+010541                    ZSUF-FID-DATA.                                        
+010550     MOVE 'ZLL ' TO ZLL-FID-FID.                                          
+010560     MOVE 'ZLT ' TO ZLT-FID-FID.                                          
+010570     MOVE 'ZLM ' TO ZLM-FID-FID.                                          
+010580     MOVE 'CAS ' TO CAS-FID-FID.                                          
+010590     MOVE 'TN  ' TO TN-FID-FID.                                           
+010600     MOVE 'TRAK' TO TRAK-FID-FID.                                         
+010601     MOVE 'ZSUF' TO ZSUF-FID-FID.                                         
+010610     IF HOLD-RES-BUS-IND = '1'                                            
+010620         CALL RA08SSFF USING                                              
+010630               BY REFERENCE GU                                            
+010640               BY REFERENCE FIDCB-CRUSOC                                  
+010650               BY REFERENCE ZLL-FSA                                       
+010660               BY REFERENCE TN-FSA                                        
+010670         END-CALL                                                         
+010680     ELSE                                                                 
+010690         CALL RA08SSFF USING                                              
+010700               BY REFERENCE GU                                            
+010710               BY REFERENCE FIDCB-CRUSOC                                  
+010720               BY REFERENCE ZLT-FSA                                       
+010730               BY REFERENCE ZLM-FSA                                       
+010740               BY REFERENCE CAS-FSA                                       
+010750               BY REFERENCE TN-FSA                                        
+010760               BY REFERENCE TRAK-FSA                                      
+010761               BY REFERENCE ZSUF-FSA                                      
+010770         END-CALL                                                         
+010780     END-IF.                                                              
+010790     IF RETURN-CODE = ZEROES                                              
+010800       IF MYFIDCB-STATUS = SPACES OR 'GE' OR 'AC'                         
+010810          PERFORM 151110-CHECK-STATUS                                     
+010820       ELSE                                                               
+010830         DISPLAY 'INVALID STATUS CODE ON MYFIDCB OF: '                    
+010840            MYFIDCB-STATUS ' FOR ACCOUNT: ' HOLD-ACCT                     
+010850         DISPLAY 'ERROR MESSAGE: '                                        
+010860            MYFIDCB-ERROR-MSG                                             
+010870         DISPLAY 'FID DATA: ' DESCR-RMK-C                                 
+010880         SET FID-ERRORS-FOUND TO TRUE                                     
+010890       END-IF                                                             
+010900     ELSE                                                                 
+010910       MOVE RETURN-CODE TO HOLD-RETURN-CODE                               
+010920       DISPLAY 'INVALID RETURN CODE FROM RA08SSFF OF: '                   
+010930            HOLD-RETURN-CODE                                              
+010940     END-IF.                                                              
+010950                                                             EJECT        
+010960 151110-CHECK-STATUS.                                                     
+010970*--------------------                                                     
+010980****************************************************************          
+010990*  THE STATEMENTS TO CHECK FOR THE TN FID MUST REMAIN AS THE   *          
+011000*  FIRST STATEMENTS OF THIS PARAGRAPH TO INSURE THAT THE TN    *          
+011010*  FIELDS ON THE FID RECORDS ARE CORRECTLY POPULATED           *          
+011020****************************************************************          
+011030     IF TN-FID-STATUS-CODE = SPACES OR 'FT'                               
+011040        MOVE 'TN '        TO USOC-FID-FID                                 
+011050        MOVE HOLD-ACCT-NPA-NUM TO USOC-LINE-NPA                           
+011060        MOVE TN-FID-DATA(1:3)  TO USOC-LINE-NXX                           
+011070        MOVE TN-FID-DATA(5:4)  TO USOC-LINE-LINE                          
+011080     END-IF.                                                              
+011090     IF HOLD-RES-BUS-IND = '1'                                            
+011100         IF ZLL-FID-STATUS-CODE = SPACES OR 'FT'                          
+011110            MOVE 'ZLL'        TO USOC-FID-FID                             
+011120            MOVE ZLL-FID-DATA TO USOC-FID-DATA                            
+011130            PERFORM 151120-CREATE-USOC-FID-REC                            
+011140         END-IF                                                           
+011150     ELSE                                                                 
+011160         IF ZLT-FID-STATUS-CODE = SPACES OR 'FT'                          
+011170            MOVE 'ZLT'        TO USOC-FID-FID                             
+011180            MOVE ZLT-FID-DATA TO USOC-FID-DATA                            
+011190            PERFORM 151120-CREATE-USOC-FID-REC                            
+011200         END-IF                                                           
+011210         IF ZLM-FID-STATUS-CODE = SPACES OR 'FT'                          
+011220            MOVE 'ZLM'        TO USOC-FID-FID                             
+011230            MOVE ZLM-FID-DATA TO USOC-FID-DATA                            
+011240            PERFORM 151120-CREATE-USOC-FID-REC                            
+011250         END-IF                                                           
+011260         IF CAS-FID-STATUS-CODE = SPACES OR 'FT'                          
+011270            MOVE 'CAS'        TO USOC-FID-FID                             
+011280            MOVE CAS-FID-DATA TO USOC-FID-DATA                            
+011290            PERFORM 151120-CREATE-USOC-FID-REC                            
+011300         END-IF                                                           
+011310         IF TRAK-FID-STATUS-CODE = SPACES OR 'FT'                         
+011320            MOVE 'TRAK'        TO USOC-FID-FID                            
+011330            MOVE TRAK-FID-DATA TO USOC-FID-DATA                           
+011340            PERFORM 151120-CREATE-USOC-FID-REC                            
+011350         END-IF                                                           
+011351         IF ZSUF-FID-STATUS-CODE = SPACES OR 'FT'                         
+011352            MOVE 'ZSUF'        TO USOC-FID-FID                            
+011353            MOVE ZSUF-FID-DATA TO USOC-FID-DATA                           
+011354            PERFORM 151120-CREATE-USOC-FID-REC                            
+011355         END-IF                                                           
+011360     END-IF.                                                              
+011370                                                             EJECT        
+011380 151120-CREATE-USOC-FID-REC.                                              
+011390*---------------------------                                              
+011400     MOVE HOLD-ACCT-NPA-NUM    TO USOC-FID-NPA.                           
+011410     MOVE HOLD-ACCT-NXX-NUM    TO USOC-FID-NXX.                           
+011420     MOVE HOLD-ACCT-LINE-NUM   TO USOC-FID-LINE.                          
+011430     MOVE HOLD-ACCT-CUST-CODE  TO USOC-FID-CUSTCODE.                      
+011440     MOVE WS-USOC-SEQ-NUMBER   TO USOC-FID-SEQ-NUMBER.                    
+011450     MOVE USOC-LINE-NPA        TO USOC-FID-LINE-NPA.                      
+011460     MOVE USOC-LINE-NXX        TO USOC-FID-LINE-NXX.                      
+011470     MOVE USOC-LINE-LINE       TO USOC-FID-LINE-LINE.                     
+011480     MOVE EXTRACT-DATE         TO USOC-FID-EXTRACT-DATE.                  
+011490     MOVE HOLD-RES-BUS-IND     TO USOC-FID-RES-BUS-IND.                   
+011500     MOVE HOLD-BUS-UNIT-IND    TO USOC-FID-BUS-UNIT-IND.                  
+011510     MOVE HOLD-CPNI-CPE        TO USOC-FID-CPNI-CPE.                      
+011520     MOVE HOLD-CPNI-ESP        TO USOC-FID-CPNI-ESP.                      
+011530     MOVE HOLD-CPNI-GEN        TO USOC-FID-CPNI-GEN.                      
+011540     MOVE HOLD-CPNI-LTR        TO USOC-FID-CPNI-LTR.                      
+011550     MOVE HOLD-CPNI-MCH        TO USOC-FID-CPNI-MCH.                      
+011560     MOVE HOLD-SUPPRESSION-IND TO USOC-FID-SUPPRESSION-IND.               
+011570     WRITE USOC-FID-TBL-REC.                                              
+011580                                                                          
+011590 160000-WRITE-USOC.                                                       
+011600*------------------                                                       
+011610     IF USOC-SEQ-NUMBER = 9999999                                         
+011620         DISPLAY '*******************************************'            
+011630         DISPLAY '* THE DB2 DATABASE IS SETUP TO HANDLE UP  *'            
+011640         DISPLAY '* TO 9,999,9999 USOC RECORDS PER ACCOUNT. *'            
+011650         DISPLAY '* THIS NUMBER HAS BEEN EXCEEDED.  CONTACT *'            
+011660         DISPLAY '* ANALYST.                                *'            
+011670         DISPLAY '*******************************************'            
+011680         CALL SN01AAB USING ABEND-CODE-904                                
+011690     END-IF.                                                              
+011700     WRITE USOC-TBL-REC.                                                  
+011710 180000-EXPAND-IT.                                                        
+011720*-----------------                                                        
+011730     MOVE SPACES TO EXPANDED-RECORD-STORAGE-AREA.                         
+011740     CALL EXPAND USING PROCESS-REC-AREA                                   
+011750                       EXPANDED-RECORD-STORAGE-AREA                       
+011760                       DB-VERSION.                                        
+011770         IF RETURN-CODE = 0                                               
+011780             NEXT SENTENCE                                                
+011790         ELSE                                                             
+011800             DISPLAY '*******************************************'        
+011810             DISPLAY '* USING FASTSCAN FILES, RECEIVED A        *'        
+011820             DISPLAY '* NON ZERO RETURN CODE ON THE EXPAND      *'        
+011830             DISPLAY '* SUBROUTINE.  CONTACT ANALYST.           *'        
+011840             DISPLAY '*******************************************'        
+011850             MOVE RETURN-CODE TO ABEND-RETURN-CODE                        
+011860             DISPLAY 'RETURN CODE: ' ABEND-RETURN-CODE                    
+011870             DISPLAY '-------------------------------------------'        
+011880             CALL SN01AAB USING ABEND-CODE-906.                           
+011890                                                             EJECT        
+011900 200000-CLOSE.                                                            
+011910*-------------                                                            
+011920     CLOSE DATA-BASE-UNLOAD                                               
+011930           DATA-BASE-21-UNLOAD                                            
+011940           ACCT-TBL-FILE                                                  
+011950           USOC-TBL-FILE                                                  
+011960           USOC-FID-TBL-FILE                                              
+011970           MCSR-FID-TBL-FILE                                              
+011980           ADDR-TBL-FILE                                                  
+011990           CHARGES-TBL-FILE.                                              
+012000                                                             SKIP1        
+  

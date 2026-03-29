@@ -1,0 +1,1148 @@
+                                                                        08/25/09
+                                                                        DC08C5S1
+                                                                           LV035
+00001  IDENTIFICATION DIVISION.                                         08/14/09
+00002  PROGRAM-ID. DC08C5S1.                                            DC08C5S1
+00003  AUTHOR.        GARY JOHNSON.                                        LV028
+00004  INSTALLATION.  BELLSOUTH SERVICES.                               DC08C5S1
+00005  DATE-WRITTEN.  APRIL 29, 1996.                                   DC08C5S1
+00006  DATE-COMPILED. DATE-WILL-BE-SUPPLIED-BY-OS.                      DC08C5S1
+00007  SKIP2                                                            DC08C5S1
+00008 ***********************N O T I C E******************************* DC08C5S1
+00009 *   NOT FOR DISCLOSURE OUTSIDE THE BELLSOUTH COMPANIES          * DC08C5S1
+00010 ***************************************************************** DC08C5S1
+00011 *                                                               * DC08C5S1
+00012 *  OBJECTIVES: MERGE THE RES USOC SORTED INSERT FILE WITH       * DC08C5S1
+00013 *              THE RES USOC FAST LOAD FILE AND UPDATE THE       * DC08C5S1
+00014 *              CPNI INDICATOR ON THE COMBINED FILE WITH THE     * DC08C5S1
+00015 *              CPNI INDICATOR FROM THE LIVE CPNI FILE.          * DC08C5S1
+00016 *              CREATE ARCHIVE FILES IF THE RECORD WAS ACTIVE    * DC08C5S1
+00017 *              ON THE INPUT ARCHIVE DATE, AND PURGE RECORDS     * DC08C5S1
+00018 *              WITH END DATE BEFORE INPUT PURGE DATE.           * DC08C5S1
+00019 *                                                               * DC08C5S1
+00020 *  INPUT:      RUSOCIMT - RESIDENTIAL USOC INSERT FILE          * DC08C5S1
+00021 *              RUSOCFL  - RESIDENTIAL USOC FAST LOAD FILE       * DC08C5S1
+00022 *              RCPNILST - RESIDENTIAL LIVE CPNI FILE            * DC08C5S1
+00023 *              DATEFILE - ARCHIVE AND PURGE DATES.              * DC08C5S1
+00024 *                                                               * DC08C5S1
+00025 *  OUTPUT:     RUSOCIM  - RESIDENTIAL USOC FILE UPDATED W CPNI  * DC08C5S1
+00026 *                         READY FOR FAST LOAD                   * DC08C5S1
+00027 *              OBSOUTH    BELL SOUTH ARCHIVE FILE               * DC08C5S1
+00028 *              OCLEC      CLEC ARCHIVE FILE                     * DC08C5S1
+00029 *              OCLECMAS   CLEC MAST ARCHIVE FILE                * DC08C5S1
+00030 *                                                               * DC08C5S1
+00031 *  CALLED                                                       * DC08C5S1
+00032 *  PROGRAMS:   NONE                                             * DC08C5S1
+00033 *                                                               * DC08C5S1
+00034 *+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++* DC08C5S1
+00035 *                  HISTORY OF PROGRAM                           * DC08C5S1
+00036 *  DATE      CHANGES                                   USERID   * DC08C5S1
+00037 *  04/29/96  ORIGINAL CODE                             PZKQRCQ  * DC08C5S1
+00038 *  04/09/97  ADD ACCT-TYPE-CD (RESELLER)               PZKQRCQ  * DC08C5S1
+00039 *  02/13/98  ADD PURGE ROUTINE AND ARCHIVE FILES       PZKQRCQ  * DC08C5S1
+00040 *  09/18/98  UPDATE FOR Y2K                            PZKQRCQ  * DC08C5S1
+00041 *  04/23/99  1) INCREASE REC LENGTH FOR LNP-NPA & NXX  PZKQRCQ  * DC08C5S1
+00042 *            2) REPLACE COPYBOOK DC08C5S1 W/DC08C581   PZKQRCQ  * DC08C5S1
+00043 *  07/29/09  CHANGES FOR WR# SIW-222622,CPNI INDICATOR  SK990J  * 222622  
+00044 *            STANDARDIZATION,LIMIT THE ROWS UPDATED     SK990J  * 222622  
+00045 *            BASED ON END DATE                          SK990J  * 222622  
+00045 *  08/25/09  RE-COMPILED TO ADD COMPILE DATE DISPLAY    VN855J  * 222622  
+00046 ***************************************************************** DC08C5S1
+00047  EJECT                                                            DC08C5S1
+00048  ENVIRONMENT DIVISION.                                            DC08C5S1
+00049  SKIP2                                                            DC08C5S1
+00050  CONFIGURATION SECTION.                                           DC08C5S1
+00051  SKIP2                                                            DC08C5S1
+00052  SOURCE-COMPUTER. IBM-370.                                        DC08C5S1
+00053  OBJECT-COMPUTER. IBM-370.                                        DC08C5S1
+00054  SKIP2                                                            DC08C5S1
+00055  SPECIAL-NAMES.                                                   DC08C5S1
+00056      C01 IS TOP-OF-PAGE.                                          DC08C5S1
+00057                                                                   DC08C5S1
+00058  INPUT-OUTPUT SECTION.                                            DC08C5S1
+00059  SKIP2                                                            DC08C5S1
+00060  FILE-CONTROL.                                                    DC08C5S1
+00061                                                                   DC08C5S1
+00062      SELECT I-RUSOCIMT      ASSIGN TO   RUSOCIMT                  DC08C5S1
+00063                             FILE STATUS WS-IND-FILE-STATUS.       DC08C5S1
+00064                                                                   DC08C5S1
+00065      SELECT I-RUSOCFL       ASSIGN TO   RUSOCFL                   DC08C5S1
+00066                             FILE STATUS WS-IND-FILE-STATUS.       DC08C5S1
+00067                                                                   DC08C5S1
+00068      SELECT I-RCPNILST      ASSIGN TO   RCPNILST                  DC08C5S1
+00069                             FILE STATUS WS-IND-FILE-STATUS.       DC08C5S1
+00070                                                                   DC08C5S1
+00071      SELECT I-DATEFILE      ASSIGN TO   DATEFILE                  DC08C5S1
+00072                             FILE STATUS WS-IND-FILE-STATUS.       DC08C5S1
+00073                                                                   DC08C5S1
+00074      SELECT O-RUSOCIM       ASSIGN TO   RUSOCIM                   DC08C5S1
+00075                             FILE STATUS WS-IND-FILE-STATUS.       DC08C5S1
+00076                                                                   DC08C5S1
+00077      SELECT O-BSOUTH        ASSIGN TO   OBSOUTH                   DC08C5S1
+00078                             FILE STATUS WS-IND-FILE-STATUS.       DC08C5S1
+00079                                                                   DC08C5S1
+00080      SELECT O-CLEC          ASSIGN TO   OCLEC                     DC08C5S1
+00081                             FILE STATUS WS-IND-FILE-STATUS.       DC08C5S1
+00082                                                                   DC08C5S1
+00083      SELECT O-CLECMAST      ASSIGN TO   OCLECMAS                  DC08C5S1
+00084                             FILE STATUS WS-IND-FILE-STATUS.       DC08C5S1
+00085  EJECT                                                            DC08C5S1
+00086  DATA DIVISION.                                                   DC08C5S1
+00087  SKIP2                                                            DC08C5S1
+00088  FILE SECTION.                                                    DC08C5S1
+00089  SKIP2                                                            DC08C5S1
+00090  FD  I-RUSOCIMT                                                   DC08C5S1
+00091      LABEL RECORDS ARE STANDARD                                   DC08C5S1
+00092      RECORDING MODE F                                             DC08C5S1
+00093      RECORD CONTAINS 90 CHARACTERS                                DC08C5S1
+00094      BLOCK CONTAINS 0 CHARACTERS                                  DC08C5S1
+00095      DATA RECORD IS I-RUSOCIMT-REC.                               DC08C5S1
+00096                                                                   DC08C5S1
+00097  01  I-RUSOCIMT-REC.                                              DC08C5S1
+00098      COPY DC08C581.                                               DC08C5S1
+00099  SKIP2                                                            DC08C5S1
+00100  FD  I-RUSOCFL                                                    DC08C5S1
+00101      LABEL RECORDS ARE STANDARD                                   DC08C5S1
+00102      RECORDING MODE F                                             DC08C5S1
+00103      RECORD CONTAINS  90 CHARACTERS                               DC08C5S1
+00104      BLOCK CONTAINS 0 CHARACTERS                                  DC08C5S1
+00105      DATA RECORD IS I-RUSOCFL-REC.                                DC08C5S1
+00106                                                                   DC08C5S1
+00107  01  I-RUSOCFL-REC.                                               DC08C5S1
+00108      COPY DC08C581.                                               DC08C5S1
+00109  SKIP2                                                            DC08C5S1
+00110  FD  I-RCPNILST                                                   DC08C5S1
+00111      LABEL RECORDS ARE STANDARD                                   DC08C5S1
+00112      RECORDING MODE F                                             DC08C5S1
+00113      RECORD CONTAINS 10 CHARACTERS                                DC08C5S1
+00114      BLOCK CONTAINS 0 CHARACTERS                                  DC08C5S1
+00115      DATA RECORD IS I-RCPNILST-REC.                               DC08C5S1
+00116                                                                   DC08C5S1
+00117  01  I-RCPNILST-REC.                                              DC08C5S1
+00118      COPY DC08C7A1.                                               DC08C5S1
+00119  SKIP2                                                            DC08C5S1
+00120  FD  I-DATEFILE                                                   DC08C5S1
+00121      LABEL RECORDS ARE STANDARD                                   DC08C5S1
+00122      RECORDING MODE F                                             DC08C5S1
+00123      RECORD CONTAINS 80 CHARACTERS                                DC08C5S1
+00124      BLOCK CONTAINS 0 CHARACTERS                                  DC08C5S1
+00125      DATA RECORD IS I-DATEFILE-REC.                               DC08C5S1
+00126                                                                   DC08C5S1
+00127  01  I-DATEFILE-REC.                                              DC08C5S1
+00128      COPY DC08CPUR.                                               DC08C5S1
+00129  SKIP2                                                            DC08C5S1
+00130  FD  O-RUSOCIM                                                    DC08C5S1
+00131      LABEL RECORDS ARE STANDARD                                   DC08C5S1
+00132      RECORDING MODE F                                             DC08C5S1
+00133      RECORD CONTAINS  90 CHARACTERS                               DC08C5S1
+00134      BLOCK CONTAINS 0 CHARACTERS                                  DC08C5S1
+00135      DATA RECORD IS O-RUSOCIM-REC.                                DC08C5S1
+00136                                                                   DC08C5S1
+00137  01  O-RUSOCIM-REC.                                               DC08C5S1
+00138      COPY DC08C581.                                               DC08C5S1
+00139  SKIP2                                                            DC08C5S1
+00140  FD  O-BSOUTH                                                     DC08C5S1
+00141      LABEL RECORDS ARE STANDARD                                   DC08C5S1
+00142      RECORDING MODE F                                             DC08C5S1
+00143      RECORD CONTAINS  90 CHARACTERS                               DC08C5S1
+00144      BLOCK CONTAINS 0 CHARACTERS                                  DC08C5S1
+00145      DATA RECORD IS O-BSOUTH-USOC-REC.                            DC08C5S1
+00146                                                                   DC08C5S1
+00147  01  O-BSOUTH-USOC-REC.                                           DC08C5S1
+00148      COPY DC08C581.                                               DC08C5S1
+00149  SKIP2                                                            DC08C5S1
+00150  FD  O-CLEC                                                       DC08C5S1
+00151      LABEL RECORDS ARE STANDARD                                   DC08C5S1
+00152      RECORDING MODE F                                             DC08C5S1
+00153      RECORD CONTAINS  90 CHARACTERS                               DC08C5S1
+00154      BLOCK CONTAINS 0 CHARACTERS                                  DC08C5S1
+00155      DATA RECORD IS O-CLEC-USOC-REC.                              DC08C5S1
+00156                                                                   DC08C5S1
+00157  01  O-CLEC-USOC-REC.                                             DC08C5S1
+00158      COPY DC08C581.                                               DC08C5S1
+00159  SKIP2                                                            DC08C5S1
+00160  FD  O-CLECMAST                                                   DC08C5S1
+00161      LABEL RECORDS ARE STANDARD                                   DC08C5S1
+00162      RECORDING MODE F                                             DC08C5S1
+00163      RECORD CONTAINS  90 CHARACTERS                               DC08C5S1
+00164      BLOCK CONTAINS 0 CHARACTERS                                  DC08C5S1
+00165      DATA RECORD IS O-CLECMAST-USOC-REC.                          DC08C5S1
+00166                                                                   DC08C5S1
+00167  01  O-CLECMAST-USOC-REC.                                         DC08C5S1
+00168      COPY DC08C581.                                               DC08C5S1
+00169  EJECT                                                            DC08C5S1
+00170  WORKING-STORAGE SECTION.                                         DC08C5S1
+       01  CPNI-COUNT                       PIC 9(3) VALUE 0.                   
+                                                                                
+00171  01  FILLER                         PIC X(32)                     DC08C5S1
+00172                          VALUE 'WORKING-STORAGE BEGINS HERE'.     DC08C5S1
+                                                                                
+                                                                                
+       01  COMPILE-DATE                     PIC X(20) VALUE SPACES.     222622  
+00173  SKIP2                                                            DC08C5S1
+00174 ***************************************************************** DC08C5S1
+00175 **  CONSTANTS                                                  ** DC08C5S1
+00176 ***************************************************************** DC08C5S1
+00177    01 CONSTANTS.                                                  DC08C5S1
+00178        05 WS-CON-NO                        PIC X     VALUE 'N'.   DC08C5S1
+00179        05 WS-CON-YES                       PIC X     VALUE 'Y'.   DC08C5S1
+00180                                                                   DC08C5S1
+00181 ***************************************************************** DC08C5S1
+00182 **                 COUNTERS                                    ** DC08C5S1
+00183 ***************************************************************** DC08C5S1
+00184  01  COUNTERS.                                                    DC08C5S1
+00185        05  WS-CTR-READ-RUSOCIMT              PIC 9(09) COMP-3     DC08C5S1
+00186                                                     VALUE ZEROS.  DC08C5S1
+00187        05  WS-CTR-READ-RUSOCFL               PIC 9(09) COMP-3     DC08C5S1
+00188                                                     VALUE ZEROS.  DC08C5S1
+00189        05  WS-CTR-READ-RCPNILST              PIC 9(09) COMP-3     DC08C5S1
+00190                                                     VALUE ZEROS.  DC08C5S1
+00191        05  WS-CTR-READ-DATEFILE              PIC 9(09) COMP-3     DC08C5S1
+00192                                                     VALUE ZEROS.  DC08C5S1
+00193        05  WS-CTR-WRITE-RUSOCIM              PIC 9(09) COMP-3     DC08C5S1
+00194                                                     VALUE ZEROS.  DC08C5S1
+00195        05  WS-CTR-WRITE-BSOUTH               PIC 9(09) COMP-3     DC08C5S1
+00196                                                     VALUE ZEROS.  DC08C5S1
+00197        05  WS-CTR-WRITE-CLEC                 PIC 9(09) COMP-3     DC08C5S1
+00198                                                     VALUE ZEROS.  DC08C5S1
+00199        05  WS-CTR-WRITE-CLECMAST             PIC 9(09) COMP-3     DC08C5S1
+00200                                                     VALUE ZEROS.  DC08C5S1
+00201        05  WS-CTR-RECORDS-CHANGED            PIC 9(09) COMP-3     DC08C5S1
+00202                                                     VALUE ZEROS.  DC08C5S1
+00203        05  WS-CTR-RECORDS-BS-PURGED          PIC 9(09) COMP-3     DC08C5S1
+00204                                                     VALUE ZEROS.  DC08C5S1
+00205        05  WS-CTR-RECORDS-CM-PURGED          PIC 9(09) COMP-3     DC08C5S1
+00206                                                     VALUE ZEROS.  DC08C5S1
+00207        05  WS-CTR-RECORDS-CLEC-PURGED        PIC 9(09) COMP-3     DC08C5S1
+00208                                                     VALUE ZEROS.  DC08C5S1
+00209        05  WS-CTR-RECORDS-NOT-CHANGED        PIC 9(09) COMP-3     DC08C5S1
+00210                                                     VALUE ZEROS.  DC08C5S1
+00211  SKIP2                                                            DC08C5S1
+00212 ***************************************************************** DC08C5S1
+00213 **                 INDICATORS                                  ** DC08C5S1
+00214 ***************************************************************** DC08C5S1
+00215     01 INDICATORS.                                                DC08C5S1
+00216                                                                   DC08C5S1
+00217        05  WS-IND-EOF-RUSOCIMT           PIC X        VALUE 'N'.  DC08C5S1
+00218            88  WS-IND-EOF-RUSOCIMT-NOT-REACHD         VALUE 'N'.  DC08C5S1
+00219            88  WS-IND-EOF-RUSOCIMT-REACHED            VALUE 'Y'.  DC08C5S1
+00220        05  WS-IND-EOF-RUSOCFL            PIC X        VALUE 'N'.  DC08C5S1
+00221            88  WS-IND-EOF-RUSOCFL-NOT-REACHD          VALUE 'N'.  DC08C5S1
+00222            88  WS-IND-EOF-RUSOCFL-REACHED             VALUE 'Y'.  DC08C5S1
+00223        05  WS-IND-EOF-CPNILST            PIC X        VALUE 'N'.  DC08C5S1
+00224            88  WS-IND-EOF-CPNILST-NOT-REACHD          VALUE 'N'.  DC08C5S1
+00225            88  WS-IND-EOF-CPNILST-REACHED             VALUE 'Y'.  DC08C5S1
+00226        05  WS-IND-EOF-DATEFILE           PIC X        VALUE 'N'.  DC08C5S1
+00227            88  WS-IND-EOF-DATEFIL-NOT-REACHD          VALUE 'N'.  DC08C5S1
+00228            88  WS-IND-EOF-DATEFIL-REACHED             VALUE 'Y'.  DC08C5S1
+00229                                                                   DC08C5S1
+00230        05  WS-SAAN-KEY.                                           DC08C5S1
+00231            10  WS-SAAN                   PIC S9(10)V99 COMP-3.    DC08C5S1
+00232            10  WS-SAAN-ACCT-SEQ          PIC S9(04)    COMP.      DC08C5S1
+00233                                                                   DC08C5S1
+00234        05  WS-IND-FILE-STATUS.                                    DC08C5S1
+00235            10  WS-IND-FILE-STATUS-POS1   PIC X.                   DC08C5S1
+00236                88  WS-IND-STATUS-OK      VALUES ARE '0' THRU '1'. DC08C5S1
+00237                88  WS-IND-STATUS-BAD     VALUES ARE '2' THRU '9'. DC08C5S1
+00238            10  WS-IND-FILE-STATUS-POS2   PIC X.                   DC08C5S1
+00239  SKIP2                                                            DC08C5S1
+00240 ***************************************************************** DC08C5S1
+00241 **                 DATES                                       ** DC08C5S1
+00242 ***************************************************************** DC08C5S1
+00243      COPY DC08CWD0.                                               DC08C5S1
+00244                                                                   DC08C5S1
+00245      05  RUSOC-ARCHIVE-DATE    PIC X(8).                          DC08C5S1
+00246      05  RUSOC-PURGE-DATE      PIC X(8).                          DC08C5S1
+00247                                                                   DC08C5S1
+00248  EJECT                                                            DC08C5S1
+00249 ***************************************************************** DC08C5S1
+00250 **                     DISPLAY MESSAGES                        ** DC08C5S1
+00251 ***************************************************************** DC08C5S1
+00252  01  DISPLAY-MESSAGES.                                            DC08C5S1
+00253        05  WS-RPT-HEADING-1.                                      DC08C5S1
+00254            10 WS-RPT-HEADING-1-CC            PIC X  VALUE '1'.    DC08C5S1
+00255            10 FILLER                         PIC X(27)            DC08C5S1
+00256                                                     VALUE SPACES. DC08C5S1
+00257            10 FILLER                         PIC X(26)            DC08C5S1
+00258               VALUE 'SIW/CDC PROGRAM STATISTICS'.                 DC08C5S1
+00259        05  WS-RPT-HEADING-2.                                      DC08C5S1
+00260            10 WS-RPT-HEADING-2-CC            PIC X  VALUE ' '.    DC08C5S1
+00261            10 FILLER                         PIC X(16)            DC08C5S1
+00262                                                     VALUE SPACES. DC08C5S1
+00263            10 FILLER                         PIC X(49)  VALUE     DC08C5S1
+00264            'RESIDENTIAL USOC CPNI UPDATE PROGRAM (DC08C5S1)'.     DC08C5S1
+00265        05  WS-RPT-HEADING-3.                                      DC08C5S1
+00266            10 WS-RPT-HEADING-3-CC            PIC X  VALUE ' '.    DC08C5S1
+00267            10 FILLER                         PIC X(6)             DC08C5S1
+00268                                                   VALUE 'DATE: '. DC08C5S1
+00269            10 WS-RPT-HEADING-MONTH           PIC XX.              DC08C5S1
+00270            10 FILLER                         PIC X  VALUE '/'.    DC08C5S1
+00271            10 WS-RPT-HEADING-DAY             PIC XX.              DC08C5S1
+00272            10 FILLER                         PIC X  VALUE '/'.    DC08C5S1
+00273            10 WS-RPT-HEADING-YEAR            PIC XXXX.            DC08C5S1
+00274        05  WS-RPT-ARCHIVE-LINE.                                   DC08C5S1
+00275            10  FILLER           PIC X     VALUE ' '.              DC08C5S1
+00276            10  FILLER           PIC X(14) VALUE 'ARCHIVE DATE:'.  DC08C5S1
+00277            10  WS-RPT-ARCHIVE-DATE   PIC X(8).                    DC08C5S1
+00278        05  WS-RPT-PURGE-LINE.                                     DC08C5S1
+00279            10  FILLER           PIC X     VALUE ' '.              DC08C5S1
+00280            10  FILLER           PIC X(14) VALUE 'PURGE DATE:'.    DC08C5S1
+00281            10  WS-RPT-PURGE-DATE     PIC X(8).                    DC08C5S1
+00282                                                                   DC08C5S1
+00283        05  WS-RPT-RECS-READ-HEADER.                               DC08C5S1
+00284            10 FILLER                         PIC X  VALUE ' '.    DC08C5S1
+00285            10 FILLER                         PIC X(20) VALUE      DC08C5S1
+00286                       'RECORDS READ: '.                           DC08C5S1
+00287        05  WS-RPT-READ-RUSOCIMT.                                  DC08C5S1
+00288            10 FILLER                         PIC X  VALUE ' '.    DC08C5S1
+00289            10 FILLER                         PIC X(40) VALUE      DC08C5S1
+00290                       '   INSERT RECORDS (RUSOCIMT)          ='.  DC08C5S1
+00291            10 WS-RPT-RUSOCIMT                PIC ZZZ,ZZZ,ZZ9.     DC08C5S1
+00292        05  WS-RPT-READ-RUSOCFL.                                   DC08C5S1
+00293            10 FILLER                         PIC X  VALUE ' '.    DC08C5S1
+00294            10 FILLER                         PIC X(40) VALUE      DC08C5S1
+00295                       '   FAST LOAD RECORDS (RUSOCFL)        ='.  DC08C5S1
+00296            10 WS-RPT-RUSOCFL                 PIC ZZZ,ZZZ,ZZ9.     DC08C5S1
+00297        05  WS-RPT-READ-RCPNILST.                                  DC08C5S1
+00298            10 FILLER                         PIC X  VALUE ' '.    DC08C5S1
+00299            10 FILLER                         PIC X(40) VALUE      DC08C5S1
+00300                       '   RES CPNI RECORDS (RCPNILST)        ='.  DC08C5S1
+00301            10 WS-RPT-RCPNILST                PIC ZZZ,ZZZ,ZZ9.     DC08C5S1
+00302        05  WS-RPT-READ-DATEFILE.                                  DC08C5S1
+00303            10 FILLER                         PIC X  VALUE ' '.    DC08C5S1
+00304            10 FILLER                         PIC X(40) VALUE      DC08C5S1
+00305                       '   DATEFILE RECORDS (DATEFILE)        ='.  DC08C5S1
+00306            10 WS-RPT-DATEFILE                PIC ZZZ,ZZZ,ZZ9.     DC08C5S1
+00307                                                                   DC08C5S1
+00308        05  WS-RPT-RECS-PROCESS-HEAD.                              DC08C5S1
+00309            10 FILLER                         PIC X  VALUE ' '.    DC08C5S1
+00310            10 FILLER                         PIC X(20) VALUE      DC08C5S1
+00311                       'RECORDS PROCESSED:'.                       DC08C5S1
+00312        05  WS-RPT-RECORDS-CHANGED.                                DC08C5S1
+00313            10 FILLER                         PIC X  VALUE ' '.    DC08C5S1
+00314            10 FILLER                         PIC X(40) VALUE      DC08C5S1
+00315                       '   NUMBER OF RECORDS UPDATED          ='.  DC08C5S1
+00316            10 WS-RPT-RECS-CHANGED            PIC ZZZ,ZZZ,ZZ9.     DC08C5S1
+00317        05  WS-RPT-RECORDS-NOCHG.                                  DC08C5S1
+00318            10 FILLER                         PIC X  VALUE ' '.    DC08C5S1
+00319            10 FILLER                         PIC X(40) VALUE      DC08C5S1
+00320                       '   NUMBER OF RECORDS NOT CHANGED      ='.  DC08C5S1
+00321            10 WS-RPT-RECS-NOCHG              PIC ZZZ,ZZZ,ZZ9.     DC08C5S1
+00322                                                                   DC08C5S1
+00323        05  WS-RPT-RECS-PURGED-HEAD.                               DC08C5S1
+00324            10 FILLER                         PIC X  VALUE ' '.    DC08C5S1
+00325            10 FILLER                         PIC X(20) VALUE      DC08C5S1
+00326                       'RECORDS PURGED:'.                          DC08C5S1
+00327        05  WS-RPT-BS-RECORDS-PURGED.                              DC08C5S1
+00328            10 FILLER                         PIC X  VALUE ' '.    DC08C5S1
+00329            10 FILLER                         PIC X(40) VALUE      DC08C5S1
+00330                       '   BELL SOUTH RECORDS PURGED          ='.  DC08C5S1
+00331            10 WS-RPT-BS-RECS-PURGED          PIC ZZZ,ZZZ,ZZ9.     DC08C5S1
+00332        05  WS-RPT-CLEC-RECORDS-PURGED.                            DC08C5S1
+00333            10 FILLER                         PIC X  VALUE ' '.    DC08C5S1
+00334            10 FILLER                         PIC X(40) VALUE      DC08C5S1
+00335                       '   CLEC RECORDS PURGED                ='.  DC08C5S1
+00336            10 WS-RPT-CLEC-RECS-PURGED        PIC ZZZ,ZZZ,ZZ9.     DC08C5S1
+00337        05  WS-RPT-CM-RECORDS-PURGED.                              DC08C5S1
+00338            10 FILLER                         PIC X  VALUE ' '.    DC08C5S1
+00339            10 FILLER                         PIC X(40) VALUE      DC08C5S1
+00340                       '   CLECMAST RECORDS PURGED            ='.  DC08C5S1
+00341            10 WS-RPT-CM-RECS-PURGED          PIC ZZZ,ZZZ,ZZ9.     DC08C5S1
+00342                                                                   DC08C5S1
+00343        05  WS-RPT-WRITTEN-HEADER.                                 DC08C5S1
+00344            10 FILLER                         PIC X  VALUE ' '.    DC08C5S1
+00345            10 FILLER                         PIC X(40) VALUE      DC08C5S1
+00346                       'RECORDS WRITTEN:                       '.  DC08C5S1
+00347            10 FILLER                         PIC X(79)            DC08C5S1
+00348                                                     VALUE SPACES. DC08C5S1
+00349        05  WS-RPT-WRITTEN.                                        DC08C5S1
+00350            10 FILLER                         PIC X  VALUE ' '.    DC08C5S1
+00351            10 FILLER                         PIC X(40) VALUE      DC08C5S1
+00352                       '   RES USOC INSERT RECORDS WRITTEN    ='.  DC08C5S1
+00353            10 WS-RPT-RECS-WRITTEN            PIC ZZZ,ZZZ,ZZ9.     DC08C5S1
+00354        05  WS-RPT-BSOUTH.                                         DC08C5S1
+00355            10 FILLER                         PIC X  VALUE ' '.    DC08C5S1
+00356            10 FILLER                         PIC X(40) VALUE      DC08C5S1
+00357                       '   BELL SOUTH ARCHIVE RECS WRITTEN    ='.  DC08C5S1
+00358            10 WS-RPT-RECS-BSOUTH             PIC ZZZ,ZZZ,ZZ9.     DC08C5S1
+00359        05  WS-RPT-CLEC.                                           DC08C5S1
+00360            10 FILLER                         PIC X  VALUE ' '.    DC08C5S1
+00361            10 FILLER                         PIC X(40) VALUE      DC08C5S1
+00362                       '   CLEC ARCHIVE RECS WRITTEN          ='.  DC08C5S1
+00363            10 WS-RPT-RECS-CLEC               PIC ZZZ,ZZZ,ZZ9.     DC08C5S1
+00364        05  WS-RPT-CLECMAST.                                       DC08C5S1
+00365            10 FILLER                         PIC X  VALUE ' '.    DC08C5S1
+00366            10 FILLER                         PIC X(40) VALUE      DC08C5S1
+00367                       '   CLECMAST ARCHIVE RECS WRITTEN      ='.  DC08C5S1
+00368            10 WS-RPT-RECS-CLECMAST           PIC ZZZ,ZZZ,ZZ9.     DC08C5S1
+00369                                                                   DC08C5S1
+00370  EJECT                                                            DC08C5S1
+00371 ***************************************************************** DC08C5S1
+00372 **                     ERROR-MESSAGES                          ** DC08C5S1
+00373 ***************************************************************** DC08C5S1
+00374      COPY DC08CWS9.                                               DC08C5S1
+00375                                                                   DC08C5S1
+00376        05  WS-ERR-EMPTY-RUSOCIMT              PIC X(40)           DC08C5S1
+00377                 VALUE '**  USOC INSERT FILE IS EMPTY         **'. DC08C5S1
+00378        05  WS-ERR-EMPTY-DATEFILE              PIC X(40)           DC08C5S1
+00379                 VALUE '**  DATEFILE IS EMPTY                 **'. DC08C5S1
+00380        05  WS-ERR-READ-RUSOCIMT               PIC X(40)           DC08C5S1
+00381                 VALUE '**  UNABLE TO READ RUSOCIM FILE       **'. DC08C5S1
+00382        05  WS-ERR-READ-DATEFILE               PIC X(40)           DC08C5S1
+00383                 VALUE '**  UNABLE TO READ DATEFILE           **'. DC08C5S1
+00384        05  WS-ERR-READ-RUSOCFL                PIC X(40)           DC08C5S1
+00385                 VALUE '**  UNABLE TO READ RUSOCFL FILE       **'. DC08C5S1
+00386        05  WS-ERR-READ-RCPNILST               PIC X(40)           DC08C5S1
+00387                 VALUE '**  UNABLE TO READ RCPNILST FILE      **'. DC08C5S1
+00388        05  WS-ERR-INVALID-TYPE-CODE           PIC X(40)           DC08C5S1
+00389                 VALUE '** TYPE CODE NOT B, R, OR C           **'. DC08C5S1
+00390        05  WS-ERR-INVALID-DATEFILE-REC        PIC X(40)           DC08C5S1
+00391                 VALUE '** DATEFILE RECORD NOT TYPE A OR P    **'. DC08C5S1
+00392        05  WS-ERR-KEYGROUP.                                       DC08C5S1
+00393            10  FILLER                         PIC X(10)           DC08C5S1
+00394                 VALUE '** SAAN = '.                               DC08C5S1
+00395            10  WS-ERR-SAAN                    PIC Z(10).99.       DC08C5S1
+00396            10  FILLER                         PIC X               DC08C5S1
+00397                 VALUE ' '.                                        DC08C5S1
+00398            10  WS-ERR-ACCT-SEQ                PIC 9999.           DC08C5S1
+00399            10  FILLER                         PIC X               DC08C5S1
+00400                 VALUE ' '.                                        DC08C5S1
+00401            10  WS-ERR-USOC-SEQ                PIC 9(6).99.        DC08C5S1
+00402            10  FILLER                         PIC XX              DC08C5S1
+00403                 VALUE '**'.                                       DC08C5S1
+00404        05  WS-ERR-WRITE-RUSOCIM               PIC X(40)           DC08C5S1
+00405                 VALUE '**  UNABLE TO WRITE TO RUSOCIM FILE  **'.  DC08C5S1
+00406        05  WS-ERR-WRITE-BSOUTH                PIC X(40)           DC08C5S1
+00407                 VALUE '**  UNABLE TO WRITE TO BSOUTH FILE   **'.  DC08C5S1
+00408        05  WS-ERR-WRITE-CLEC                  PIC X(40)           DC08C5S1
+00409                 VALUE '**  UNABLE TO WRITE TO CLEC FILE     **'.  DC08C5S1
+00410        05  WS-ERR-WRITE-CLECMAST              PIC X(40)           DC08C5S1
+00411                 VALUE '**  UNABLE TO WRITE TO CLECMAST FILE **'.  DC08C5S1
+00412                                                                   DC08C5S1
+00413  01  FILLER                         PIC X(32)                     DC08C5S1
+00414                          VALUE 'WORKING-STORAGE  ENDS  HERE'.     DC08C5S1
+00415  EJECT                                                            DC08C5S1
+00416  PROCEDURE DIVISION.                                              DC08C5S1
+00417                                                                   DC08C5S1
+00418 ***************************************************************** DC08C5S1
+00419 *                                                               * DC08C5S1
+00420 *                     0000-MAINLINE                             * DC08C5S1
+00421 *                                                               * DC08C5S1
+00422 * PURPOSE:   CONTROLS THE FLOW OF THE LOGIC.                    * DC08C5S1
+00423 *                                                               * DC08C5S1
+00424 * CALLS:     0010-INITIALIZATION                                * DC08C5S1
+00425 *            1200-COMPARE-PROCESS                               * DC08C5S1
+00426 *            1300-END-PROCESS                                   * DC08C5S1
+00427 *            0020-DISPLAY-STATS.                                * DC08C5S1
+00428 *                                                               * DC08C5S1
+00429 * CALLED BY: NONE.                                              * DC08C5S1
+00430 *                                                               * DC08C5S1
+00431 ***************************************************************** DC08C5S1
+00432                                                                   DC08C5S1
+00433  0000-MAINLINE.                                                   DC08C5S1
+00434                                                                   DC08C5S1
+00435      PERFORM 0010-INITIALIZATION                                  DC08C5S1
+00436         THRU 0010-INITIALIZATION-EXIT.                            DC08C5S1
+00437                                                                   DC08C5S1
+00438      PERFORM 1200-COMPARE-PROCESS                                 DC08C5S1
+00439         THRU 1200-COMPARE-PROCESS-EXIT                            DC08C5S1
+00440            UNTIL WS-IND-EOF-RUSOCIMT-REACHED                      DC08C5S1
+00441               OR WS-IND-EOF-RUSOCFL-REACHED.                      DC08C5S1
+00442                                                                   DC08C5S1
+00443      PERFORM 1300-END-PROCESS                                     DC08C5S1
+00444         THRU 1300-END-PROCESS-EXIT.                               DC08C5S1
+00445                                                                   DC08C5S1
+00446      PERFORM 0020-DISPLAY-STATS                                   DC08C5S1
+00447         THRU 0020-DISPLAY-STATS-EXIT.                             DC08C5S1
+00448                                                                   DC08C5S1
+00449      GOBACK.                                                      DC08C5S1
+00450  EJECT                                                            DC08C5S1
+00451 ***************************************************************** DC08C5S1
+00452 *                                                               * DC08C5S1
+00453 *                     0010-INITIALIZATION                       * DC08C5S1
+00454 *                                                               * DC08C5S1
+00455 * PURPOSE:   OPEN FILES, PERFORM INITIAL READS, AND             * DC08C5S1
+00456 *            DETERMINE START AND END DATES.                     * DC08C5S1
+00457 *                                                               * DC08C5S1
+00458 * CALLS:     1120-READ-RUSOCIM                                  * DC08C5S1
+00459 *            1130-READ-RUSOCUST                                 * DC08C5S1
+00460 *            9999-ABORT.                                        * DC08C5S1
+00461 *                                                               * DC08C5S1
+00462 * CALLED BY: 0000-MAINLINE.                                     * DC08C5S1
+00463 *                                                               * DC08C5S1
+00464 ***************************************************************** DC08C5S1
+00465  0010-INITIALIZATION.                                             DC08C5S1
+00466                                                                   DC08C5S1
+00467      OPEN     INPUT   I-RUSOCIMT                                  DC08C5S1
+00468                       I-RUSOCFL                                   DC08C5S1
+00469                       I-RCPNILST                                  DC08C5S1
+00470                       I-DATEFILE                                  DC08C5S1
+00471               OUTPUT  O-RUSOCIM                                   DC08C5S1
+00472                       O-BSOUTH                                    DC08C5S1
+00473                       O-CLEC                                      DC08C5S1
+00474                       O-CLECMAST.                                 DC08C5S1
+00475                                                                   DC08C5S1
+           MOVE      WHEN-COMPILED TO COMPILE-DATE.                     222622  
+           DISPLAY 'DC08C5S1 COMPILED ' COMPILE-DATE.                   222622  
+                                                                                
+00476      PERFORM DC08CPD0.                                            DC08C5S1
+00477                                                                   DC08C5S1
+00478      MOVE DC08CPD0-RUN-DATE-MM     TO WS-RPT-HEADING-MONTH.       DC08C5S1
+00479      MOVE DC08CPD0-RUN-DATE-DD     TO WS-RPT-HEADING-DAY.         DC08C5S1
+00480      MOVE DC08CPD0-RUN-DATE-YYYY   TO WS-RPT-HEADING-YEAR.        DC08C5S1
+00481                                                                   DC08C5S1
+00482      DISPLAY WS-RPT-HEADING-1                UPON SYSOUT.         DC08C5S1
+00483      DISPLAY WS-RPT-HEADING-2                UPON SYSOUT.         DC08C5S1
+00484      DISPLAY WS-RPT-HEADING-3                UPON SYSOUT.         DC08C5S1
+00485      DISPLAY ' '                             UPON SYSOUT.         DC08C5S1
+00486                                                                   DC08C5S1
+00487      PERFORM 1120-READ-RUSOCIMT                                   DC08C5S1
+00488         THRU 1120-READ-RUSOCIMT-EXIT.                             DC08C5S1
+00489                                                                   DC08C5S1
+00490      IF WS-IND-EOF-RUSOCIMT-REACHED                               DC08C5S1
+00491         MOVE WS-ERR-EMPTY-RUSOCIMT TO WS-ERR-MESSAGE4             DC08C5S1
+00492         MOVE WS-IND-FILE-STATUS    TO WS-ERR-FILE-STATUS          DC08C5S1
+00493         PERFORM 9999-ABORT                                        DC08C5S1
+00494      END-IF.                                                      DC08C5S1
+00495                                                                   DC08C5S1
+00496      PERFORM 1130-READ-RUSOCFL                                    DC08C5S1
+00497         THRU 1130-READ-RUSOCFL-EXIT.                              DC08C5S1
+00498                                                                   DC08C5S1
+00499      PERFORM 1140-READ-RCPNILST                                   DC08C5S1
+00500         THRU 1140-READ-RCPNILST-EXIT.                             DC08C5S1
+00501                                                                   DC08C5S1
+00502      PERFORM 1150-READ-DATEFILE                                   DC08C5S1
+00503         THRU 1150-READ-DATEFILE-EXIT                              DC08C5S1
+00504            2 TIMES.                                               DC08C5S1
+00505                                                                   DC08C5S1
+00506      CLOSE I-DATEFILE.                                            DC08C5S1
+00507                                                                   DC08C5S1
+00508      MOVE RUSOC-ARCHIVE-DATE   TO WS-RPT-ARCHIVE-DATE.            DC08C5S1
+00509      MOVE RUSOC-PURGE-DATE     TO WS-RPT-PURGE-DATE.              DC08C5S1
+00510      DISPLAY WS-RPT-ARCHIVE-LINE    UPON SYSOUT.                  DC08C5S1
+00511      DISPLAY WS-RPT-PURGE-LINE      UPON SYSOUT.                  DC08C5S1
+00512      DISPLAY ' '                             UPON SYSOUT.         DC08C5S1
+00513                                                                   DC08C5S1
+00514  0010-INITIALIZATION-EXIT.  EXIT.                                 DC08C5S1
+00515                                                                   DC08C5S1
+00516      COPY DC08CPD0.                                               DC08C5S1
+00517                                                                   DC08C5S1
+00518  EJECT                                                            DC08C5S1
+00519 ***************************************************************** DC08C5S1
+00520 *                                                               * DC08C5S1
+00521 *                     0020-DISPLAY-STATS                        * DC08C5S1
+00522 *                                                               * DC08C5S1
+00523 * PURPOSE:   DISPLAYS STATISTICS FOR THIS RUN.                  * DC08C5S1
+00524 *                                                               * DC08C5S1
+00525 * CALLS:     NONE.                                              * DC08C5S1
+00526 *                                                               * DC08C5S1
+00527 * CALLED BY: 0000-MAINLINE                                      * DC08C5S1
+00528 *            9999-ABORT.                                        * DC08C5S1
+00529 *                                                               * DC08C5S1
+00530 ***************************************************************** DC08C5S1
+00531                                                                   DC08C5S1
+00532  0020-DISPLAY-STATS.                                              DC08C5S1
+00533                                                                   DC08C5S1
+00534      MOVE WS-CTR-RECORDS-CHANGED      TO  WS-RPT-RECS-CHANGED.    DC08C5S1
+00535      MOVE WS-CTR-RECORDS-NOT-CHANGED  TO  WS-RPT-RECS-NOCHG.      DC08C5S1
+00536      MOVE WS-CTR-RECORDS-BS-PURGED    TO  WS-RPT-BS-RECS-PURGED.  DC08C5S1
+00537      MOVE WS-CTR-RECORDS-CM-PURGED    TO  WS-RPT-CM-RECS-PURGED.  DC08C5S1
+00538      MOVE WS-CTR-RECORDS-CLEC-PURGED  TO  WS-RPT-CLEC-RECS-PURGED.DC08C5S1
+00539                                                                   DC08C5S1
+00540      MOVE WS-CTR-WRITE-RUSOCIM        TO  WS-RPT-RECS-WRITTEN.    DC08C5S1
+00541      MOVE WS-CTR-WRITE-BSOUTH         TO  WS-RPT-RECS-BSOUTH.     DC08C5S1
+00542      MOVE WS-CTR-WRITE-CLEC           TO  WS-RPT-RECS-CLEC.       DC08C5S1
+00543      MOVE WS-CTR-WRITE-CLECMAST       TO  WS-RPT-RECS-CLECMAST.   DC08C5S1
+00544                                                                   DC08C5S1
+00545      MOVE WS-CTR-READ-RUSOCIMT        TO  WS-RPT-RUSOCIMT.        DC08C5S1
+00546      MOVE WS-CTR-READ-RUSOCFL         TO  WS-RPT-RUSOCFL.         DC08C5S1
+00547      MOVE WS-CTR-READ-RCPNILST        TO  WS-RPT-RCPNILST.        DC08C5S1
+00548      MOVE WS-CTR-READ-DATEFILE        TO  WS-RPT-DATEFILE.        DC08C5S1
+00549                                                                   DC08C5S1
+00550      DISPLAY WS-RPT-RECS-READ-HEADER         UPON SYSOUT.         DC08C5S1
+00551      DISPLAY WS-RPT-READ-RUSOCIMT            UPON SYSOUT.         DC08C5S1
+00552      DISPLAY WS-RPT-READ-RUSOCFL             UPON SYSOUT.         DC08C5S1
+00553      DISPLAY WS-RPT-READ-RCPNILST            UPON SYSOUT.         DC08C5S1
+00554      DISPLAY WS-RPT-READ-DATEFILE            UPON SYSOUT.         DC08C5S1
+00555      DISPLAY ' '                             UPON SYSOUT.         DC08C5S1
+00556      DISPLAY WS-RPT-RECS-PROCESS-HEAD        UPON SYSOUT.         DC08C5S1
+00557      DISPLAY WS-RPT-RECORDS-NOCHG            UPON SYSOUT.         DC08C5S1
+00558      DISPLAY WS-RPT-RECORDS-CHANGED          UPON SYSOUT.         DC08C5S1
+00559      DISPLAY ' '                             UPON SYSOUT.         DC08C5S1
+00560      DISPLAY WS-RPT-RECS-PURGED-HEAD         UPON SYSOUT.         DC08C5S1
+00561      DISPLAY WS-RPT-BS-RECORDS-PURGED        UPON SYSOUT.         DC08C5S1
+00562      DISPLAY WS-RPT-CLEC-RECORDS-PURGED      UPON SYSOUT.         DC08C5S1
+00563      DISPLAY WS-RPT-CM-RECORDS-PURGED        UPON SYSOUT.         DC08C5S1
+00564      DISPLAY ' '                             UPON SYSOUT.         DC08C5S1
+00565      DISPLAY WS-RPT-WRITTEN-HEADER           UPON SYSOUT.         DC08C5S1
+00566      DISPLAY WS-RPT-WRITTEN                  UPON SYSOUT.         DC08C5S1
+00567      DISPLAY WS-RPT-BSOUTH                   UPON SYSOUT.         DC08C5S1
+00568      DISPLAY WS-RPT-CLEC                     UPON SYSOUT.         DC08C5S1
+00569      DISPLAY WS-RPT-CLECMAST                 UPON SYSOUT.         DC08C5S1
+00570                                                                   DC08C5S1
+00571  0020-DISPLAY-STATS-EXIT.   EXIT.                                 DC08C5S1
+00572  EJECT                                                            DC08C5S1
+00573 ***************************************************************** DC08C5S1
+00574 *                                                               * DC08C5S1
+00575 *                     1120-READ-RUSOCIMT                        * DC08C5S1
+00576 *                                                               * DC08C5S1
+00577 * PURPOSE:   READ THE USOC INSERT FILE. AT END OF               * DC08C5S1
+00578 *            FILE, IT SETS THE INDICATOR.                       * DC08C5S1
+00579 *                                                               * DC08C5S1
+00580 * CALLS:     9999-ABORT.                                        * DC08C5S1
+00581 *                                                               * DC08C5S1
+00582 * CALLED BY: 0010-INITIALIZATION                                * DC08C5S1
+00583 *            1210-MOVE-RUSOCIM-REC.                             * DC08C5S1
+00584 *                                                               * DC08C5S1
+00585 ***************************************************************** DC08C5S1
+00586                                                                   DC08C5S1
+00587  1120-READ-RUSOCIMT.                                              DC08C5S1
+00588                                                                   DC08C5S1
+00589      READ I-RUSOCIMT             AT  END                          DC08C5S1
+00590            MOVE WS-CON-YES       TO  WS-IND-EOF-RUSOCIMT.         DC08C5S1
+00591                                                                   DC08C5S1
+00592      IF WS-IND-EOF-RUSOCIMT-REACHED                               DC08C5S1
+00593         NEXT SENTENCE                                             DC08C5S1
+00594      ELSE                                                         DC08C5S1
+00595         IF WS-IND-STATUS-OK                                       DC08C5S1
+00596            ADD 1                 TO  WS-CTR-READ-RUSOCIMT         DC08C5S1
+00597                                                                   DC08C5S1
+00598         ELSE                                                      DC08C5S1
+00599            MOVE WS-ERR-READ-RUSOCIMT                              DC08C5S1
+00600                                  TO  WS-ERR-MESSAGE4              DC08C5S1
+00601            MOVE WS-IND-FILE-STATUS                                DC08C5S1
+00602                                  TO  WS-ERR-FILE-STATUS           DC08C5S1
+00603            PERFORM 9999-ABORT                                     DC08C5S1
+00604         END-IF                                                    DC08C5S1
+00605      END-IF.                                                      DC08C5S1
+00606                                                                   DC08C5S1
+00607  1120-READ-RUSOCIMT-EXIT.  EXIT.                                  DC08C5S1
+00608  EJECT                                                            DC08C5S1
+00609 ***************************************************************** DC08C5S1
+00610 *                                                               * DC08C5S1
+00611 *                     1130-READ-RUSOCFL                         * DC08C5S1
+00612 *                                                               * DC08C5S1
+00613 * PURPOSE:   READ THE USOC FAST LOAD FILE. AT END OF            * DC08C5S1
+00614 *            FILE, IT SETS THE INDICATOR.                       * DC08C5S1
+00615 *                                                               * DC08C5S1
+00616 * CALLS:     9999-ABORT.                                        * DC08C5S1
+00617 *                                                               * DC08C5S1
+00618 * CALLED BY: 0010-INITIALIZATION                                * DC08C5S1
+00619 *            1210-MOVE-RUSOCIM-REC.                             * DC08C5S1
+00620 *                                                               * DC08C5S1
+00621 ***************************************************************** DC08C5S1
+00622                                                                   DC08C5S1
+00623  1130-READ-RUSOCFL.                                               DC08C5S1
+00624                                                                   DC08C5S1
+00625      READ I-RUSOCFL              AT  END                          DC08C5S1
+00626            MOVE WS-CON-YES       TO  WS-IND-EOF-RUSOCFL.          DC08C5S1
+00627                                                                   DC08C5S1
+00628      IF WS-IND-EOF-RUSOCFL-REACHED                                DC08C5S1
+00629         NEXT SENTENCE                                             DC08C5S1
+00630      ELSE                                                         DC08C5S1
+00631         IF WS-IND-STATUS-OK                                       DC08C5S1
+00632            ADD 1                 TO  WS-CTR-READ-RUSOCFL          DC08C5S1
+00633                                                                   DC08C5S1
+00634         ELSE                                                      DC08C5S1
+00635            MOVE WS-ERR-READ-RUSOCFL                               DC08C5S1
+00636                                  TO  WS-ERR-MESSAGE4              DC08C5S1
+00637            MOVE WS-IND-FILE-STATUS                                DC08C5S1
+00638                                  TO  WS-ERR-FILE-STATUS           DC08C5S1
+00639            PERFORM 9999-ABORT                                     DC08C5S1
+00640         END-IF                                                    DC08C5S1
+00641      END-IF.                                                      DC08C5S1
+00642                                                                   DC08C5S1
+00643  1130-READ-RUSOCFL-EXIT.  EXIT.                                   DC08C5S1
+00644  EJECT                                                            DC08C5S1
+00645 ***************************************************************** DC08C5S1
+00646 *                                                               * DC08C5S1
+00647 *                     1140-READ-RCPNILST                        * DC08C5S1
+00648 *                                                               * DC08C5S1
+00649 * PURPOSE:   CHECK TO SEE IF THE PREVIOUS CPNI RECORD WAS       * DC08C5S1
+00650 *            USED TO UPDATE THE FILE. IF NOT, ABORT.            * DC08C5S1
+00651 *            THEN READ THE NEXT CPNI RECORD. AT END OF          * DC08C5S1
+00652 *            FILE, SET THE INDICATOR.                           * DC08C5S1
+00653 *                                                               * DC08C5S1
+00654 * CALLS:     9999-ABORT.                                        * DC08C5S1
+00655 *                                                               * DC08C5S1
+00656 * CALLED BY: 0010-INITIALIZATION                                * DC08C5S1
+00657 *            1200-COMPARE-PROCESS.                              * DC08C5S1
+00658 *                                                               * DC08C5S1
+00659 ***************************************************************** DC08C5S1
+00660                                                                   DC08C5S1
+00661  1140-READ-RCPNILST.                                              DC08C5S1
+00662                                                                   DC08C5S1
+00663      READ I-RCPNILST             AT  END                          DC08C5S1
+00664            MOVE WS-CON-YES       TO  WS-IND-EOF-CPNILST.          DC08C5S1
+00665                                                                   DC08C5S1
+00666      IF WS-IND-EOF-CPNILST-REACHED                                DC08C5S1
+00667         NEXT SENTENCE                                             DC08C5S1
+00668      ELSE                                                         DC08C5S1
+00669         IF WS-IND-STATUS-OK                                       DC08C5S1
+00670            ADD 1                 TO  WS-CTR-READ-RCPNILST         DC08C5S1
+00671                                                                   DC08C5S1
+00672         ELSE                                                      DC08C5S1
+00673            MOVE WS-ERR-READ-RCPNILST                              DC08C5S1
+00674                                  TO  WS-ERR-MESSAGE4              DC08C5S1
+00675            MOVE WS-IND-FILE-STATUS                                DC08C5S1
+00676                                  TO  WS-ERR-FILE-STATUS           DC08C5S1
+00677            PERFORM 9999-ABORT                                     DC08C5S1
+00678         END-IF                                                    DC08C5S1
+00679      END-IF.                                                      DC08C5S1
+00680                                                                   DC08C5S1
+00681  1140-READ-RCPNILST-EXIT.  EXIT.                                  DC08C5S1
+00682  EJECT                                                            DC08C5S1
+00683 ***************************************************************** DC08C5S1
+00684 *                                                               * DC08C5S1
+00685 *                     1150-READ-DATEFILE                        * DC08C5S1
+00686 *                                                               * DC08C5S1
+00687 * PURPOSE:   READ THE DATE FILE AND LOAD THE ARCHIVE AND        * DC08C5S1
+00688 *            PURGE DATES INTO WORKING STORAGE. ABORT JOB        * DC08C5S1
+00689 *            IF PROBLEM WITH READ OR DATE RECORD TYPES.         * DC08C5S1
+00690 *                                                               * DC08C5S1
+00691 * CALLS:     9999-ABORT.                                        * DC08C5S1
+00692 *                                                               * DC08C5S1
+00693 * CALLED BY: 0010-INITIALIZATION                                * DC08C5S1
+00694 *                                                               * DC08C5S1
+00695 ***************************************************************** DC08C5S1
+00696                                                                   DC08C5S1
+00697  1150-READ-DATEFILE.                                              DC08C5S1
+00698                                                                   DC08C5S1
+00699      READ I-DATEFILE             AT  END                          DC08C5S1
+00700            MOVE WS-CON-YES       TO  WS-IND-EOF-DATEFILE.         DC08C5S1
+00701                                                                   DC08C5S1
+00702      IF WS-IND-EOF-DATEFIL-REACHED                                DC08C5S1
+00703            MOVE WS-ERR-EMPTY-DATEFILE                             DC08C5S1
+00704                                  TO  WS-ERR-MESSAGE4              DC08C5S1
+00705            MOVE WS-IND-FILE-STATUS                                DC08C5S1
+00706                                  TO  WS-ERR-FILE-STATUS           DC08C5S1
+00707            PERFORM 9999-ABORT                                     DC08C5S1
+00708      ELSE                                                         DC08C5S1
+00709         IF WS-IND-STATUS-OK                                       DC08C5S1
+00710            ADD 1                 TO  WS-CTR-READ-DATEFILE         DC08C5S1
+00711                                                                   DC08C5S1
+00712         ELSE                                                      DC08C5S1
+00713            MOVE WS-ERR-READ-DATEFILE                              DC08C5S1
+00714                                  TO  WS-ERR-MESSAGE4              DC08C5S1
+00715            MOVE WS-IND-FILE-STATUS                                DC08C5S1
+00716                                  TO  WS-ERR-FILE-STATUS           DC08C5S1
+00717            PERFORM 9999-ABORT                                     DC08C5S1
+00718         END-IF                                                    DC08C5S1
+00719      END-IF.                                                      DC08C5S1
+00720                                                                   DC08C5S1
+00721      EVALUATE TRUE                                                DC08C5S1
+00722         WHEN ARC-REC-TYPE = 'A'                                   DC08C5S1
+00723            MOVE ARC-DATE         TO RUSOC-ARCHIVE-DATE            DC08C5S1
+00724         WHEN ARC-REC-TYPE = 'P'                                   DC08C5S1
+00725            MOVE ARC-DATE         TO RUSOC-PURGE-DATE              DC08C5S1
+00726         WHEN OTHER                                                DC08C5S1
+00727            MOVE WS-ERR-INVALID-DATEFILE-REC                       DC08C5S1
+00728                                  TO  WS-ERR-MESSAGE4              DC08C5S1
+00729            MOVE WS-IND-FILE-STATUS                                DC08C5S1
+00730                                  TO  WS-ERR-FILE-STATUS           DC08C5S1
+00731            PERFORM 9999-ABORT                                     DC08C5S1
+00732      END-EVALUATE.                                                DC08C5S1
+00733                                                                   DC08C5S1
+00734  1150-READ-DATEFILE-EXIT.  EXIT.                                  DC08C5S1
+00735  EJECT                                                            DC08C5S1
+00736 ***************************************************************** DC08C5S1
+00737 *                                                               * DC08C5S1
+00738 *                     1200-COMPARE-PROCESS                      * DC08C5S1
+00739 *                                                               * DC08C5S1
+00740 * PURPOSE:   COMPARES A RECORD FROM THE INSERT FILE TO          * DC08C5S1
+00741 *            A RECORD FROM THE FAST LOAD FILE.                  * DC08C5S1
+00742 *                                                               * DC08C5S1
+00743 * CALLS:     1210-CPNI-CHECK                                    * DC08C5S1
+00744 *            1130-READ-RUSOCUST                                 * DC08C5S1
+00745 *            9999-ABORT.                                        * DC08C5S1
+00746 *                                                               * DC08C5S1
+00747 * CALLED BY: 0000-MAINLINE.                                     * DC08C5S1
+00748 *                                                               * DC08C5S1
+00749 ***************************************************************** DC08C5S1
+00750                                                                   DC08C5S1
+00751  1200-COMPARE-PROCESS.                                            DC08C5S1
+00752                                                                   DC08C5S1
+00753      IF RUSOC-KEYGRP OF I-RUSOCIMT-REC LESS                       DC08C5S1
+00754         RUSOC-KEYGRP OF I-RUSOCFL-REC                             DC08C5S1
+00755                                                                   DC08C5S1
+00756         MOVE I-RUSOCIMT-REC    TO O-RUSOCIM-REC                   DC08C5S1
+00757         MOVE RUSOC-SAAN        OF O-RUSOCIM-REC                   DC08C5S1
+00758                                TO WS-SAAN                         DC08C5S1
+00759         MOVE RUSOC-ACCT-SEQ    OF O-RUSOCIM-REC                   DC08C5S1
+00760                                TO WS-SAAN-ACCT-SEQ                DC08C5S1
+00761                                                                   DC08C5S1
+00762         PERFORM 1210-CPNI-CHECK                                   DC08C5S1
+00763            THRU 1210-CPNI-CHECK-EXIT                              DC08C5S1
+00764                                                                   DC08C5S1
+00765         PERFORM 1810-WRITE-OUTPUT                                 DC08C5S1
+00766            THRU 1810-WRITE-OUTPUT-EXIT                            DC08C5S1
+00767                                                                   DC08C5S1
+00768         PERFORM 1120-READ-RUSOCIMT                                DC08C5S1
+00769            THRU 1120-READ-RUSOCIMT-EXIT                           DC08C5S1
+00770                                                                   DC08C5S1
+00771      ELSE                                                         DC08C5S1
+00772      IF RUSOC-KEYGRP OF I-RUSOCIMT-REC GREATER                    DC08C5S1
+00773         RUSOC-KEYGRP OF I-RUSOCFL-REC                             DC08C5S1
+00774                                                                   DC08C5S1
+00775         MOVE I-RUSOCFL-REC     TO O-RUSOCIM-REC                   DC08C5S1
+00776         MOVE RUSOC-SAAN        OF O-RUSOCIM-REC                   DC08C5S1
+00777                                TO WS-SAAN                         DC08C5S1
+00778         MOVE RUSOC-ACCT-SEQ    OF O-RUSOCIM-REC                   DC08C5S1
+00779                                TO WS-SAAN-ACCT-SEQ                DC08C5S1
+00780                                                                   DC08C5S1
+00781         PERFORM 1210-CPNI-CHECK                                   DC08C5S1
+00782            THRU 1210-CPNI-CHECK-EXIT                              DC08C5S1
+00783                                                                   DC08C5S1
+00784         PERFORM 1810-WRITE-OUTPUT                                 DC08C5S1
+00785            THRU 1810-WRITE-OUTPUT-EXIT                            DC08C5S1
+00786                                                                   DC08C5S1
+00787         PERFORM 1130-READ-RUSOCFL                                 DC08C5S1
+00788            THRU 1130-READ-RUSOCFL-EXIT                            DC08C5S1
+00789                                                                   DC08C5S1
+00790      ELSE                                                         DC08C5S1
+00791 **** DUPLICATE RECORDS ON FILES.                                  DC08C5S1
+00792 **** WRITE RECORDS FROM BOTH FILES.                               DC08C5S1
+00793                                                                   DC08C5S1
+00794         MOVE I-RUSOCFL-REC     TO O-RUSOCIM-REC                   DC08C5S1
+00795         MOVE RUSOC-SAAN        OF O-RUSOCIM-REC                   DC08C5S1
+00796                                TO WS-SAAN                         DC08C5S1
+00797         MOVE RUSOC-ACCT-SEQ    OF O-RUSOCIM-REC                   DC08C5S1
+00798                                TO WS-SAAN-ACCT-SEQ                DC08C5S1
+00799                                                                   DC08C5S1
+00800         PERFORM 1210-CPNI-CHECK                                   DC08C5S1
+00801            THRU 1210-CPNI-CHECK-EXIT                              DC08C5S1
+00802                                                                   DC08C5S1
+00803         PERFORM 1810-WRITE-OUTPUT                                 DC08C5S1
+00804            THRU 1810-WRITE-OUTPUT-EXIT                            DC08C5S1
+00805                                                                   DC08C5S1
+00806         PERFORM 1130-READ-RUSOCFL                                 DC08C5S1
+00807            THRU 1130-READ-RUSOCFL-EXIT                            DC08C5S1
+00808                                                                   DC08C5S1
+00809         MOVE I-RUSOCIMT-REC    TO O-RUSOCIM-REC                   DC08C5S1
+00810         MOVE RUSOC-SAAN        OF O-RUSOCIM-REC                   DC08C5S1
+00811                                TO WS-SAAN                         DC08C5S1
+00812         MOVE RUSOC-ACCT-SEQ    OF O-RUSOCIM-REC                   DC08C5S1
+00813                                TO WS-SAAN-ACCT-SEQ                DC08C5S1
+00814                                                                   DC08C5S1
+00815         PERFORM 1210-CPNI-CHECK                                   DC08C5S1
+00816            THRU 1210-CPNI-CHECK-EXIT                              DC08C5S1
+00817                                                                   DC08C5S1
+00818         PERFORM 1810-WRITE-OUTPUT                                 DC08C5S1
+00819            THRU 1810-WRITE-OUTPUT-EXIT                            DC08C5S1
+00820                                                                   DC08C5S1
+00821         PERFORM 1120-READ-RUSOCIMT                                DC08C5S1
+00822            THRU 1120-READ-RUSOCIMT-EXIT                           DC08C5S1
+00823                                                                   DC08C5S1
+00824      END-IF.                                                      DC08C5S1
+00825                                                                   DC08C5S1
+00826  1200-COMPARE-PROCESS-EXIT.  EXIT.                                DC08C5S1
+00827  EJECT                                                            DC08C5S1
+00828 ***************************************************************** DC08C5S1
+00829 *                                                               * DC08C5S1
+00830 *                     1210-CPNI-CHECK                           * DC08C5S1
+00831 *                                                               * DC08C5S1
+00832 * PURPOSE:   CHECKS TO SEE IF THE CPNI RECORD MATCHES           * DC08C5S1
+00833 *            THE INPUT RECORD. IF SO, UPDATE THE CPNI FIELD     * DC08C5S1
+00834 *            ON THE INPUT RECORD.                               * DC08C5S1
+00835 *                                                               * DC08C5S1
+00836 * CALLS:     1140-READ-RCPNILST                                 * DC08C5S1
+00837 *                                                               * DC08C5S1
+00838 * CALLED BY: 1200-COMPARE-PROCESS                               * DC08C5S1
+00839 *            1300-END-PROCESS.                                  * DC08C5S1
+00840 *                                                               * DC08C5S1
+00841 ***************************************************************** DC08C5S1
+00842                                                                   DC08C5S1
+00843  1210-CPNI-CHECK.                                                 DC08C5S1
+00844                                                                   DC08C5S1
+00845      PERFORM 1140-READ-RCPNILST                                   DC08C5S1
+00846         THRU 1140-READ-RCPNILST-EXIT                              DC08C5S1
+00847            UNTIL CPNILST-SAAN NOT LESS WS-SAAN-KEY                DC08C5S1
+00848               OR WS-IND-EOF-CPNILST-REACHED.                      DC08C5S1
+00849                                                                   DC08C5S1
+00850      IF CPNILST-SAAN = WS-SAAN-KEY                                DC08C5S1
+00851         AND RUSOC-END-DATE OF O-RUSOCIM-REC > '20090930'          222622  
+00852         MOVE CPNILST-RESTRIC-IND                                  DC08C5S1
+00853            TO RUSOC-CPNI-RESTRIC-IND OF O-RUSOCIM-REC             DC08C5S1
+00854            ADD 1                TO WS-CTR-RECORDS-CHANGED         DC08C5S1
+00855      ELSE                                                         DC08C5S1
+00856         ADD 1                   TO WS-CTR-RECORDS-NOT-CHANGED.    DC08C5S1
+00857                                                                   DC08C5S1
+00858  1210-CPNI-CHECK-EXIT.  EXIT.                                     DC08C5S1
+00859  EJECT                                                            DC08C5S1
+00860 ***************************************************************** DC08C5S1
+00861 *                                                               * DC08C5S1
+00862 *                     1300-END-PROCESS                          * DC08C5S1
+00863 *                                                               * DC08C5S1
+00864 * PURPOSE:   CHECKS TO SEE IF BOTH INPUT FILES ARE AT EOF.      * DC08C5S1
+00865 *            CLOSES ALL FILES.                                  * DC08C5S1
+00866 *                                                               * DC08C5S1
+00867 * CALLS:     1210-MOVE-RUSOCIM-REC                              * DC08C5S1
+00868 *            9999-ABORT.                                        * DC08C5S1
+00869 *                                                               * DC08C5S1
+00870 * CALLED BY: 0000-MAINLINE.                                     * DC08C5S1
+00871 *                                                               * DC08C5S1
+00872 ***************************************************************** DC08C5S1
+00873                                                                   DC08C5S1
+00874  1300-END-PROCESS.                                                DC08C5S1
+00875                                                                   DC08C5S1
+00876      IF WS-IND-EOF-RUSOCIMT-NOT-REACHD                            DC08C5S1
+00877         PERFORM UNTIL WS-IND-EOF-RUSOCIMT-REACHED                 DC08C5S1
+00878                                                                   DC08C5S1
+00879         MOVE I-RUSOCIMT-REC    TO O-RUSOCIM-REC                   DC08C5S1
+00880         MOVE RUSOC-SAAN        OF O-RUSOCIM-REC                   DC08C5S1
+00881                                TO WS-SAAN                         DC08C5S1
+00882         MOVE RUSOC-ACCT-SEQ    OF O-RUSOCIM-REC                   DC08C5S1
+00883                                TO WS-SAAN-ACCT-SEQ                DC08C5S1
+00884                                                                   DC08C5S1
+00885         PERFORM 1210-CPNI-CHECK                                   DC08C5S1
+00886            THRU 1210-CPNI-CHECK-EXIT                              DC08C5S1
+00887                                                                   DC08C5S1
+00888         PERFORM 1810-WRITE-OUTPUT                                 DC08C5S1
+00889            THRU 1810-WRITE-OUTPUT-EXIT                            DC08C5S1
+00890                                                                   DC08C5S1
+00891         PERFORM 1120-READ-RUSOCIMT                                DC08C5S1
+00892            THRU 1120-READ-RUSOCIMT-EXIT                           DC08C5S1
+00893         END-PERFORM                                               DC08C5S1
+00894                                                                   DC08C5S1
+00895      END-IF.                                                      DC08C5S1
+00896                                                                   DC08C5S1
+00897      IF WS-IND-EOF-RUSOCFL-NOT-REACHD                             DC08C5S1
+00898         PERFORM UNTIL WS-IND-EOF-RUSOCFL-REACHED                  DC08C5S1
+00899                                                                   DC08C5S1
+00900         MOVE I-RUSOCFL-REC     TO O-RUSOCIM-REC                   DC08C5S1
+00901         MOVE RUSOC-SAAN        OF O-RUSOCIM-REC                   DC08C5S1
+00902                                TO WS-SAAN                         DC08C5S1
+00903         MOVE RUSOC-ACCT-SEQ    OF O-RUSOCIM-REC                   DC08C5S1
+00904                                TO WS-SAAN-ACCT-SEQ                DC08C5S1
+00905                                                                   DC08C5S1
+00906         PERFORM 1210-CPNI-CHECK                                   DC08C5S1
+00907            THRU 1210-CPNI-CHECK-EXIT                              DC08C5S1
+00908                                                                   DC08C5S1
+00909         PERFORM 1810-WRITE-OUTPUT                                 DC08C5S1
+00910            THRU 1810-WRITE-OUTPUT-EXIT                            DC08C5S1
+00911                                                                   DC08C5S1
+00912         PERFORM 1130-READ-RUSOCFL                                 DC08C5S1
+00913            THRU 1130-READ-RUSOCFL-EXIT                            DC08C5S1
+00914                                                                   DC08C5S1
+00915         END-PERFORM                                               DC08C5S1
+00916                                                                   DC08C5S1
+00917      END-IF.                                                      DC08C5S1
+00918                                                                   DC08C5S1
+00919      CLOSE            I-RUSOCIMT                                  DC08C5S1
+00920                       I-RCPNILST                                  DC08C5S1
+00921                       I-RUSOCFL                                   DC08C5S1
+00922                       O-RUSOCIM                                   DC08C5S1
+00923                       O-BSOUTH                                    DC08C5S1
+00924                       O-CLEC                                      DC08C5S1
+00925                       O-CLECMAST.                                 DC08C5S1
+00926                                                                   DC08C5S1
+00927  1300-END-PROCESS-EXIT.  EXIT.                                    DC08C5S1
+00928  EJECT                                                            DC08C5S1
+00929 ***************************************************************** DC08C5S1
+00930 *                                                               * DC08C5S1
+00931 *            1810-WRITE-OUTPUT                                  * DC08C5S1
+00932 *                                                               * DC08C5S1
+00933 * PURPOSE:   IF THE OUTPUT RECORD WAS ACTIVE ON THE ARCHIVE     * DC08C5S1
+00934 *            DATE, IT IS WRITTEN TO ONE OF THE ARCHIVE FILES    * DC08C5S1
+00935 *            BASED ON THE ACCT-TYPE-CODE.                       * DC08C5S1
+00936 *            IF THE END-DATE IS LESS THAN THE PURGE-DATE, THE   * DC08C5S1
+00937 *            RECORD IS DROPPED, ELSE IT IS WRITTEN TO THE       * DC08C5S1
+00938 *            FAST LOAD FILE.                                    * DC08C5S1
+00939 *                                                               * DC08C5S1
+00940 * CALLS:     9999-ABORT.                                        * DC08C5S1
+00941 *                                                               * DC08C5S1
+00942 * CALLED BY: 1200-COMPARE-PROCESS.                              * DC08C5S1
+00943 *                                                               * DC08C5S1
+00944 ***************************************************************** DC08C5S1
+00945  1810-WRITE-OUTPUT.                                               DC08C5S1
+00946                                                                   DC08C5S1
+00947      IF RUSOC-START-DATE OF O-RUSOCIM-REC <= RUSOC-ARCHIVE-DATE   DC08C5S1
+00948         AND RUSOC-END-DATE OF O-RUSOCIM-REC >= RUSOC-ARCHIVE-DATE DC08C5S1
+00949            EVALUATE TRUE                                          DC08C5S1
+00950               WHEN RUSOC-ACCT-TYPE-CD-1 OF O-RUSOCIM-REC = 'B'    DC08C5S1
+00951                  PERFORM 1820-WRITE-BSOUTH                        DC08C5S1
+00952                     THRU 1820-WRITE-BSOUTH-EXIT                   DC08C5S1
+00953               WHEN RUSOC-ACCT-TYPE-CD-1 OF O-RUSOCIM-REC = 'R'    DC08C5S1
+00954                  PERFORM 1830-WRITE-CLEC                          DC08C5S1
+00955                     THRU 1830-WRITE-CLEC-EXIT                     DC08C5S1
+00956               WHEN RUSOC-ACCT-TYPE-CD-1 OF O-RUSOCIM-REC = 'C'    DC08C5S1
+00957                  PERFORM 1840-WRITE-CLECMAST                      DC08C5S1
+00958                     THRU 1840-WRITE-CLECMAST-EXIT                 DC08C5S1
+00959               WHEN OTHER                                          DC08C5S1
+00960                  MOVE RUSOC-SAAN         OF O-RUSOCIM-REC         DC08C5S1
+00961                                          TO WS-ERR-SAAN           DC08C5S1
+00962                  MOVE RUSOC-ACCT-SEQ     OF O-RUSOCIM-REC         DC08C5S1
+00963                                          TO WS-ERR-ACCT-SEQ       DC08C5S1
+00964                  MOVE RUSOC-USOC-SEQ     OF O-RUSOCIM-REC         DC08C5S1
+00965                                          TO WS-ERR-USOC-SEQ       DC08C5S1
+00966                  DISPLAY WS-ERR-KEYGROUP                          DC08C5S1
+00967                  MOVE WS-ERR-INVALID-TYPE-CODE                    DC08C5S1
+00968                                  TO  WS-ERR-MESSAGE4              DC08C5S1
+00969                  MOVE WS-IND-FILE-STATUS                          DC08C5S1
+00970                                  TO  WS-ERR-FILE-STATUS           DC08C5S1
+00971                  PERFORM 9999-ABORT                               DC08C5S1
+00972               END-EVALUATE                                        DC08C5S1
+00973            END-IF.                                                DC08C5S1
+00974                                                                   DC08C5S1
+00975      IF RUSOC-END-DATE OF O-RUSOCIM-REC LESS RUSOC-PURGE-DATE     DC08C5S1
+00976         EVALUATE TRUE                                             DC08C5S1
+00977            WHEN RUSOC-ACCT-TYPE-CD-1 OF O-RUSOCIM-REC = 'B'       DC08C5S1
+00978               ADD 1                  TO WS-CTR-RECORDS-BS-PURGED  DC08C5S1
+00979            WHEN RUSOC-ACCT-TYPE-CD-1 OF O-RUSOCIM-REC = 'R'       DC08C5S1
+00980               ADD 1                  TO WS-CTR-RECORDS-CLEC-PURGEDDC08C5S1
+00981            WHEN RUSOC-ACCT-TYPE-CD-1 OF O-RUSOCIM-REC = 'C'       DC08C5S1
+00982               ADD 1                  TO WS-CTR-RECORDS-CM-PURGED  DC08C5S1
+00983            WHEN OTHER                                             DC08C5S1
+00984               MOVE RUSOC-SAAN         OF O-RUSOCIM-REC            DC08C5S1
+00985                                       TO WS-ERR-SAAN              DC08C5S1
+00986               MOVE RUSOC-ACCT-SEQ     OF O-RUSOCIM-REC            DC08C5S1
+00987                                       TO WS-ERR-ACCT-SEQ          DC08C5S1
+00988               MOVE RUSOC-USOC-SEQ     OF O-RUSOCIM-REC            DC08C5S1
+00989                                       TO WS-ERR-USOC-SEQ          DC08C5S1
+00990               DISPLAY WS-ERR-KEYGROUP                             DC08C5S1
+00991               MOVE WS-ERR-INVALID-TYPE-CODE                       DC08C5S1
+00992                                       TO  WS-ERR-MESSAGE4         DC08C5S1
+00993               MOVE WS-IND-FILE-STATUS                             DC08C5S1
+00994                                       TO  WS-ERR-FILE-STATUS      DC08C5S1
+00995               PERFORM 9999-ABORT                                  DC08C5S1
+00996         END-EVALUATE                                              DC08C5S1
+00997      ELSE                                                         DC08C5S1
+00998         WRITE O-RUSOCIM-REC                                       DC08C5S1
+00999         IF WS-IND-STATUS-OK                                       DC08C5S1
+01000            ADD 1                 TO  WS-CTR-WRITE-RUSOCIM         DC08C5S1
+01001         ELSE                                                      DC08C5S1
+01002            MOVE WS-ERR-WRITE-RUSOCIM                              DC08C5S1
+01003                                  TO  WS-ERR-MESSAGE4              DC08C5S1
+01004            MOVE WS-IND-FILE-STATUS                                DC08C5S1
+01005                                  TO  WS-ERR-FILE-STATUS           DC08C5S1
+01006            PERFORM 9999-ABORT                                     DC08C5S1
+01007         END-IF                                                    DC08C5S1
+01008      END-IF.                                                      DC08C5S1
+01009                                                                   DC08C5S1
+01010  1810-WRITE-OUTPUT-EXIT.    EXIT.                                 DC08C5S1
+01011  EJECT                                                            DC08C5S1
+01012 ***************************************************************** DC08C5S1
+01013 *                                                               * DC08C5S1
+01014 *            1820-WRITE-BSOUTH                                  * DC08C5S1
+01015 *                                                               * DC08C5S1
+01016 * PURPOSE:   MOVE FIELDS FROM THE O-RUSOCIM-REC TO THE          * DC08C5S1
+01017 *            O-BSOUTH-REC AND WRITE THE RECORD.                 * DC08C5S1
+01018 * CALLS:     9999-ABORT.                                        * DC08C5S1
+01019 *                                                               * DC08C5S1
+01020 * CALLED BY: 1810-WRITE-OUTPUT.                                 * DC08C5S1
+01021 *                                                               * DC08C5S1
+01022 ***************************************************************** DC08C5S1
+01023  1820-WRITE-BSOUTH.                                               DC08C5S1
+01024                                                                   DC08C5S1
+01025      MOVE RUSOC-KEYGRP                 OF O-RUSOCIM-REC           DC08C5S1
+01026          TO RUSOC-KEYGRP               OF O-BSOUTH-USOC-REC.      DC08C5S1
+01027      MOVE RUSOC-DATAGRP                OF O-RUSOCIM-REC           DC08C5S1
+01028          TO RUSOC-DATAGRP              OF O-BSOUTH-USOC-REC.      DC08C5S1
+01029                                                                   DC08C5S1
+01030      WRITE O-BSOUTH-USOC-REC.                                     DC08C5S1
+01031                                                                   DC08C5S1
+01032      IF WS-IND-STATUS-OK                                          DC08C5S1
+01033         ADD 1              TO  WS-CTR-WRITE-BSOUTH                DC08C5S1
+01034      ELSE                                                         DC08C5S1
+01035         MOVE WS-ERR-WRITE-BSOUTH                                  DC08C5S1
+01036                           TO  WS-ERR-MESSAGE4                     DC08C5S1
+01037         MOVE WS-IND-FILE-STATUS                                   DC08C5S1
+01038                           TO  WS-ERR-FILE-STATUS                  DC08C5S1
+01039         PERFORM 9999-ABORT                                        DC08C5S1
+01040      END-IF.                                                      DC08C5S1
+01041                                                                   DC08C5S1
+01042  1820-WRITE-BSOUTH-EXIT.  EXIT.                                   DC08C5S1
+01043  EJECT                                                            DC08C5S1
+01044 ***************************************************************** DC08C5S1
+01045 *                                                               * DC08C5S1
+01046 *            1830-WRITE-CLEC                                    * DC08C5S1
+01047 *                                                               * DC08C5S1
+01048 * PURPOSE:   MOVE FIELDS FROM THE O-RUSOCIM-REC TO THE          * DC08C5S1
+01049 *            O-CLEC-REC   AND WRITE THE RECORD.                 * DC08C5S1
+01050 * CALLS:     9999-ABORT.                                        * DC08C5S1
+01051 *                                                               * DC08C5S1
+01052 * CALLED BY: 1810-WRITE-OUTPUT.                                 * DC08C5S1
+01053 *                                                               * DC08C5S1
+01054 ***************************************************************** DC08C5S1
+01055  1830-WRITE-CLEC.                                                 DC08C5S1
+01056                                                                   DC08C5S1
+01057      MOVE RUSOC-KEYGRP                 OF O-RUSOCIM-REC           DC08C5S1
+01058          TO RUSOC-KEYGRP               OF O-CLEC-USOC-REC.        DC08C5S1
+01059      MOVE RUSOC-DATAGRP                OF O-RUSOCIM-REC           DC08C5S1
+01060          TO RUSOC-DATAGRP              OF O-CLEC-USOC-REC.        DC08C5S1
+01061                                                                   DC08C5S1
+01062      WRITE O-CLEC-USOC-REC.                                       DC08C5S1
+01063                                                                   DC08C5S1
+01064      IF WS-IND-STATUS-OK                                          DC08C5S1
+01065         ADD 1              TO  WS-CTR-WRITE-CLEC                  DC08C5S1
+01066      ELSE                                                         DC08C5S1
+01067         MOVE WS-ERR-WRITE-CLEC                                    DC08C5S1
+01068                           TO  WS-ERR-MESSAGE4                     DC08C5S1
+01069         MOVE WS-IND-FILE-STATUS                                   DC08C5S1
+01070                           TO  WS-ERR-FILE-STATUS                  DC08C5S1
+01071         PERFORM 9999-ABORT                                        DC08C5S1
+01072      END-IF.                                                      DC08C5S1
+01073                                                                   DC08C5S1
+01074  1830-WRITE-CLEC-EXIT.    EXIT.                                   DC08C5S1
+01075  EJECT                                                            DC08C5S1
+01076 ***************************************************************** DC08C5S1
+01077 *                                                               * DC08C5S1
+01078 *            1840-WRITE-CLECMAST                                * DC08C5S1
+01079 *                                                               * DC08C5S1
+01080 * PURPOSE:   MOVE FIELDS FROM THE O-RUSOCIM-REC TO THE          * DC08C5S1
+01081 *            O-CLECMAST-REC AND WRITE THE RECORD.               * DC08C5S1
+01082 * CALLS:     9999-ABORT.                                        * DC08C5S1
+01083 *                                                               * DC08C5S1
+01084 * CALLED BY: 1810-WRITE-OUTPUT.                                 * DC08C5S1
+01085 *                                                               * DC08C5S1
+01086 ***************************************************************** DC08C5S1
+01087  1840-WRITE-CLECMAST.                                             DC08C5S1
+01088                                                                   DC08C5S1
+01089      MOVE RUSOC-KEYGRP                 OF O-RUSOCIM-REC           DC08C5S1
+01090          TO RUSOC-KEYGRP               OF O-CLECMAST-USOC-REC.    DC08C5S1
+01091      MOVE RUSOC-DATAGRP                OF O-RUSOCIM-REC           DC08C5S1
+01092          TO RUSOC-DATAGRP              OF O-CLECMAST-USOC-REC.    DC08C5S1
+01093                                                                   DC08C5S1
+01094      WRITE O-CLECMAST-USOC-REC.                                   DC08C5S1
+01095                                                                   DC08C5S1
+01096      IF WS-IND-STATUS-OK                                          DC08C5S1
+01097        ADD 1              TO  WS-CTR-WRITE-CLECMAST               DC08C5S1
+01098      ELSE                                                         DC08C5S1
+01099        MOVE WS-ERR-WRITE-CLECMAST                                 DC08C5S1
+01100                           TO  WS-ERR-MESSAGE4                     DC08C5S1
+01101        MOVE WS-IND-FILE-STATUS                                    DC08C5S1
+01102                           TO  WS-ERR-FILE-STATUS                  DC08C5S1
+01103        PERFORM 9999-ABORT                                         DC08C5S1
+01104      END-IF.                                                      DC08C5S1
+01105                                                                   DC08C5S1
+01106  1840-WRITE-CLECMAST-EXIT. EXIT.                                  DC08C5S1
+01107  EJECT                                                            DC08C5S1
+01108 ***************************************************************** DC08C5S1
+01109 *                                                               * DC08C5S1
+01110 *                     9999-ABORT.                               * DC08C5S1
+01111 *                                                               * DC08C5S1
+01112 * PURPOSE:   ABORT THE PROGRAM WITH AN ERROR MESSAGE.           * DC08C5S1
+01113 *                                                               * DC08C5S1
+01114 * LOGIC:     DISPLAY ERROR MESSAGES PREPARED BY THE             * DC08C5S1
+01115 *            CALLING ROUTINE.  THEN STOP THE PROGRAM.           * DC08C5S1
+01116 *                                                               * DC08C5S1
+01117 * CALLS:     0020-DISPLAY-STATS.                                * DC08C5S1
+01118 *                                                               * DC08C5S1
+01119 * CALLED BY: 0010-INITIALIZATION                                * DC08C5S1
+01120 *            1120-READ-RUSOCIM                                  * DC08C5S1
+01121 *            1130-READ-RUSOCUST                                 * DC08C5S1
+01122 *            1200-COMPARE-PROCESS                               * DC08C5S1
+01123 *            1300-END-PROCESS                                   * DC08C5S1
+01124 *            1810-WRITE-RUSOCFL.                                * DC08C5S1
+01125 *                                                               * DC08C5S1
+01126 ***************************************************************** DC08C5S1
+01127                                                                   DC08C5S1
+01128  9999-ABORT.                                                      DC08C5S1
+01129                                                                   DC08C5S1
+01130      PERFORM 0020-DISPLAY-STATS                                   DC08C5S1
+01131         THRU 0020-DISPLAY-STATS-EXIT.                             DC08C5S1
+01132                                                                   DC08C5S1
+01133      COPY DC08CPD9.                                               DC08C5S1
+01134                                                                   DC08C5S1
+01135 ******************** END OF DC08C5S1 *****************************DC08C5S1
+

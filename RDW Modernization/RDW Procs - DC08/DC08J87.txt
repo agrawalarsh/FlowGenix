@@ -1,0 +1,404 @@
+//DC08J87 PROC DUMP='D,HOLD=YES',                                               
+//         LPL=LP,                                                              
+//         SIWLPL=LP,                                                           
+//         RMTHOST='D',                                                         
+//         MSG='*'                                                              
+//*                                                                             
+//**********************************************************************        
+//*                                                                             
+//*  WIRELESS BATCH REPORTS                                                     
+//*                                                                             
+//**** DO NOT RENAME STEPS - THERE IS FUNKY IF LOGIC USED                       
+//**** WITH CONDITION CODES BASED ON CERTAIN PROC STEPS                         
+//**** THAT DETERMINE IF REPORTS SHOULD BE EMAILED!                             
+//*                                                                             
+//* THIS JOB IS RUN WEEKLY AFTER ALL BILL PERIODS FOR PAST WEEK HAVE            
+//* BEEN PROCESSED IN DC08J86 JOBS AND CREDITS HAVE BEEN COMPUTED.              
+//*                                                                             
+//* - QUERY THE WLESS_BILL_PERIOD TABLE AND EXIT WITH ERROR IF THERE            
+//*   ARE BILL PERIODS THAT DIDN'T GET PROCESSED IN DC08J86 JOBS.               
+//*                                                                             
+//* - (INTERIM CR) TAKE ALL PREVIOUSLY HELD RECORDS OFF OF HOLD IN              
+//*   WLESS_CREDIT TBL (ALL HELD RECORDS ARE TAKEN OFF HOLD EACH WEEK,          
+//*   IF BST DOESN'T WANT PREVIOUSLY HELD                                       
+//*   RECORDS SENT TO CRIS THEY WILL HAVE TO PUT BACK ON HOLD VIA               
+//*   ACCESS TOOL AFTER THIS JOB RUNS AND BEFORE DC08J88 RUNS)                  
+//*                                                                             
+//* - (INTERIM CR)                                                              
+//*   POPULATE THE WLESS_NEG_CREDIT_UNRESOLVED TABLE WITH REWARDS               
+//*   <= -10,000.  BST WILL UPDATE THIS TABLE VIA ACCESS TO INDICATE            
+//*   REWARDS THEY WANT TO PLACE ON HOLD (DON'T SEND TO CRIS).                  
+//*   THIS TABLE IS USED IN DC08J88 TO DETERMINE WHICH RECORDS TO PUT           
+//*   ON HOLD, DC08J88 ALSO DELETES ALL RECORDS IN TABLE.                       
+//*                                                                             
+//* - PRODUCE AND EMAIL SUMMARY REPORTS:                                        
+//* 1. CREDITS SUMMARY                                                          
+//* 2. NEGATIVE REWARDS - SENT TO BST IF THERE ARE CREDITS                      
+//*    THAT ARE NEGATIVE                                                        
+//*   (INTERIM CR): SHOW ALL NEGATIVE REWARDS THAT HAVE NOT                     
+//*   BEEN SENT TO CRIS (TRANSMIT DATE IS NULL).                                
+//*   INCLUDES NEG RECS COMPUTED IN THIS WEEK AND NEG RECS THAT WERE            
+//*   PUT ON HOLD LAST WEEK THAT HAVE BEEN TAKEN OFF HOLD IN PREVOUS            
+//*   STEP.                                                                     
+//*                                                                             
+//*                                                                             
+//*  REVISION HISTORY:                                                          
+//*  09/24 MW WR#0110302-E WIRELESS - INITIAL CREATION                          
+//* 10/6/03 CDS: ADDED CHECK BP STEP, NEG EMAIL CONDITION CODE                  
+//* 11/18/03 CDS: CHGED CC CHECK TO AN IF STATEMENT FOR NEG                     
+//*    CREDIT RPT EMAIL STEP (SO IT WILL ONLY RUN IF NEG CREDIT                 
+//*    REPORT WAS PRODUCED).                                                    
+//*                                                                             
+//* 12/11/03 CDS: INTERIM CHANGE REQUEST                                        
+//*   ADDED STEPS FOR THE HELD NEG CREDITS PROCESS (DOCUMENTED                  
+//*   IN GENERAL COMMENTS ABOVE).                                               
+//*   ALSO: DON'T PRINT CREDITS WHERE CREDIT_TYPE = 'TESTCRED'.                 
+//*         CHANGE REPORT HEADER.                                               
+//*                                                                             
+//* 9/17/04 CDS: CHANGED LRECL FOR NEG CRED RPT (FOR SVC ORDER                  
+//*  INFO ADDITION).                                                            
+//* 9/20/04 CDS: ADDED STEPS TO PRODUCE THE CONTRACT EXPIRATION RPT             
+//* AND CONTRACT EOY ANNIVERSARY REPORT.                                        
+//* **** CHANGED CONDITION CODE LOGIC SO REPORTS ARE EMAILED                    
+//* *** ONLY IF THEY CONTAIN DATA, HAD TO ADD 3 CONDITION                       
+//* *** CODES FOR NEG, EXPIRE AND EOY REPORTS.                                  
+//*     SEE MORE COMMENTS NEAR REPORT STEPS AT END OF PROC.                     
+//*                                                                             
+//* 01/19/06 CDS WR-02783 VERIZON CONTRACT                                      
+//* INCREASE THE SIZE OF THE SUMMARY REPORT FILE                                
+//* INCREASE THE SIZE OF THE NEG CRED RPT FILE (CAUSE WLESS PHRASE              
+//* CODE WAS ADDED).                                                            
+//*                                                                             
+//* 05/21/07 CDW WR-03025 UPDATE EMAIL STEPS TO USE WCO.DEV AS FROM             
+//*              AND LU DATALIB FOR TO LIST                                     
+//*                                                                             
+//*  CDS 10/2009 WR-03508 CHANGE EMAIL 'FROM' ADDRESS:                          
+//*      CHANGE WCO.DEV@BELLSOUTH.COM TO WCO.DEV@ATT.COM                        
+//*                                                                             
+//**********************************************************************        
+//**********************************************************************00120004
+//*  VERIFY ALL BILL PERIODS IN WLESS_BILL_PERIOD HAVE BEEN                     
+//*  PROCESSED, STOP IF THERE ARE BILL PERIODS THAT HAVEN'T                     
+//*  HAD CREDITS COMPUTED IN LAST RUN OF DC08J86 JOBS.                          
+//**********************************************************************00120004
+//*                                                                     00340000
+//S010CHK  EXEC PGM=BTQMAIN,COND=(0,NE)                                 00350003
+//STEPLIB  DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J87A),                                
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//**********************************************************************00120004
+//*  12/12/03 CDS - INTERIM REQUEST                                             
+//*  TAKE ALL PREVIOUSLY HELD RECORDS OFF OF HOLD IN WLESS_CREDIT TBL.          
+//**********************************************************************00120004
+//*                                                                     00340000
+//S020REL  EXEC PGM=BTQMAIN,COND=(0,NE)                                 00350003
+//STEPLIB  DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J87B),                                
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//**********************************************************************00120004
+//*  12/11/03 CDS - INTERIM REQUEST                                             
+//*  VERIFY THE WLESS_NEG_CREDIT_UNRESOLVED TABLE IS EMPTY.                     
+//*  IT SHOULD HAVE BEEN EMPTIED IN TRANSMIT JOB (J88).                         
+//**********************************************************************00120004
+//*                                                                     00340000
+//S030EMPT EXEC PGM=BTQMAIN,COND=(0,NE)                                 00350003
+//STEPLIB  DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J87C),                                
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//**********************************************************************00120004
+//*  12/11/03 CDS                                                               
+//*  POPULATE WLESS_NEG_CREDIT_UNRESOLVED TABLE WITH REWARDS                    
+//*  <= -10,000 AND SET LOCK_HOLD_IND IN THIS TBL TO NULL.                      
+//*  THIS TABLE WILL BE UPDATED VIA ACCESS BY BST TO INDICATE                   
+//*  THE RECORDS THEY WANT TO PUT ON HOLD.                                      
+//**********************************************************************00120004
+//*                                                                     00340000
+//S040UNRS EXEC PGM=BTQMAIN,COND=(0,NE)                                 00350003
+//STEPLIB  DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J87D),                                
+//             DISP=SHR                                                         
+//*                                                                             
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//**********************************************************************00120004
+//*        DELETE OLD DATASETS                                                  
+//**********************************************************************00120004
+//*                                                                             
+//S050DSUM EXEC PGM=IEFBR14,COND=(0,NE)                                         
+//*                                                                             
+//CREDSUM  DD  DSN=DC08&RMTHOST..PFJ87.CREDSUM,                                 
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//**********************************************************************00120004
+//*        PRODUCE EMAIL REPORT OF WIRELESS CREDITS SUMMARY                     
+//**********************************************************************00120004
+//*                                                                             
+//S060RSUM EXEC  PGM=BTQMAIN,COND=(0,NE)                                00024000
+//*                                                                     03267007
+//STEPLIB  DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//*                                                                     03267007
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J87E),                                
+//             DISP=SHR                                                         
+//*                                                                     03267007
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//RPTOUT   DD  DSN=DC08&RMTHOST..PFJ87.CREDSUM,                                 
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(132,(1,1),RLSE),                                          
+//             DCB=(LRECL=132,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//             AVGREC=K                                                         
+//*                                                                             
+//**********************************************************************00120004
+//*        EMAIL REPORT(S) TO SYSTEM SUPPORT STAFF ONLY                         
+//**********************************************************************00120004
+//*                                                                             
+//S070MSUM EXEC PGM=SN07OM3,COND=(0,NE),                                        
+//             PARM=('CUID=DD:CUIDFILE',                                        
+//             'F=WCO.DEV@ATT.COM',                                             
+//             'DSN=DC08&RMTHOST..PFJ87.CREDSUM',                               
+//             'S=ACAD WIRELESS CREDITS SUMMARY')                               
+//*                                                                             
+//*UIDFILE DD  DSN=D000.&LPL..PARMLIB(DC08J87Y),                                
+//CUIDFILE DD  DSN=DC08&RMTHOST..LU.PARMLIB(DC08J87Y),                          
+//             DISP=SHR                                                         
+//*                                                                             
+//**********************************************************************00120004
+//* 9/21/04 CDS:                                                                
+//*  THE IF CONDITIONS USED BELOW WERE USED TO GET ALL REPORT                   
+//*  STEPS TO RUN.                                                              
+//*  THE STEPS THAT PRODUCE A REPORT WILL RETURN A NON ZERO RC                  
+//*  TO INDICATE THAT A REPORT CONTAINED DATA.  THE EMAIL STEP FOR              
+//*  THE REPORT ONLY RUNS IF THE CORRECT RC WAS SET IN THE STEP THAT            
+//*  CREATED THE REPORT.  SINCE THERE ARE NOW NON ZERO RC'S THAT                
+//*  INDICATE A REPORT HAD DATA, I HAD TO USE JCL IF STATEMENTS TO              
+//*  INCLUDE THE NON ZERO RETURN CODES.  I USED A GENERIC IF STATEMENT          
+//*  IN EACH STEP                                                               
+//*  THAT INCLUDED ALL VALID NONZERO RETURN CODES TO MAKE CODING                
+//*  EASIER.  IF A NEW REPORT IS ADDED, THEN THE RETURN CODE FOR                
+//*  THE NEW REPORT SHOULD BE ADDED TO THE EXISTING IF STATEMENTS.              
+//*  THE FOLLOWING RETURN CODES ARE SET IF THERE IS DATA ON THE RPTS:           
+//*  1482 - NEGATIVE CREDITS                                                    
+//*  1483 - EXPIRING CONTRACTS                                                  
+//*  1484 - CONTRACTS HAVING ANNIVERSARIES                                      
+//*  WHAT A MESS!                                                               
+//**********************************************************************00120004
+//*                                                                             
+//NEGRPT   IF (RC EQ 0 )    | (RC EQ 1482) |                                    
+//            (RC EQ 1483 ) | (RC EQ 1484) THEN                                 
+//**********************************************************************00120004
+//*        DELETE OLD DATASET - NEG CREDIT RPT                                  
+//**********************************************************************00120004
+//S080DNEG EXEC PGM=IEFBR14                                                     
+//*                                                                             
+//NEGCRED  DD  DSN=DC08&RMTHOST..PFJ87.NEGCRED,                                 
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//**********************************************************************00120004
+//*  PRODUCE EMAIL REPORT OF WIRELESS NEGATIVE CREDITS                          
+//*  RETURN CODE SHOULD BE SET TO 1482 IF THERE IS DATA ON THE REPORT           
+//**********************************************************************00120004
+//*                                                                             
+//S090RNEG EXEC  PGM=BTQMAIN                                            00024000
+//STEPLIB  DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//*                                                                     03267007
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J87F),                                
+//             DISP=SHR                                                         
+//*                                                                     03267007
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//RPTOUT   DD  DSN=DC08&RMTHOST..PFJ87.NEGCRED,                                 
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(130,(10,10),RLSE),                                        
+//             DCB=(LRECL=130,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//             AVGREC=K                                                         
+//NEGRPT   ENDIF                                                                
+//*                                                                             
+//**********************************************************************00120004
+//*        EMAIL REPORT(S) TO CLIENTS & SYSTEM SUPPORT STAFF                    
+//*        IF THERE WERE NEGATIVE CREDITS (CC = 1482 IN PREV STEP)              
+//**********************************************************************00120004
+//*                                                                             
+//NEGMAIL  IF (S090RNEG.RC EQ 1482) THEN                                        
+//S100MNEG EXEC PGM=SN07OM3,                                                    
+//             PARM=('CUID=DD:CUIDFILE',                                        
+//             'F=WCO.DEV@ATT.COM',                                             
+//             'DSN=DC08&RMTHOST..PFJ87.NEGCRED',                               
+//             'S=ACAD URGENT-WLESS NEG REWRDS')                                
+//*                                                                             
+//*UIDFILE DD  DSN=D000.&LPL..PARMLIB(DC08J87Z),                                
+//CUIDFILE DD  DSN=DC08&RMTHOST..LU.PARMLIB(DC08J87Z),                          
+//             DISP=SHR                                                         
+//NEGMAIL  ENDIF                                                                
+//*                                                                             
+//EXPRPT   IF (RC EQ 0 )    | (RC EQ 1482) |                                    
+//            (RC EQ 1483 ) | (RC EQ 1484) THEN                                 
+//**********************************************************************00120004
+//*        DELETE OLD DATASET - EXPIRING CONTRACTS REPORT                       
+//**********************************************************************00120004
+//*                                                                             
+//S110DEXP EXEC PGM=IEFBR14                                                     
+//*                                                                             
+//EXPIRE   DD  DSN=DC08&RMTHOST..PFJ87.EXPIRE,                                  
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//**********************************************************************00120004
+//*        PRODUCE EMAIL REPORT OF WIRELESS CONTRACTS THAT ARE                  
+//*        WITHIN 30 DAYS OF EXPIRING.                                          
+//* SET RC = 1483 IF THERE IS DATA ON THE REPORT.                               
+//**********************************************************************00120004
+//*                                                                             
+//S120REXP EXEC  PGM=BTQMAIN                                            00024000
+//*                                                                     03267007
+//STEPLIB  DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//*                                                                     03267007
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J87G),                                
+//             DISP=SHR                                                         
+//*                                                                     03267007
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//RPTOUT   DD  DSN=DC08&RMTHOST..PFJ87.EXPIRE,                                  
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(120,(10,10),RLSE),                                        
+//             DCB=(LRECL=120,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//             AVGREC=K                                                         
+//EXPRPT   ENDIF                                                                
+//*                                                                             
+//**********************************************************************00120004
+//*        EMAIL REPORT(S) TO CLIENTS & SYSTEM SUPPORT STAFF                    
+//*        IF THERE ARE EXPIRING CONTRACTS(CC = 1483 IN PREV STEP)              
+//**********************************************************************00120004
+//*                                                                             
+//EXPMAIL  IF (S120REXP.RC EQ 1483) THEN                                        
+//S130MEXP EXEC PGM=SN07OM3,                                                    
+//             PARM=('CUID=DD:CUIDFILE',                                        
+//             'F=WCO.DEV@ATT.COM',                                             
+//             'DSN=DC08&RMTHOST..PFJ87.EXPIRE',                                
+//             'S=ACAD URGENT-WLESS EXPRNG CNTRTS')                             
+//*                                                                             
+//*UIDFILE DD  DSN=D000.&LPL..PARMLIB(DC08J87Z),                                
+//CUIDFILE DD  DSN=DC08&RMTHOST..LU.PARMLIB(DC08J87Z),                          
+//             DISP=SHR                                                         
+//EXPMAIL  ENDIF                                                                
+//*                                                                             
+//EOYRPT   IF (RC EQ 0 )    | (RC EQ 1482) |                                    
+//            (RC EQ 1483 ) | (RC EQ 1484) THEN                                 
+//**********************************************************************00120004
+//*        DELETE OLD DATASET - CONTRACT EOY ANNIVERSARY RPT                    
+//**********************************************************************00120004
+//*                                                                             
+//S140DEOY EXEC PGM=IEFBR14                                                     
+//*                                                                             
+//EOYANN   DD  DSN=DC08&RMTHOST..PFJ87.EOYANN,                                  
+//             DISP=(MOD,DELETE),                                               
+//             UNIT=SYSDA,                                                      
+//             SPACE=(TRK,(1,1),RLSE)                                           
+//*                                                                             
+//**********************************************************************00120004
+//*        PRODUCE EMAIL REPORT OF WIRELESS CONTRACTS THAT ARE                  
+//*        WITHIN 30 DAYS OF REACHING AN END OF YEAR ANNIVERSARY.               
+//*  SET RC = 1484 IF THERE IS DATA ON THE REPORT.                              
+//**********************************************************************00120004
+//*                                                                             
+//S150REOY EXEC  PGM=BTQMAIN                                            00024000
+//*                                                                     03267007
+//STEPLIB  DD  DSN=SN90.&SIWLPL..APF.SIW.APPLOAD.LOADLIB,                       
+//             DISP=SHR                                                         
+//         DD  DSN=SN90.&SIWLPL..APF.SIW.TRLOAD.LOADLIB,                        
+//             DISP=SHR                                                         
+//*                                                                     03267007
+//SYSIN    DD  DSN=D000.&LPL..PARMLIB(DC08J87H),                                
+//             DISP=SHR                                                         
+//*                                                                     03267007
+//SYSOUT   DD  SYSOUT=&MSG                                                      
+//SYSTERM  DD  SYSOUT=&MSG                                                      
+//SYSPRINT DD  SYSOUT=&MSG                                                      
+//SYSABEND DD  SYSOUT=&DUMP                                                     
+//*                                                                             
+//RPTOUT   DD  DSN=DC08&RMTHOST..PFJ87.EOYANN,                                  
+//             DISP=(NEW,CATLG,DELETE),                                         
+//             UNIT=SYSDA,                                                      
+//             SPACE=(120,(10,10),RLSE),                                        
+//             DCB=(LRECL=120,BLKSIZE=0,RECFM=FB,DSORG=PS),                     
+//             AVGREC=K                                                         
+//EOYRPT   ENDIF                                                                
+//*                                                                             
+//**********************************************************************00120004
+//*        EMAIL REPORT(S) TO CLIENTS & SYSTEM SUPPORT STAFF                    
+//*        IF THERE ARE EXPIRING CONTRACTS(CC = 1484 IN PREV STEP)              
+//**********************************************************************00120004
+//*                                                                             
+//EOYMAIL  IF (S150REOY.RC EQ 1484) THEN                                        
+//S160MEOY EXEC PGM=SN07OM3,                                                    
+//             PARM=('CUID=DD:CUIDFILE',                                        
+//             'F=WCO.DEV@ATT.COM',                                             
+//             'DSN=DC08&RMTHOST..PFJ87.EOYANN',                                
+//             'S=ACAD URGENT-WLESS CNTRT ANNIV')                               
+//*                                                                             
+//*UIDFILE DD  DSN=D000.&LPL..PARMLIB(DC08J87Z),                                
+//CUIDFILE DD  DSN=DC08&RMTHOST..LU.PARMLIB(DC08J87Z),                          
+//             DISP=SHR                                                         
+//EOYMAIL  ENDIF                                                                
+//*---------------------------------------------------------------------        
+//*        END OF CATALOGED PROCEDURE                                           
+//*---------------------------------------------------------------------        
+  

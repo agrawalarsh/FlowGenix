@@ -1,0 +1,621 @@
+                                                                        04/17/08
+                                                                        DC08Q120
+                                                                           LV033
+00001  IDENTIFICATION DIVISION.                                         04/17/08
+00002  PROGRAM-ID.    DC08Q120.                                         DC08Q120
+00003  AUTHOR.        ALAN WEAVER.                                         LV033
+00004  INSTALLATION.  AT&T.                                             DC08Q120
+00005  DATE-WRITTEN.  JAN 2008.                                         DC08Q120
+00006  DATE-COMPILED.                                                   DC08Q120
+00007                                                                   DC08Q120
+00008 ********************* N O T I C E ********************************DC08Q120
+00009 *     NOT FOR DISCLOSURE OUTSIDE THE AT&T COMPANIES              *DC08Q120
+00010 *     EXCEPT UNDER WRITTEN AGREEMENT                             *DC08Q120
+00011 ******************************************************************DC08Q120
+00012 *     A R M S   P R O C E S S I N G                              *DC08Q120
+00013 ******************************************************************DC08Q120
+00014 * OBJECTIVES:  THIS PROGRAM READS BDT DATA FROM THE CABS FILE.   *DC08Q120
+00015 *              IT CREATES OUTPUT FILES FOR LOADING TO THE ARMS   *DC08Q120
+00016 *              TABLE AND TO TRANSMIT TO AT&T.                    *DC08Q120
+00017 * INPUT:       BDT DATA (CABS BDT FILE)                          *DC08Q120
+00018 *              NPA STATE REFERENCE FILE                          *DC08Q120
+00019 *              CYCLE CONTROL FILE(0 GENERATION)                  *DC08Q120
+00020 * OUTPUT:      BAN DETAIL RECORDS                                *DC08Q120
+00021 *              CABS ARMS RECORDS                                 *DC08Q120
+00022 *              CYCLE CONTROL FILE(+1 GENERATION)                 *DC08Q120
+00023 ******************************************************************DC08Q120
+00024 * CHANGES:                                                       *DC08Q120
+00025 * 02/2008 ARW  INITIAL VERSION                                   *DC08Q120
+00026 * 03/2008 ARW  CR - BEGIN POPULATING INVOICE BILLING INDICATOR   *DC08Q120
+00027 *              BEGIN POPULATING HDR-CYCLE-DATE FROM PACK CREATE  *DC08Q120
+00028 *              DATE IN 100101 RECORD.                            *DC08Q120
+00029 * 03/2008 ARW  CR - FIX PROBLEM ON LAG CYCLE WHERE HEADER REC    *DC08Q120
+00030 *              WAS NOT BEING WRITTEN.  POPULATE HDR-CYCLE-DATE   *DC08Q120
+00031 *              FROM CURR-DATE-IRN000-YMD ON IRN HEADER.          *DC08Q120
+00032 * 04/2008 ARW  DCR#6 - FIX PROBLEM IN WAY THAT CLASS OF SERVICE  *DC08Q120
+00033 *              IS BEING POPULATED.                               *DC08Q120
+00034 ******************************************************************DC08Q120
+00035                                                                   DC08Q120
+00036  ENVIRONMENT DIVISION.                                            DC08Q120
+00037  CONFIGURATION SECTION.                                           DC08Q120
+00038  OBJECT-COMPUTER. IBM-370.                                        DC08Q120
+00039  INPUT-OUTPUT SECTION.                                            DC08Q120
+00040  FILE-CONTROL.                                                    DC08Q120
+00041      SELECT I-BDT-FILE      ASSIGN TO  INFILE1.                   DC08Q120
+00042      SELECT I-STATE-FILE    ASSIGN TO  INFILE2.                   DC08Q120
+00043      SELECT I-CYCLE-FILE    ASSIGN TO  INFILE3.                   DC08Q120
+00044      SELECT O-DETAIL-FILE   ASSIGN TO  OUTDET.                    DC08Q120
+00045      SELECT O-ARMS-FILE     ASSIGN TO  OUTARMS.                   DC08Q120
+00046      SELECT O-CYCLE-FILE    ASSIGN TO  OUTCYCL.                   DC08Q120
+00047  EJECT                                                            DC08Q120
+00048  DATA DIVISION.                                                   DC08Q120
+00049  FILE SECTION.                                                    DC08Q120
+00050                                                                   DC08Q120
+00051 ***************                                                   DC08Q120
+00052 * INPUT FILES *                                                   DC08Q120
+00053 ***************                                                   DC08Q120
+00054                                                                   DC08Q120
+00055 *BDT                                                              DC08Q120
+00056  FD  I-BDT-FILE                                                   DC08Q120
+00057      LABEL RECORDS ARE STANDARD                                   DC08Q120
+00058      RECORDING MODE F                                             DC08Q120
+00059      DATA RECORD IS I-BDT-REC.                                    DC08Q120
+00060                                                                   DC08Q120
+00061  01  I-BDT-REC.                                                   DC08Q120
+00062      05  I-BDT-REC-05             PIC X(225).                     DC08Q120
+00063                                                                   DC08Q120
+00064  01  BDT-HDR-TRL.                                                 DC08Q120
+00065      05  REC-TYPE-OSPREFIX        PIC X(3).                       DC08Q120
+00066      05  FILLER                   PIC X(49).                      DC08Q120
+00067      05  THIS-BP1-IRN000-YMD.                                     DC08Q120
+00068          10  THIS-BP1-YY-IRN000   PIC  X(2).                      DC08Q120
+00069          10  THIS-BP1-MM-IRN000   PIC  X(2).                      DC08Q120
+00070          10  THIS-BP1-DD-IRN000   PIC  X(2).                      DC08Q120
+00071      05  FILLER                   PIC X(26).                      DC08Q120
+00072      05  CURR-DATE-IRN000-YMD     PIC X(6).                       DC08Q120
+00073      05  FILLER                   PIC X(20).                      DC08Q120
+00074      05  CYCLE-NUM-IRN000         PIC 9(4).                       DC08Q120
+00075      05  FILLER                   PIC X(111).                     DC08Q120
+00076                                                                   DC08Q120
+00077  01  BDT-RECORD.                                                  DC08Q120
+00078      05  REC-TYPE                 PIC X(6).                       DC08Q120
+00079      05  SUFFIX                   PIC X(2).                       DC08Q120
+00080      05  SUFFIX-REC-IND           PIC X(1).                       DC08Q120
+00081      05  ACNA                     PIC X(5).                       DC08Q120
+00082      05  BILL-DATE                PIC X(8).                       DC08Q120
+00083      05  BILLING-NUM              PIC X(10).                      DC08Q120
+00084      05  CUST-CD                  PIC X(3).                       DC08Q120
+00085      05  FILLER                   PIC X(190).                     DC08Q120
+00086                                                                   DC08Q120
+00087  01  BDT-100101.                                                  DC08Q120
+00088      COPY MP07PBH.                                                DC08Q120
+00089                                                                   DC08Q120
+00090  01  BDT-10050501.                                                DC08Q120
+00091      COPY MP07PBG.                                                DC08Q120
+00092                                                                   DC08Q120
+00093  01  BDT-100510.                                                  DC08Q120
+00094      COPY MP07PQK.                                                DC08Q120
+00095                                                                   DC08Q120
+00096  01  BDT-100512.                                                  DC08Q120
+00097      COPY MP07PQD.                                                DC08Q120
+00098                                                                   DC08Q120
+00099  01  BDT-100513.                                                  DC08Q120
+00100      COPY MP07PQE.                                                DC08Q120
+00101                                                                   DC08Q120
+00102  01  BDT-10051301.                                                DC08Q120
+00103      COPY MP07PQE1.                                               DC08Q120
+00104                                                                   DC08Q120
+00105  01  BDT-100550.                                                  DC08Q120
+00106      COPY MP07PQF.                                                DC08Q120
+00107                                                                   DC08Q120
+00108  01  BDT-100551.                                                  DC08Q120
+00109      COPY MP07PQG.                                                DC08Q120
+00110                                                                   DC08Q120
+00111  01  BDT-10060A.                                                  DC08Q120
+00112      COPY MP07PIC.                                                DC08Q120
+00113                                                                   DC08Q120
+00114  01  BDT-106005.                                                  DC08Q120
+00115      COPY MP07PDC.                                                DC08Q120
+00116                                                                   DC08Q120
+00117  EJECT                                                            DC08Q120
+00118 *NPA STATE FILE                                                   DC08Q120
+00119  FD  I-STATE-FILE                                                 DC08Q120
+00120      LABEL RECORDS ARE STANDARD                                   DC08Q120
+00121      RECORDING MODE F                                             DC08Q120
+00122      DATA RECORD IS I-STATE-REC.                                  DC08Q120
+00123                                                                   DC08Q120
+00124  01  I-STATE-REC.                                                 DC08Q120
+00125      05  I-STATE-NPA              PIC X(03).                      DC08Q120
+00126      05  I-STATE-ABBR             PIC X(02).                      DC08Q120
+00127                                                                   DC08Q120
+00128 *CYCLE CONTROL FILE                                               DC08Q120
+00129  FD  I-CYCLE-FILE                                                 DC08Q120
+00130      LABEL RECORDS ARE STANDARD                                   DC08Q120
+00131      RECORDING MODE F                                             DC08Q120
+00132      DATA RECORD IS I-CYCLE-REC.                                  DC08Q120
+00133                                                                   DC08Q120
+00134  01  I-CYCLE-REC.                                                 DC08Q120
+00135      05  I-PREV-CYCLE-NUM         PIC 9(04).                      DC08Q120
+00136                                                                   DC08Q120
+00137  EJECT                                                            DC08Q120
+00138 ****************                                                  DC08Q120
+00139 * OUTPUT FILES *                                                  DC08Q120
+00140 ****************                                                  DC08Q120
+00141                                                                   DC08Q120
+00142 *DETAIL RECORD FILE FOR TABLE LOAD                                DC08Q120
+00143  FD  O-DETAIL-FILE                                                DC08Q120
+00144      RECORDING MODE F                                             DC08Q120
+00145      RECORD CONTAINS 400 CHARACTERS                               DC08Q120
+00146      BLOCK CONTAINS 0 RECORDS                                     DC08Q120
+00147      LABEL RECORDS ARE STANDARD                                   DC08Q120
+00148      DATA RECORD IS O-DETAIL-RECORD.                              DC08Q120
+00149                                                                   DC08Q120
+00150  01  O-DETAIL-RECORD.                                             DC08Q120
+00151      05  FILLER               PIC X(400).                         DC08Q120
+00152                                                                   DC08Q120
+00153 *ARMS FILE                                                        DC08Q120
+00154  FD  O-ARMS-FILE                                                  DC08Q120
+00155      RECORDING MODE F                                             DC08Q120
+00156      RECORD CONTAINS 400 CHARACTERS                               DC08Q120
+00157      BLOCK CONTAINS 0 RECORDS                                     DC08Q120
+00158      LABEL RECORDS ARE STANDARD                                   DC08Q120
+00159      DATA RECORD IS O-ARMS-RECORD.                                DC08Q120
+00160                                                                   DC08Q120
+00161  01  O-ARMS-RECORD.                                               DC08Q120
+00162      05  FILLER               PIC X(400).                         DC08Q120
+00163                                                                   DC08Q120
+00164 *CYCLE CONTROL FILE                                               DC08Q120
+00165  FD  O-CYCLE-FILE                                                 DC08Q120
+00166      LABEL RECORDS ARE STANDARD                                   DC08Q120
+00167      RECORDING MODE F                                             DC08Q120
+00168      DATA RECORD IS O-CYCLE-REC.                                  DC08Q120
+00169                                                                   DC08Q120
+00170  01  O-CYCLE-REC.                                                 DC08Q120
+00171      05  O-CYCLE-NUM              PIC X(04).                      DC08Q120
+00172                                                                   DC08Q120
+00173  EJECT                                                            DC08Q120
+00174  WORKING-STORAGE SECTION.                                         DC08Q120
+00175                                                                   DC08Q120
+00176  01  FILLER                              PIC X(27) VALUE          DC08Q120
+00177             'WORKING STORAGE STARTS HERE'.                        DC08Q120
+00178                                                                   DC08Q120
+00179 **************************************************************    DC08Q120
+00180 ***                   INDICATORS                           ***    DC08Q120
+00181 **************************************************************    DC08Q120
+00182                                                                   DC08Q120
+00183  01  WS010-BDT-EOF-IND                   PIC X(1)  VALUE 'N'.     DC08Q120
+00184      88  WS010-BDT-EOF                             VALUE 'Y'.     DC08Q120
+00185  01  WS010-STATE-FILE-EOF-IND            PIC X(1)  VALUE 'N'.     DC08Q120
+00186      88  WS010-STATE-FILE-EOF                      VALUE 'Y'.     DC08Q120
+00187  01  WS010-CYCLE-FILE-EOF-IND            PIC X(1)  VALUE 'N'.     DC08Q120
+00188      88  WS010-CYCLE-FILE-EOF                      VALUE 'Y'.     DC08Q120
+00189  01  WS010-LAG-CYCLE-IND                 PIC X(1)  VALUE 'N'.     DC08Q120
+00190      88  WS010-LAG-CYCLE                           VALUE 'Y'.     DC08Q120
+00191  01  WS010-HDR-WRITTEN-IND               PIC X(1)  VALUE 'N'.     DC08Q120
+00192      88  WS010-HDR-WRITTEN                         VALUE 'Y'.     DC08Q120
+00193  01  WS010-BCS-POPULATED-IND             PIC X(1)  VALUE 'N'.     DC08Q120
+00194      88  WS010-BCS-POPULATED                       VALUE 'Y'.     DC08Q120
+00195                                                                   DC08Q120
+00196 **************************************************************    DC08Q120
+00197 ***                      CONSTANTS                         ***    DC08Q120
+00198 **************************************************************    DC08Q120
+00199                                                                   DC08Q120
+00200  01  WS015-ONE                    PIC 9(9)  VALUE 000000001.      DC08Q120
+00201  01  WS015-YES                    PIC X(1)  VALUE 'Y'.            DC08Q120
+00202  01  WS015-NO                     PIC X(1)  VALUE 'N'.            DC08Q120
+00203                                                                   DC08Q120
+00204 **************************************************************    DC08Q120
+00205 ***                       COUNTERS                         ***    DC08Q120
+00206 **************************************************************    DC08Q120
+00207                                                                   DC08Q120
+00208  01  WS020-DET-RECS-WRITTEN        PIC 9(9)  VALUE 000000000.     DC08Q120
+00209  01  WS020-ARMS-RECS-WRITTEN       PIC 9(9)  VALUE 000000000.     DC08Q120
+00210  01  WS020-TRL-COUNT               PIC 9(9)  VALUE 000000000.     DC08Q120
+00211  01  WS020-BCS-EMPTY               PIC 9(9)  VALUE 000000000.     DC08Q120
+00212                                                                   DC08Q120
+00213 **************************************************************    DC08Q120
+00214 ***                    STORAGE AREAS                       ***    DC08Q120
+00215 **************************************************************    DC08Q120
+00216                                                                   DC08Q120
+00217  01  WS030-CURR                       PIC 9(9).                   DC08Q120
+00218                                                                   DC08Q120
+00219 **************************************************************    DC08Q120
+00220 ***                      INPUT RECORDS                     ***    DC08Q120
+00221 **************************************************************    DC08Q120
+00222                                                                   DC08Q120
+00223 **************************************************************    DC08Q120
+00224 ***                        TABLES                          ***    DC08Q120
+00225 **************************************************************    DC08Q120
+00226                                                                   DC08Q120
+00227  01  WS050-STATE-TABLE.                                           DC08Q120
+00228      05  WS050-STATE-ENTRY  OCCURS 300 TIMES                      DC08Q120
+00229                             ASCENDING KEY IS WS050-STATE-NPA      DC08Q120
+00230                             INDEXED BY STATE-NDX.                 DC08Q120
+00231          10  WS050-STATE-NPA          PIC X(3).                   DC08Q120
+00232          10  WS050-STATE-ABBR         PIC X(2).                   DC08Q120
+00233  EJECT                                                            DC08Q120
+00234 **************************************************************    DC08Q120
+00235 ***                  PROCESSING DATA                       ***    DC08Q120
+00236 **************************************************************    DC08Q120
+00237                                                                   DC08Q120
+00238  01  SN01APD                    PIC X(8)  VALUE 'SN01APD '.       DC08Q120
+00239  01  SN01APD-AREA.                                                DC08Q120
+00240      COPY SN01APD.                                                DC08Q120
+00241 *******ABEND*******                                               DC08Q120
+00242  01  CALL-ABEND-FIELDS.                                           DC08Q120
+00243      05 SN01AAB             PIC X(8) VALUE 'SN01AAB '.            DC08Q120
+00244      05 ABEND-CODE-901      PIC S9(9) COMP SYNC VALUE +901.       DC08Q120
+00245      05 ABEND-CODE-902      PIC S9(9) COMP SYNC VALUE +902.       DC08Q120
+00246      05 ABEND-CODE-903      PIC S9(9) COMP SYNC VALUE +903.       DC08Q120
+00247      05 ABEND-CODE-904      PIC S9(9) COMP SYNC VALUE +904.       DC08Q120
+00248      05 ABEND-CODE-905      PIC S9(9) COMP SYNC VALUE +905.       DC08Q120
+00249      05 ABEND-CODE-906      PIC S9(9) COMP SYNC VALUE +906.       DC08Q120
+00250      05 ABEND-CODE-907      PIC S9(9) COMP SYNC VALUE +907.       DC08Q120
+00251      05 ABEND-CODE-908      PIC S9(9) COMP SYNC VALUE +908.       DC08Q120
+00252      05 ABEND-CODE-909      PIC S9(9) COMP SYNC VALUE +909.       DC08Q120
+00253      05 ABEND-CODE-910      PIC S9(9) COMP SYNC VALUE +910.       DC08Q120
+00254  EJECT                                                            DC08Q120
+00255 **************************************************************    DC08Q120
+00256 ***                     OUTPUT RECORDS                     ***    DC08Q120
+00257 **************************************************************    DC08Q120
+00258                                                                   DC08Q120
+00259  01  WS-CABS-HDR-RECORD.                                          DC08Q120
+00260      COPY DC08Q12A.                                               DC08Q120
+00261                                                                   DC08Q120
+00262  01  WS-CABS-DET-RECORD.                                          DC08Q120
+00263      COPY DC08Q12B REPLACING =='ZZZ-'== BY ====.                  DC08Q120
+00264                                                                   DC08Q120
+00265  01  WS-CABS-TRL-RECORD.                                          DC08Q120
+00266      COPY DC08Q12C.                                               DC08Q120
+00267  EJECT                                                            DC08Q120
+00268  PROCEDURE DIVISION.                                              DC08Q120
+00269                                                                   DC08Q120
+00270 ******************************************************************DC08Q120
+00271 ***                0000-CREATE-ACAD-FILES                      ***DC08Q120
+00272 ******************************************************************DC08Q120
+00273  0000-MAINLINE.                                                   DC08Q120
+00274      DISPLAY 'PROGRAM DC08Q120 - LAST CHANGED ARMS'               DC08Q120
+00275                                                                   DC08Q120
+00276      PERFORM 1000-HOUSEKEEPING                                    DC08Q120
+00277                                                                   DC08Q120
+00278      PERFORM 4000-PRODUCE-FILES                                   DC08Q120
+00279          UNTIL WS010-BDT-EOF                                      DC08Q120
+00280                                                                   DC08Q120
+00281      PERFORM 9000-CLOSE-PROCESSING                                DC08Q120
+00282                                                                   DC08Q120
+00283      IF WS010-LAG-CYCLE                                           DC08Q120
+00284         MOVE 0000 TO RETURN-CODE                                  DC08Q120
+00285      ELSE                                                         DC08Q120
+00286         MOVE 0004 TO RETURN-CODE                                  DC08Q120
+00287      END-IF                                                       DC08Q120
+00288      DISPLAY 'NUMBER OF RECS W/O BCS: ', WS020-BCS-EMPTY          DC08Q120
+00289                                                                   DC08Q120
+00290      GOBACK.                                                      DC08Q120
+00291                                                                   DC08Q120
+00292 ******************************************************************DC08Q120
+00293 ***                1000-HOUSEKEEPING                           ***DC08Q120
+00294 ******************************************************************DC08Q120
+00295  1000-HOUSEKEEPING.                                               DC08Q120
+00296      OPEN INPUT  I-BDT-FILE                                       DC08Q120
+00297                  I-STATE-FILE                                     DC08Q120
+00298                  I-CYCLE-FILE                                     DC08Q120
+00299           OUTPUT O-DETAIL-FILE                                    DC08Q120
+00300                  O-ARMS-FILE                                      DC08Q120
+00301                  O-CYCLE-FILE                                     DC08Q120
+00302                                                                   DC08Q120
+00303      CALL SN01APD USING SN01APD-AREA                              DC08Q120
+00304      CANCEL SN01APD                                               DC08Q120
+00305      MOVE PD-EXT-CALENDAR-DATE  TO  WS030-CURR                    DC08Q120
+00306                                                                   DC08Q120
+00307      MOVE HIGH-VALUES  TO  WS050-STATE-TABLE                      DC08Q120
+00308      SET STATE-NDX     TO  1                                      DC08Q120
+00309      PERFORM 1100-READ-STATE-REC                                  DC08Q120
+00310      PERFORM 1200-LOAD-STATE-TABLE                                DC08Q120
+00311          UNTIL WS010-STATE-FILE-EOF                               DC08Q120
+00312                                                                   DC08Q120
+00313      PERFORM 1300-READ-CYCLE-REC                                  DC08Q120
+00314      IF WS010-CYCLE-FILE-EOF                                      DC08Q120
+00315         DISPLAY '!-------------------------------!'               DC08Q120
+00316         DISPLAY '! PROGRAM DC08Q120:             !'               DC08Q120
+00317         DISPLAY '! NO RECORDS ON CABS CYCLE      !'               DC08Q120
+00318         DISPLAY '! CONTROL FILE                  !'               DC08Q120
+00319         DISPLAY '! THIS MESSAGE RESULTS IN A USER!'               DC08Q120
+00320         DISPLAY '! ABEND 901                     !'               DC08Q120
+00321         DISPLAY '!-------------------------------!'               DC08Q120
+00322         CALL SN01AAB USING ABEND-CODE-901                         DC08Q120
+00323      END-IF                                                       DC08Q120
+00324      PERFORM 2000-GET-NEXT-BDT                                    DC08Q120
+00325      IF WS010-BDT-EOF                                             DC08Q120
+00326         DISPLAY '!-------------------------------!'               DC08Q120
+00327         DISPLAY '! PROGRAM DC08Q120:             !'               DC08Q120
+00328         DISPLAY '! NO RECORDS ON CABS BDT FILE   !'               DC08Q120
+00329         DISPLAY '! THIS MESSAGE RESULTS IN A USER!'               DC08Q120
+00330         DISPLAY '! ABEND 903                     !'               DC08Q120
+00331         DISPLAY '!-------------------------------!'               DC08Q120
+00332         CALL SN01AAB USING ABEND-CODE-903                         DC08Q120
+00333      ELSE                                                         DC08Q120
+00334         IF REC-TYPE-OSPREFIX = '000'                              DC08Q120
+00335            CONTINUE                                               DC08Q120
+00336         ELSE                                                      DC08Q120
+00337            DISPLAY '!-------------------------------!'            DC08Q120
+00338            DISPLAY '! PROGRAM DC08Q120:             !'            DC08Q120
+00339            DISPLAY '! 1ST RECORD ON BDT FILE        !'            DC08Q120
+00340            DISPLAY '! IS NOT A HDR RECORD           !'            DC08Q120
+00341            DISPLAY '! THIS MESSAGE RESULTS IN A USER!'            DC08Q120
+00342            DISPLAY '! ABEND 904                     !'            DC08Q120
+00343            DISPLAY '!-------------------------------!'            DC08Q120
+00344            CALL SN01AAB USING ABEND-CODE-904                      DC08Q120
+00345         END-IF                                                    DC08Q120
+00346      END-IF                                                       DC08Q120
+00347                                                                   DC08Q120
+00348      INITIALIZE WS-CABS-HDR-RECORD                                DC08Q120
+00349      INITIALIZE WS-CABS-DET-RECORD                                DC08Q120
+00350      INITIALIZE WS-CABS-TRL-RECORD.                               DC08Q120
+00351                                                                   DC08Q120
+00352 ******************************************************************DC08Q120
+00353 ***                   1100-READ-STATE-REC                      ***DC08Q120
+00354 ******************************************************************DC08Q120
+00355  1100-READ-STATE-REC.                                             DC08Q120
+00356      READ I-STATE-FILE                                            DC08Q120
+00357         AT END                                                    DC08Q120
+00358            MOVE 'Y' TO WS010-STATE-FILE-EOF-IND.                  DC08Q120
+00359                                                                   DC08Q120
+00360 ******************************************************************DC08Q120
+00361 ***                   1200-LOAD-STATE-TABLE                    ***DC08Q120
+00362 ******************************************************************DC08Q120
+00363  1200-LOAD-STATE-TABLE.                                           DC08Q120
+00364      MOVE I-STATE-NPA            TO  WS050-STATE-NPA (STATE-NDX)  DC08Q120
+00365      MOVE I-STATE-ABBR           TO  WS050-STATE-ABBR (STATE-NDX) DC08Q120
+00366                                                                   DC08Q120
+00367      SET STATE-NDX UP BY 1                                        DC08Q120
+00368      PERFORM 1100-READ-STATE-REC.                                 DC08Q120
+00369                                                                   DC08Q120
+00370 ******************************************************************DC08Q120
+00371 ***                   1300-READ-CYCLE-REC                      ***DC08Q120
+00372 ******************************************************************DC08Q120
+00373  1300-READ-CYCLE-REC.                                             DC08Q120
+00374      READ I-CYCLE-FILE                                            DC08Q120
+00375         AT END                                                    DC08Q120
+00376            MOVE 'Y' TO WS010-CYCLE-FILE-EOF-IND.                  DC08Q120
+00377                                                                   DC08Q120
+00378 ******************************************************************DC08Q120
+00379 ***                   2000-GET-NEXT-BDT                        ***DC08Q120
+00380 ******************************************************************DC08Q120
+00381  2000-GET-NEXT-BDT.                                               DC08Q120
+00382      READ I-BDT-FILE                                              DC08Q120
+00383         AT END                                                    DC08Q120
+00384            MOVE 'Y' TO WS010-BDT-EOF-IND                          DC08Q120
+00385      END-READ.                                                    DC08Q120
+00386                                                                   DC08Q120
+00387 ******************************************************************DC08Q120
+00388 ***                   4000-PRODUCE-FILES                       ***DC08Q120
+00389 ******************************************************************DC08Q120
+00390  4000-PRODUCE-FILES.                                              DC08Q120
+00391      EVALUATE TRUE                                                DC08Q120
+00392         WHEN REC-TYPE-OSPREFIX = '000'                            DC08Q120
+00393                                  PERFORM 4100-PROCESS-HDR         DC08Q120
+00394         WHEN REC-TYPE = '100101' PERFORM 4200-PROCESS-100101      DC08Q120
+00395         WHEN REC-TYPE = '100505' AND SUFFIX = '01'                DC08Q120
+00396                                  PERFORM 4300-PROCESS-10050501    DC08Q120
+00397         WHEN REC-TYPE = '100510' AND SUFFIX = '00'                DC08Q120
+00398                                  PERFORM 4400-PROCESS-100510      DC08Q120
+00399         WHEN REC-TYPE = '100512' AND SUFFIX = '00'                DC08Q120
+00400                                  PERFORM 4500-PROCESS-100512      DC08Q120
+00401         WHEN REC-TYPE = '100513' AND SUFFIX = '00'                DC08Q120
+00402                                  PERFORM 4600-PROCESS-100513      DC08Q120
+00403         WHEN REC-TYPE = '10060A' AND SUFFIX = '00'                DC08Q120
+00404                                  PERFORM 4700-PROCESS-10060A      DC08Q120
+00405         WHEN REC-TYPE = '106005' AND SUFFIX = '00'                DC08Q120
+00406                                  PERFORM 4800-PROCESS-106005      DC08Q120
+00407         WHEN REC-TYPE = '109999' AND SUFFIX = '00'                DC08Q120
+00408                                  PERFORM 4900-PROCESS-109999      DC08Q120
+00409         WHEN REC-TYPE-OSPREFIX = '999'                            DC08Q120
+00410                                  PERFORM 4999-PROCESS-TRL         DC08Q120
+00411      END-EVALUATE                                                 DC08Q120
+00412                                                                   DC08Q120
+00413      PERFORM 2000-GET-NEXT-BDT.                                   DC08Q120
+00414                                                                   DC08Q120
+00415 ******************************************************************DC08Q120
+00416 ***                   4100-PROCESS-HDR                         ***DC08Q120
+00417 ******************************************************************DC08Q120
+00418  4100-PROCESS-HDR.                                                DC08Q120
+00419      IF CYCLE-NUM-IRN000 = I-PREV-CYCLE-NUM + 1 OR                DC08Q120
+00420         I-PREV-CYCLE-NUM = ZERO                                   DC08Q120
+00421         MOVE CYCLE-NUM-IRN000  TO O-CYCLE-NUM                     DC08Q120
+00422         DISPLAY '!-----------------------------!'                 DC08Q120
+00423         DISPLAY '! BDT FILE HEADER AND CYCLE   !'                 DC08Q120
+00424         DISPLAY '! CONTROL FILE RECORDS        !'                 DC08Q120
+00425         DISPLAY '! SUCCESSFULLY PROCESSED.     !'                 DC08Q120
+00426         DISPLAY '! PROGRAM DC08Q120 PROCESSING !'                 DC08Q120
+00427         DISPLAY '! STATISTICS FOLLOW:          !'                 DC08Q120
+00428         DISPLAY '!-----------------------------!'                 DC08Q120
+00429         DISPLAY '      CONTROL CYCLE   : ' I-PREV-CYCLE-NUM       DC08Q120
+00430         DISPLAY '     CABS BDT CYCLE   : ' CYCLE-NUM-IRN000       DC08Q120
+00431         DISPLAY '   HDR BILL BPERIOD   : ' THIS-BP1-IRN000-YMD    DC08Q120
+00432         WRITE O-CYCLE-REC                                         DC08Q120
+00433                                                                   DC08Q120
+00434         INITIALIZE WS-CABS-HDR-RECORD                             DC08Q120
+00435         MOVE '0'                  TO HDR-REC-TYPE                 DC08Q120
+00436                                                                   DC08Q120
+00437         IF THIS-BP1-IRN000-YMD = ZEROES                           DC08Q120
+00438            SET WS010-LAG-CYCLE TO TRUE                            DC08Q120
+00439            MOVE CURR-DATE-IRN000-YMD  TO  HDR-CYCLE-DATE          DC08Q120
+00440                                                                   DC08Q120
+00441            ADD WS015-ONE              TO  WS020-TRL-COUNT         DC08Q120
+00442                                           WS020-ARMS-RECS-WRITTEN DC08Q120
+00443                                                                   DC08Q120
+00444            WRITE O-ARMS-RECORD FROM WS-CABS-HDR-RECORD            DC08Q120
+00445            MOVE 'Y'                   TO  WS010-HDR-WRITTEN-IND   DC08Q120
+00446         END-IF                                                    DC08Q120
+00447      ELSE                                                         DC08Q120
+00448         DISPLAY '!-----------------------------!'                 DC08Q120
+00449         DISPLAY '! PROGRAM DC08Q120:           !'                 DC08Q120
+00450         DISPLAY '! INPUT CYCLE FROM CABS BDT   !'                 DC08Q120
+00451         DISPLAY '! DAILY FILE IS               !'                 DC08Q120
+00452         DISPLAY '! NOT 1 GREATER THAN HEADER   !'                 DC08Q120
+00453         DISPLAY '! FROM CABS CYCLE CONTROL     !'                 DC08Q120
+00454         DISPLAY '! FILE.  THIS CONDITION       !'                 DC08Q120
+00455         DISPLAY '! RESULTS IN USER ABEND CODE  !'                 DC08Q120
+00456         DISPLAY '! 906.                        !'                 DC08Q120
+00457         DISPLAY '! ADDITIONAL INFO FOLLOWS     !'                 DC08Q120
+00458         DISPLAY '!-----------------------------!'                 DC08Q120
+00459         DISPLAY '      CONTROL CYCLE   : ' I-PREV-CYCLE-NUM       DC08Q120
+00460         DISPLAY '     CABS BDT CYCLE   : ' CYCLE-NUM-IRN000       DC08Q120
+00461         DISPLAY '   HDR BILL BPERIOD   : ' THIS-BP1-IRN000-YMD    DC08Q120
+00462         CALL SN01AAB USING ABEND-CODE-906                         DC08Q120
+00463      END-IF.                                                      DC08Q120
+00464                                                                   DC08Q120
+00465 ******************************************************************DC08Q120
+00466 ***                   4200-PROCESS-100101                      ***DC08Q120
+00467 ******************************************************************DC08Q120
+00468  4200-PROCESS-100101.                                             DC08Q120
+00469      IF WS010-HDR-WRITTEN                                         DC08Q120
+00470         CONTINUE                                                  DC08Q120
+00471      ELSE                                                         DC08Q120
+00472         MOVE PACK-CR-DATE-BPHEDR   TO  HDR-CYCLE-DATE             DC08Q120
+00473                                                                   DC08Q120
+00474         ADD WS015-ONE              TO  WS020-TRL-COUNT            DC08Q120
+00475                                        WS020-ARMS-RECS-WRITTEN    DC08Q120
+00476                                                                   DC08Q120
+00477         WRITE O-ARMS-RECORD FROM WS-CABS-HDR-RECORD               DC08Q120
+00478         MOVE 'Y'                   TO  WS010-HDR-WRITTEN-IND      DC08Q120
+00479      END-IF                                                       DC08Q120
+00480                                                                   DC08Q120
+00481      INITIALIZE WS-CABS-DET-RECORD                                DC08Q120
+00482                                                                   DC08Q120
+00483      EVALUATE TRUE                                                DC08Q120
+00484         WHEN INVOICE-IND-BPHEDR = 'N'                             DC08Q120
+00485         WHEN INVOICE-IND-BPHEDR = 'F'                             DC08Q120
+00486            MOVE '0'                TO  CABSBILL-INVOICE-BILL      DC08Q120
+00487         WHEN INVOICE-IND-BPHEDR = 'I'                             DC08Q120
+00488         WHEN INVOICE-IND-BPHEDR = 'T'                             DC08Q120
+00489            MOVE '1'                TO  CABSBILL-INVOICE-BILL      DC08Q120
+00490      END-EVALUATE                                                 DC08Q120
+00491                                                                   DC08Q120
+00492      MOVE '1'                      TO  CABSBILL-REC-TYPE          DC08Q120
+00493                                                                   DC08Q120
+00494      MOVE INVOICE-NUM-BPHEDR       TO  CABSBILL-INVOICE-NBR       DC08Q120
+00495                                                                   DC08Q120
+00496      MOVE BILL-TYPE-BPHEDR         TO  CABSBILL-BILL-TYPE.        DC08Q120
+00497                                                                   DC08Q120
+00498 ******************************************************************DC08Q120
+00499 ***                   4300-PROCESS-10050501                    ***DC08Q120
+00500 ******************************************************************DC08Q120
+00501  4300-PROCESS-10050501.                                           DC08Q120
+00502      MOVE BILL-DATE-W-CC-BFCHED2     TO  CABSBILL-BILL-PD-DATE    DC08Q120
+00503      MOVE BILLING-NUM-BFCHED2        TO  CABSBILL-ACCT-NBR        DC08Q120
+00504      MOVE CUST-CODE-BFCHED2          TO  CABSBILL-ACCT-NBR(11:3)  DC08Q120
+00505      MOVE CUST-IDENT-BFCHED2         TO  CABSBILL-ACNA            DC08Q120
+00506      MOVE NAME-ADD1-BFCHED2          TO  CABSBILL-BILL-NAME       DC08Q120
+00507      MOVE NAME-ADD2-BFCHED2          TO  CABSBILL-ADDR-2          DC08Q120
+00508      MOVE NAME-ADD3-BFCHED2          TO  CABSBILL-ADDR-3          DC08Q120
+00509      MOVE NAME-ADD4-BFCHED2          TO  CABSBILL-ADDR-4          DC08Q120
+00510      MOVE NAME-ADD5-BFCHED2          TO  CABSBILL-ADDR-5          DC08Q120
+00511                                                                   DC08Q120
+00512      SET STATE-NDX TO  1                                          DC08Q120
+00513                                                                   DC08Q120
+00514      SEARCH WS050-STATE-ENTRY                                     DC08Q120
+00515         WHEN WS050-STATE-NPA (STATE-NDX) = CABSBILL-ACCT-NPA      DC08Q120
+00516              MOVE WS050-STATE-ABBR (STATE-NDX)                    DC08Q120
+00517                                      TO  CABSBILL-STATE-ABBREV    DC08Q120
+00518      END-SEARCH.                                                  DC08Q120
+00519                                                                   DC08Q120
+00520 ******************************************************************DC08Q120
+00521 ***                   4400-PROCESS-100510                      ***DC08Q120
+00522 ******************************************************************DC08Q120
+00523  4400-PROCESS-100510.                                             DC08Q120
+00524      MOVE TOTAL-BAL-DUE-BALDUE       TO  CABSBILL-TOT-BAL-DUE.    DC08Q120
+00525                                                                   DC08Q120
+00526 ******************************************************************DC08Q120
+00527 ***                   4500-PROCESS-100512                      ***DC08Q120
+00528 ******************************************************************DC08Q120
+00529  4500-PROCESS-100512.                                             DC08Q120
+00530      MOVE LATE-PAY-CHGS-DTLCC1        TO CABSBILL-TOT-LPC.        DC08Q120
+00531                                                                   DC08Q120
+00532 ******************************************************************DC08Q120
+00533 ***                   4600-PROCESS-100513                      ***DC08Q120
+00534 ******************************************************************DC08Q120
+00535  4600-PROCESS-100513.                                             DC08Q120
+00536      MOVE TOTAL-CUR-CHGS-DTLCC2     TO  CABSBILL-CUR-CHGS         DC08Q120
+00537      MOVE TOTAL-OCC-CHGS-DTLCC2     TO  CABSBILL-TOT-OCC          DC08Q120
+00538      MOVE TOTAL-USE-CHGS-DTLCC2     TO  CABSBILL-TOT-USAGE        DC08Q120
+00539      MOVE TOTAL-TAXES-DTLCC2        TO  CABSBILL-TOT-TAXES        DC08Q120
+00540      MOVE TOTAL-SURCHARGES-DTLCC2   TO  CABSBILL-TOT-SURCHG       DC08Q120
+00541      MOVE TOT-PAYMT-PLAN-CHGS-DTLCC2 TO  CABSBILL-TOT-PYMT-PLAN.  DC08Q120
+00542                                                                   DC08Q120
+00543 ******************************************************************DC08Q120
+00544 ***                   4700-PROCESS-10060A                      ***DC08Q120
+00545 ******************************************************************DC08Q120
+00546  4700-PROCESS-10060A.                                             DC08Q120
+00547      IF BASIC-CLS-SRVC-ICSCF1 = SPACES                            DC08Q120
+00548         CONTINUE                                                  DC08Q120
+00549      ELSE                                                         DC08Q120
+00550         MOVE BASIC-CLS-SRVC-ICSCF1 TO CABSBILL-CLASS-OF-SVC       DC08Q120
+00551         MOVE 'Y'  TO    WS010-BCS-POPULATED-IND                   DC08Q120
+00552      END-IF.                                                      DC08Q120
+00553                                                                   DC08Q120
+00554 ******************************************************************DC08Q120
+00555 ***                   4800-PROCESS-106005                      ***DC08Q120
+00556 ******************************************************************DC08Q120
+00557  4800-PROCESS-106005.                                             DC08Q120
+00558      IF WS010-BCS-POPULATED                                       DC08Q120
+00559         CONTINUE                                                  DC08Q120
+00560      ELSE                                                         DC08Q120
+00561         MOVE BCS-DETCIR         TO CABSBILL-CLASS-OF-SVC          DC08Q120
+00562                                                                   DC08Q120
+00563         MOVE 'Y'  TO    WS010-BCS-POPULATED-IND                   DC08Q120
+00564      END-IF.                                                      DC08Q120
+00565                                                                   DC08Q120
+00566 ******************************************************************DC08Q120
+00567 ***                4900-PROCESS-109999                         ***DC08Q120
+00568 ******************************************************************DC08Q120
+00569  4900-PROCESS-109999.                                             DC08Q120
+00570      MOVE 'N'  TO    WS010-BCS-POPULATED-IND                      DC08Q120
+00571                                                                   DC08Q120
+00572      ADD WS015-ONE             TO WS020-TRL-COUNT                 DC08Q120
+00573                                   WS020-DET-RECS-WRITTEN          DC08Q120
+00574                                   WS020-ARMS-RECS-WRITTEN         DC08Q120
+00575                                                                   DC08Q120
+00576      IF CABSBILL-CLASS-OF-SVC = SPACES                            DC08Q120
+00577         ADD WS015-ONE          TO WS020-BCS-EMPTY                 DC08Q120
+00578      END-IF                                                       DC08Q120
+00579                                                                   DC08Q120
+00580      WRITE O-DETAIL-RECORD FROM WS-CABS-DET-RECORD                DC08Q120
+00581      WRITE O-ARMS-RECORD FROM WS-CABS-DET-RECORD.                 DC08Q120
+00582                                                                   DC08Q120
+00583 ******************************************************************DC08Q120
+00584 ***                   4999-PROCESS-TRL                         ***DC08Q120
+00585 ******************************************************************DC08Q120
+00586  4999-PROCESS-TRL.                                                DC08Q120
+00587      INITIALIZE WS-CABS-TRL-RECORD                                DC08Q120
+00588                                                                   DC08Q120
+00589      MOVE '9'                  TO TRL-REC-TYPE                    DC08Q120
+00590      MOVE HDR-CYCLE-DATE       TO TRL-CYCLE-DATE                  DC08Q120
+00591                                                                   DC08Q120
+00592      ADD WS015-ONE             TO WS020-TRL-COUNT                 DC08Q120
+00593                                   WS020-ARMS-RECS-WRITTEN         DC08Q120
+00594                                                                   DC08Q120
+00595      MOVE WS020-TRL-COUNT      TO TRL-RECORD-COUNT                DC08Q120
+00596                                                                   DC08Q120
+00597      WRITE O-ARMS-RECORD FROM WS-CABS-TRL-RECORD.                 DC08Q120
+00598                                                                   DC08Q120
+00599 ******************************************************************DC08Q120
+00600 ***                9000-CLOSE-PROCESSING                       ***DC08Q120
+00601 ******************************************************************DC08Q120
+00602  9000-CLOSE-PROCESSING.                                           DC08Q120
+00603      DISPLAY ' '                                                  DC08Q120
+00604      DISPLAY '***** DC08Q12 JOB STATISTICS *****'                 DC08Q120
+00605      DISPLAY ' NUM OF DETAIL RECS:    ' WS020-DET-RECS-WRITTEN    DC08Q120
+00606      DISPLAY ' NUM OF ARMS RECS:      ' WS020-ARMS-RECS-WRITTEN   DC08Q120
+00607                                                                   DC08Q120
+00608      CLOSE I-BDT-FILE                                             DC08Q120
+00609            I-STATE-FILE                                           DC08Q120
+00610            I-CYCLE-FILE                                           DC08Q120
+00611            O-DETAIL-FILE                                          DC08Q120
+00612            O-ARMS-FILE                                            DC08Q120
+00613            O-CYCLE-FILE.                                          DC08Q120
+00614                                                                   DC08Q120
+00615 ******************************************************************DC08Q120
+00616 *   END OF PROGRAM DC08Q120                                       DC08Q120
+00617 ******************************************************************DC08Q120
+  
