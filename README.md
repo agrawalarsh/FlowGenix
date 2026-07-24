@@ -1,4 +1,4 @@
-﻿# FlowGenix
+# FlowGenix
 
 **Metadata extraction pipeline + interactive DAG visualiser for COBOL / JCL / PROC batch jobs.**
 
@@ -20,9 +20,10 @@ FlowGenix/
 ├── dag/
 │   └── lineage_graph.py ← NetworkX DiGraph + upstream subgraph + JSON/PNG/Excel
 ├── backend/
-│   └── main.py         ← FastAPI server (REST API consumed by frontend)
+│   └── main.py         ← FastAPI server (REST API consumed by frontends)
+├── web/                ← Customer-facing React app (lineage + assistant)
 ├── frontend/
-│   └── interactive_flow.py ← Streamlit UI with interactive graph
+│   └── interactive_flow.py ← Legacy Streamlit UI (optional)
 └── requirements.txt
 ```
 
@@ -41,12 +42,35 @@ python -m pip install -r requirements.txt
 uvicorn backend.main:app --reload --port 8000
 ```
 
-### 2 — Start the frontend (new terminal)
+### 2 — Customer web app (recommended)
+
+Requires [Node.js](https://nodejs.org/) (LTS). From a **new** terminal:
+
+```powershell
+cd "C:\Users\arsha\Downloads\FlowGenix\web"
+npm install
+npm run dev
+```
+
+Open the URL Vite prints (usually http://localhost:5173). The UI talks to the API at `http://127.0.0.1:8000` by default. To point at another host, create `web/.env`:
+
+```env
+VITE_FLOWGENIX_API=http://127.0.0.1:8000
+```
+
+Production build: `npm run build` then serve the `web/dist` folder with any static host; set `VITE_FLOWGENIX_API` to your public API URL at build time.
+
+### 3 — Streamlit UI (local or Streamlit Cloud)
+
+**Local (in-process — no separate API required):**
 ```powershell
 streamlit run frontend/interactive_flow.py
 ```
+Open http://localhost:8501
 
-Open http://localhost:8501, type a dataset name (e.g. `PFC8A.RBILLSRT`) and click **Load Graph**.
+**Streamlit Cloud (resume link):** see `STREAMLIT_CLOUD.md`. Main file: `frontend/interactive_flow.py`. Uses synthetic `sample_data/` by default.
+
+Legacy note: you can still run FastAPI separately; set Streamlit secrets `FLOWGENIX_USE_REMOTE=1` and `FLOWGENIX_BACKEND_URL` to point at it.
 
 ---
 
